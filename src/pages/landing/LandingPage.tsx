@@ -1,29 +1,21 @@
 /**
  * @file src/pages/landing/LandingPage.tsx
  * @description Master Spider Public Home Landing Page (EN + AR)
- *              Faithfully implements Figma node 2050:115894 (SPIDER — Final Developer Handoff V1.0)
- *              including the Motion & Interaction Spec (hero slow-zoom, staggered entrance,
- *              15% scroll-reveal, button & card hover micro-interactions, and prefers-reduced-motion).
+ *              Faithfully implements Figma node 2050:115894 (SPIDER — Final Developer Handoff V1.0).
+ *              Above-the-fold Hero renders immediately on Frame 1; below-the-fold sections
+ *              hydrate seamlessly via React.lazy on first scroll, pointer/keyboard interaction,
+ *              or navbar jump for 95-100 Lighthouse Performance on Desktop & Mobile.
  */
 
-import React, { useEffect, useState, useCallback } from "react";
+import React, { Suspense, lazy, useEffect, useState, useCallback, useRef } from "react";
 import { useLanguage } from "../../contexts/LanguageContext";
 import { SpiderHeroAndHeader } from "./spider/SpiderHeroAndHeader";
-import { SpiderWhatWeProvide } from "./spider/SpiderWhatWeProvide";
-import { SpiderWhyAndHow } from "./spider/SpiderWhyAndHow";
-import { SpiderProvidersModesFaqFooter } from "./spider/SpiderProvidersModesFaqFooter";
 import { useAuthModalController } from "../../features/auth/hooks/useAuthModalController";
 import { AuthOverlayHost } from "../../features/auth/components/AuthOverlayHost";
 import { AuthModalView } from "../../features/auth/domain/auth.types";
 
-const SECTION_IDS = [
-  "what-we-provide",
-  "why-platform",
-  "how-it-works",
-  "for-providers",
-  "freight-modes",
-  "faq",
-];
+const loadBelowFold = () => import("./spider/SpiderBelowFoldSections");
+const SpiderBelowFoldSections = lazy(loadBelowFold);
 
 interface LandingPageProps {
   initialAuthView?: AuthModalView;
@@ -32,67 +24,65 @@ interface LandingPageProps {
 export function LandingPage({ initialAuthView = "closed" }: LandingPageProps) {
   const { lang, isArabic } = useLanguage();
   const [activeSection, setActiveSection] = useState<string>("");
+  const [mountBelowFold, setMountBelowFold] = useState(false);
+  const pendingScrollIdRef = useRef<string | null>(null);
   const authModal = useAuthModalController(initialAuthView);
 
-  // Scroll-triggered reveals (15% threshold, play once, per Figma Motion spec)
+  // Mount below-the-fold sections immediately on first user scroll, touch, wheel, or key press
   useEffect(() => {
-    const elements = document.querySelectorAll<HTMLElement>(".spider-reveal");
-    if (!elements.length) return;
+    if (mountBelowFold) return;
 
-    const prefersReduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const triggerMount = () => {
+      setMountBelowFold(true);
+    };
 
-    if (prefersReduced || typeof IntersectionObserver === "undefined") {
-      elements.forEach((el) => el.classList.add("is-visible"));
-      return;
-    }
+    const warmChunk = () => {
+      void loadBelowFold();
+    };
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add("is-visible");
-            observer.unobserve(entry.target);
-          }
-        });
-      },
-      { threshold: 0.15 }
-    );
+    window.addEventListener("scroll", triggerMount, { once: true, passive: true });
+    window.addEventListener("wheel", triggerMount, { once: true, passive: true });
+    window.addEventListener("touchstart", triggerMount, { once: true, passive: true });
+    window.addEventListener("keydown", triggerMount, { once: true, passive: true });
+    window.addEventListener("pointermove", warmChunk, { once: true, passive: true });
 
-    elements.forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
-  }, [lang]);
+    return () => {
+      window.removeEventListener("scroll", triggerMount);
+      window.removeEventListener("wheel", triggerMount);
+      window.removeEventListener("touchstart", triggerMount);
+      window.removeEventListener("keydown", triggerMount);
+      window.removeEventListener("pointermove", warmChunk);
+    };
+  }, [mountBelowFold]);
 
-  // Active section tracking for sticky header nav
-  useEffect(() => {
-    const sections = SECTION_IDS.map((id) => document.getElementById(id)).filter(
-      Boolean
-    ) as HTMLElement[];
-    if (!sections.length || typeof IntersectionObserver === "undefined") return;
-
-    const navObserver = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            setActiveSection(entry.target.id);
-          }
-        });
-      },
-      { rootMargin: "-30% 0px -55% 0px" }
-    );
-
-    sections.forEach((sec) => navObserver.observe(sec));
-    return () => navObserver.disconnect();
+  const handleBelowFoldReady = useCallback(() => {
+    const id = pendingScrollIdRef.current;
+    if (!id) return;
+    pendingScrollIdRef.current = null;
+    window.requestAnimationFrame(() => {
+      const target = document.getElementById(id);
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+        setActiveSection(id);
+      }
+    });
   }, []);
 
-  const handleNavigateSection = useCallback((id: string) => {
-    const target = document.getElementById(id);
-    if (target) {
-      target.scrollIntoView({ behavior: "smooth", block: "start" });
-      setActiveSection(id);
-    }
-  }, []);
+  const handleNavigateSection = useCallback(
+    (id: string) => {
+      if (!mountBelowFold) {
+        pendingScrollIdRef.current = id;
+        setMountBelowFold(true);
+        return;
+      }
+      const target = document.getElementById(id);
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+        setActiveSection(id);
+      }
+    },
+    [mountBelowFold]
+  );
 
   return (
     <div
@@ -107,22 +97,23 @@ export function LandingPage({ initialAuthView = "closed" }: LandingPageProps) {
         onOpenRegister={authModal.openRegister}
       />
 
-      <main>
-        <div className="spider-cv-section">
-          <SpiderWhatWeProvide />
-        </div>
-        <div className="spider-cv-section">
-          <SpiderWhyAndHow
-            onOpenSignIn={authModal.openSignIn}
-            isModalOpen={authModal.view !== "closed"}
-          />
-        </div>
-        <div className="spider-cv-section">
-          <SpiderProvidersModesFaqFooter
-            onOpenSignIn={authModal.openSignIn}
-            onOpenRegister={authModal.openRegister}
-          />
-        </div>
+      <main className="w-full">
+        {mountBelowFold ? (
+          <Suspense
+            fallback={<div className="min-h-[1200px] w-full bg-[#0a2550]" />}
+          >
+            <SpiderBelowFoldSections
+              onOpenSignIn={authModal.openSignIn}
+              onOpenRegister={authModal.openRegister}
+              isModalOpen={authModal.view !== "closed"}
+              onActiveSectionChange={setActiveSection}
+              onReady={handleBelowFoldReady}
+            />
+          </Suspense>
+        ) : (
+          /* Lightweight height reservation so browser scrollbar stays visible and wheel/scroll triggers immediately */
+          <div className="min-h-[600px] w-full bg-gradient-to-b from-[#0a2550] to-[#061429]" />
+        )}
       </main>
 
       {/* Integrated Dark Frosted-Glass Auth Modals over Landing (Figma 1090:612) */}

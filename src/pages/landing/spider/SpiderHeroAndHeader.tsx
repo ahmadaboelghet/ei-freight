@@ -69,7 +69,7 @@ export const SpiderHeroAndHeader = React.memo(function SpiderHeroAndHeader({
               alt="Spider"
               className="w-[28px] h-[28px] shrink-0"
             />
-            <span className="font-['Inter',sans-serif] font-semibold text-[16px] text-white leading-none">
+            <span className="font-['Plus_Jakarta_Sans',system-ui,sans-serif] font-semibold text-[16px] text-white leading-none">
               Spider
             </span>
           </button>
@@ -127,7 +127,7 @@ export const SpiderHeroAndHeader = React.memo(function SpiderHeroAndHeader({
       </header>
 
       {/* ── HERO SECTION (Exact Figma full-bleed framing, zero bottom crop) ── */}
-      <section className="relative min-h-[820px] xl:min-h-[860px] w-full overflow-hidden bg-[#08214d] flex flex-col justify-between pt-[64px]">
+      <section className="relative min-h-[max(820px,100svh)] w-full overflow-hidden bg-[#08214d] flex flex-col justify-between pt-[64px]">
         {/* Full-bleed Aerial Photo anchored to bottom so airplane, ship, cranes & highway are never cropped */}
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
           <div className={`w-full h-full ${isArabic ? "-scale-x-100" : ""}`}>

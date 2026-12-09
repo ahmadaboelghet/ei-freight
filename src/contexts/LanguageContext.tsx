@@ -44,6 +44,18 @@ export function LanguageProvider({ children }: LanguageProviderProps) {
     localStorage.setItem("ei_freight_lang", lang);
     document.documentElement.lang = lang;
     document.documentElement.dir = dir;
+
+    const fontId = `spider-font-${lang}`;
+    if (!document.getElementById(fontId)) {
+      const link = document.createElement("link");
+      link.id = fontId;
+      link.rel = "stylesheet";
+      link.href =
+        lang === "ar"
+          ? "https://fonts.googleapis.com/css2?family=Cairo:wght@500;700;800&display=swap"
+          : "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap";
+      document.head.appendChild(link);
+    }
   }, [lang, dir]);
 
   const setLanguage = useCallback((newLang: Language) => {
