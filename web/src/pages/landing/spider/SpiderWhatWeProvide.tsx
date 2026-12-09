@@ -6,13 +6,27 @@
  *              guaranteeing ZERO text/illustration overlap at 1280px, 1366px, 1440px, and 1920px in EN & AR.
  */
 
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useLanguage } from "../../../contexts/LanguageContext";
 
 const asset = (name: string) => `${import.meta.env.BASE_URL}spider/${name}`;
 
 export const SpiderWhatWeProvide = React.memo(function SpiderWhatWeProvide() {
   const { t, isArabic } = useLanguage();
+  const sectionRef = useRef<HTMLElement>(null);
+  const [isInView, setIsInView] = useState(false);
+
+  // Only run infinite float/halo GPU animations when section is actually visible
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      (entries) => setIsInView(entries[0]?.isIntersecting ?? false),
+      { threshold: 0.05 }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
 
   const clientFeatures = [
     {
@@ -85,6 +99,7 @@ export const SpiderWhatWeProvide = React.memo(function SpiderWhatWeProvide() {
 
   return (
     <section
+      ref={sectionRef}
       id="what-we-provide"
       className="relative w-full overflow-hidden bg-[#0a2550]"
     >
@@ -99,6 +114,8 @@ export const SpiderWhatWeProvide = React.memo(function SpiderWhatWeProvide() {
           <img
             src={asset("wwp-client-bg.svg")}
             alt=""
+            loading="lazy"
+            decoding="async"
             className="w-full h-full object-cover"
           />
         </div>
@@ -110,6 +127,8 @@ export const SpiderWhatWeProvide = React.memo(function SpiderWhatWeProvide() {
           <img
             src={asset("wwp-provider-bg.svg")}
             alt=""
+            loading="lazy"
+            decoding="async"
             className="w-full h-full object-cover"
           />
         </div>
@@ -122,21 +141,29 @@ export const SpiderWhatWeProvide = React.memo(function SpiderWhatWeProvide() {
           <img
             src={asset("wwp-phone-halo.svg")}
             alt=""
-            className="spider-halo-pulse absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] h-[560px]"
+            loading="lazy"
+            decoding="async"
+            className={`${isInView ? "spider-halo-pulse" : ""} absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] h-[560px]`}
           />
           <img
             src={asset("wwp-halo-ring.svg")}
             alt=""
+            loading="lazy"
+            decoding="async"
             className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[330px] h-[330px]"
           />
           <img
             src={asset("wwp-halo-ring1.svg")}
             alt=""
+            loading="lazy"
+            decoding="async"
             className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[430px] h-[430px]"
           />
           <img
             src={asset("wwp-connection-paths.svg")}
             alt=""
+            loading="lazy"
+            decoding="async"
             className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[1440px] h-[920px] max-w-none ${
               isArabic ? "-scale-x-100" : ""
             }`}
@@ -232,7 +259,7 @@ export const SpiderWhatWeProvide = React.memo(function SpiderWhatWeProvide() {
               className="-translate-x-1/2 absolute top-[218px]"
             >
               <div
-                className={`spider-float-a ${
+                className={`${isInView ? "spider-float-a" : ""} ${
                   isArabic ? "-rotate-[4deg]" : "rotate-[4deg]"
                 } bg-white/[0.97] border border-white rounded-[14px] p-[12px] w-[148px] shadow-[0px_14px_30px_0px_rgba(6,32,74,0.22)] flex flex-col gap-[8px]`}
               >
@@ -328,7 +355,7 @@ export const SpiderWhatWeProvide = React.memo(function SpiderWhatWeProvide() {
                 }`}
               />
               {/* Front Glass Card */}
-              <div className="spider-float-b relative w-full h-full bg-white/[0.97] border border-white rounded-[14px] p-[12px] shadow-[0px_14px_30px_0px_rgba(6,32,74,0.22)] flex flex-col justify-between">
+              <div className={`${isInView ? "spider-float-b" : ""} relative w-full h-full bg-white/[0.97] border border-white rounded-[14px] p-[12px] shadow-[0px_14px_30px_0px_rgba(6,32,74,0.22)] flex flex-col justify-between`}>
                 <div className="flex items-center gap-[7px]">
                   <div className="w-[22px] h-[22px] rounded-[7px] bg-[#0e4f8f] flex items-center justify-center shrink-0">
                     <img

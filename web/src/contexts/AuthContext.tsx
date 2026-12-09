@@ -1,14 +1,13 @@
 /**
  * @file src/contexts/AuthContext.tsx
- * @description Global authentication state manager.
+ * @description Global authentication state manager with zero-cost lazy Firebase loading.
  *
- *  Responsibilities:
- *    ① Wraps Firebase Auth's `onAuthStateChanged` observer.
- *    ② Fetches the extended AppUser profile from Firestore after sign-in.
- *    ③ Exposes login, signup, logout, and the live `user` / `loading` state.
- *    ④ Provides a `useAuth()` hook — the ONLY way for components to access auth.
- *
- *  Components NEVER import `auth` directly — they consume this context.
+ *  Performance Architecture:
+ *    - Zero static runtime imports of `firebase/auth`, `firebase/firestore`, or `config/firebase`.
+ *    - Public Landing Page visitors download 0 KB of Firebase JS during initial paint.
+ *    - Protected routes (`#/dashboard`, `#/shipments/*`) initialize Firebase Auth at t=0ms.
+ *    - Firestore (`firebase-firestore`, ~70 KB gzip) is dynamically imported ONLY when a
+ *      signed-in Firebase user exists or when `signup` writes a profile.
  */
 
 import React, {
@@ -18,20 +17,10 @@ import React, {
   useState,
   useCallback,
   useMemo,
+  useRef,
   ReactNode,
 } from "react";
-import {
-  User as FirebaseUser,
-  createUserWithEmailAndPassword,
-  signInWithEmailAndPassword,
-  signOut,
-  onAuthStateChanged,
-  updateProfile,
-  sendPasswordResetEmail,
-  AuthError,
-} from "firebase/auth";
-import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore";
-import { auth, db } from "../config/firebase";
+import type { User as FirebaseUser, AuthError } from "firebase/auth";
 import { AppUser, UserRole } from "../types/domain";
 
 // ─────────────────────────────────────────────────────────────
@@ -79,14 +68,42 @@ export function useAuth(): AuthContextValue {
 }
 
 // ─────────────────────────────────────────────────────────────
-// HELPERS
+// LAZY MODULE LOADERS (cached singletons)
 // ─────────────────────────────────────────────────────────────
 
-/** Fetches the AppUser profile from Firestore for a given Firebase UID. */
+let authBundlePromise: Promise<{
+  authMod: typeof import("firebase/auth");
+  auth: import("firebase/auth").Auth;
+}> | null = null;
+
+function loadFirebaseAuth() {
+  if (!authBundlePromise) {
+    authBundlePromise = Promise.all([
+      import("firebase/auth"),
+      import("../config/firebaseApp"),
+    ]).then(([authMod, appMod]) => ({
+      authMod,
+      auth: appMod.auth,
+    }));
+  }
+  return authBundlePromise;
+}
+
+/** Fetches the AppUser profile from Firestore on-demand for a signed-in UID. */
 async function fetchUserProfile(uid: string): Promise<AppUser | null> {
+  const [{ doc, getDoc }, { db }] = await Promise.all([
+    import("firebase/firestore"),
+    import("../config/firebase"),
+  ]);
   const snap = await getDoc(doc(db, "users", uid));
   if (!snap.exists()) return null;
   return snap.data() as AppUser;
+}
+
+function isProtectedHash(): boolean {
+  if (typeof window === "undefined") return false;
+  const h = window.location.hash || "";
+  return h.startsWith("#/dashboard") || h.startsWith("#/shipments");
 }
 
 /** Human-readable error messages from Firebase Auth error codes. */
@@ -119,25 +136,76 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const [user, setUser] = useState<AppUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
+  const observerStartedRef = useRef(false);
 
-  // ── Observer: runs once on mount, cleans up on unmount ───
+  // ── Deferred Observer: immediate on protected routes, idle/interaction-triggered on public Landing ──
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
-      setFirebaseUser(fbUser);
-      if (fbUser) {
-        try {
-          const profile = await fetchUserProfile(fbUser.uid);
-          setUser(profile);
-        } catch {
-          // Firestore might not have a profile yet (e.g., mid-signup)
-          setUser(null);
-        }
-      } else {
-        setUser(null);
+    let active = true;
+    let unsubscribe: (() => void) | null = null;
+
+    const startObserver = () => {
+      if (observerStartedRef.current || !active) return;
+      observerStartedRef.current = true;
+      loadFirebaseAuth()
+        .then(({ authMod, auth }) => {
+          if (!active) return;
+          unsubscribe = authMod.onAuthStateChanged(auth, async (fbUser) => {
+            if (!active) return;
+            setFirebaseUser(fbUser);
+            if (fbUser) {
+              try {
+                const profile = await fetchUserProfile(fbUser.uid);
+                if (active) setUser(profile);
+              } catch {
+                if (active) setUser(null);
+              }
+            } else {
+              setUser(null);
+            }
+            if (active) setLoading(false);
+          });
+        })
+        .catch(() => {
+          if (active) setLoading(false);
+        });
+    };
+
+    if (isProtectedHash()) {
+      startObserver();
+      return () => {
+        active = false;
+        unsubscribe?.();
+      };
+    }
+
+    const onWake = () => {
+      cleanupWake();
+      startObserver();
+    };
+
+    const onHashChange = () => {
+      if (isProtectedHash()) {
+        onWake();
       }
-      setLoading(false);
-    });
-    return unsubscribe;
+    };
+
+    const idleTimer = window.setTimeout(onWake, 5000);
+    const cleanupWake = () => {
+      window.clearTimeout(idleTimer);
+      window.removeEventListener("pointerdown", onWake);
+      window.removeEventListener("keydown", onWake);
+      window.removeEventListener("hashchange", onHashChange);
+    };
+
+    window.addEventListener("pointerdown", onWake, { once: true, passive: true });
+    window.addEventListener("keydown", onWake, { once: true, passive: true });
+    window.addEventListener("hashchange", onHashChange);
+
+    return () => {
+      active = false;
+      cleanupWake();
+      unsubscribe?.();
+    };
   }, []);
 
   // ─────────────────────────────────────────────────────────
@@ -163,12 +231,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }, []);
 
   const refreshProfile = useCallback(async (): Promise<AppUser | null> => {
-    const current = auth.currentUser;
-    if (!current) return null;
     try {
+      const { auth } = await loadFirebaseAuth();
+      const current = auth.currentUser;
+      if (!current) return null;
       const profile = await fetchUserProfile(current.uid);
       if (profile) {
         setUser(profile);
+        setLoading(false);
       }
       return profile;
     } catch {
@@ -179,16 +249,18 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const login = useCallback(async (email: string, password: string) => {
     setAuthError(null);
     try {
-      // Sign in — profile will be loaded automatically by onAuthStateChanged observer.
-      // We do NOT call fetchUserProfile here to avoid a double Firestore read.
-      // Instead, we temporarily fetch the profile only to validate account status.
-      const cred = await signInWithEmailAndPassword(auth, email, password);
+      const { authMod, auth } = await loadFirebaseAuth();
+      const cred = await authMod.signInWithEmailAndPassword(auth, email, password);
       const profile = await fetchUserProfile(cred.user.uid);
       if (profile?.status === "suspended" || profile?.status === "blocked") {
-        await signOut(auth);
+        await authMod.signOut(auth);
         throw new Error(`Your account is ${profile.status}. Contact support.`);
       }
-      // onAuthStateChanged will handle setting the user profile in state
+      if (profile) {
+        setFirebaseUser(cred.user);
+        setUser(profile);
+        setLoading(false);
+      }
     } catch (err) {
       const msg = parseAuthError(err);
       setAuthError(msg);
@@ -206,29 +278,37 @@ export function AuthProvider({ children }: AuthProviderProps) {
     ) => {
       setAuthError(null);
       try {
-        // 1. Create Firebase Auth account (or sign in if account was already created in previous step)
+        const [{ authMod, auth }, { doc, setDoc, serverTimestamp }, { db }] =
+          await Promise.all([
+            loadFirebaseAuth(),
+            import("firebase/firestore"),
+            import("../config/firebase"),
+          ]);
+
         let cred;
         try {
-          cred = await createUserWithEmailAndPassword(auth, email, password);
-        } catch (authErr: any) {
-          if (authErr?.code === "auth/email-already-in-use") {
-            cred = await signInWithEmailAndPassword(auth, email, password);
+          cred = await authMod.createUserWithEmailAndPassword(
+            auth,
+            email,
+            password
+          );
+        } catch (authErr: unknown) {
+          if ((authErr as { code?: string })?.code === "auth/email-already-in-use") {
+            cred = await authMod.signInWithEmailAndPassword(auth, email, password);
           } else {
             throw authErr;
           }
         }
 
-        // 2. Update the Firebase Auth display name
         if (cred.user.displayName !== displayName) {
-          await updateProfile(cred.user, { displayName });
+          await authMod.updateProfile(cred.user, { displayName });
         }
 
-        // 3. Create the Firestore user profile document
         const profileData = {
           email,
           displayName,
           role,
-          status: extraData.status || "approved", // Default approved for easy testing
+          status: extraData.status || "approved",
           lang: "en",
           monthlyShipmentLimit: 10,
           monthlyShipmentUsed: 0,
@@ -237,7 +317,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
           updatedAt: serverTimestamp(),
         };
 
-        // Strip out any undefined values because Firestore rejects undefined
         const cleanProfileData = Object.fromEntries(
           Object.entries(profileData).filter(([_, v]) => v !== undefined)
         );
@@ -251,11 +330,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
           { merge: true }
         );
 
-        // Update local context immediately
+        setFirebaseUser(cred.user);
         setUser({
           uid: cred.user.uid,
           ...profileData,
         } as AppUser);
+        setLoading(false);
       } catch (err) {
         const msg = parseAuthError(err);
         setAuthError(msg);
@@ -267,7 +347,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   const logout = useCallback(async () => {
     setAuthError(null);
-    await signOut(auth);
+    const { authMod, auth } = await loadFirebaseAuth();
+    await authMod.signOut(auth);
     setUser(null);
     setFirebaseUser(null);
   }, []);
@@ -275,7 +356,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const resetPassword = useCallback(async (email: string) => {
     setAuthError(null);
     try {
-      await sendPasswordResetEmail(auth, email);
+      const { authMod, auth } = await loadFirebaseAuth();
+      await authMod.sendPasswordResetEmail(auth, email);
     } catch (err) {
       const msg = parseAuthError(err);
       setAuthError(msg);

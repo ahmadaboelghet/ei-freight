@@ -1,22 +1,49 @@
 /**
  * @file src/features/auth/components/AuthOverlayHost.tsx
  * @description Ultra-smooth 60/120fps Figma Prototype `Auth panel` Stage (1090:612 + 4036:32809):
- *              - Separates static non-animated `backdrop-blur-[6px]` (computed ONCE, zero per-frame re-blur!)
- *                from pure GPU-opacity dark tint scrim (`opacity` only).
- *              - Promotes ONLY the compact card containers (440px / 600px) — NEVER full-screen 2880x1800 layers —
- *                slashing GPU VRAM compositing cost by ~12x.
- *              - Persistent mounted `<SignInGlassModal>` & `<RegistrationGlassModal>` pre-warmed on idle
- *                for 0.0ms mount overhead and zero layout reflows on Sign-in <-> Registration morphs.
+ *              - Lazy-loaded via React.lazy so initial Landing Page paint pays 0 KB and 0ms TBT
+ *                for the 1,070-line Registration Wizard & Sign-in sheet.
+ *              - `preloadAuthModals()` silently warms the chunks when the user hovers/focuses
+ *                any CTA button (`Sign in`, `Request a quote`, `Join as a provider`).
+ *              - Once opened, `<SignInGlassModal>` & `<RegistrationGlassModal>` stay persistently
+ *                mounted for 0.0ms Sign-in <-> Registration GPU morphing.
  */
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, lazy, useEffect, useState } from "react";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { AuthModalController } from "../hooks/useAuthModalController";
-import { SignInGlassModal } from "./SignInGlassModal";
-import { RegistrationGlassModal } from "./RegistrationGlassModal";
-import { AuthRecoveryAndOutcomeModals } from "./AuthRecoveryAndOutcomeModals";
-import { LegalOverlayModal } from "./LegalOverlayModal";
-import { ShippingPreferencesDialog } from "./ShippingPreferencesDialog";
+
+const loadSignInModal = () =>
+  import("./SignInGlassModal").then((m) => ({ default: m.SignInGlassModal }));
+const loadRegistrationModal = () =>
+  import("./RegistrationGlassModal").then((m) => ({
+    default: m.RegistrationGlassModal,
+  }));
+const loadRecoveryModals = () =>
+  import("./AuthRecoveryAndOutcomeModals").then((m) => ({
+    default: m.AuthRecoveryAndOutcomeModals,
+  }));
+const loadLegalModal = () =>
+  import("./LegalOverlayModal").then((m) => ({ default: m.LegalOverlayModal }));
+const loadShippingPrefsDialog = () =>
+  import("./ShippingPreferencesDialog").then((m) => ({
+    default: m.ShippingPreferencesDialog,
+  }));
+
+const SignInGlassModal = lazy(loadSignInModal);
+const RegistrationGlassModal = lazy(loadRegistrationModal);
+const AuthRecoveryAndOutcomeModals = lazy(loadRecoveryModals);
+const LegalOverlayModal = lazy(loadLegalModal);
+const ShippingPreferencesDialog = lazy(loadShippingPrefsDialog);
+
+let preloaded = false;
+/** Silently warm Auth modal chunks on CTA hover/focus so opening feels 100% instant. */
+export function preloadAuthModals(): void {
+  if (preloaded) return;
+  preloaded = true;
+  void loadSignInModal();
+  void loadRegistrationModal();
+}
 
 interface AuthOverlayHostProps {
   controller: AuthModalController;
@@ -47,16 +74,12 @@ export function AuthOverlayHost({ controller }: AuthOverlayHostProps) {
     saveShippingPreferences,
   } = controller;
 
-  // Pre-warm Sign-in + Registration silently 150ms after Landing first paint
+  // Mount Auth stage ONLY on first actual open (zero startup TBT!), then keep mounted for 0ms morphs
   const [hasOpenedOnce, setHasOpenedOnce] = useState(view !== "closed");
   useEffect(() => {
-    if (hasOpenedOnce) return;
-    if (view !== "closed") {
+    if (!hasOpenedOnce && view !== "closed") {
       setHasOpenedOnce(true);
-      return;
     }
-    const timer = window.setTimeout(() => setHasOpenedOnce(true), 150);
-    return () => window.clearTimeout(timer);
   }, [view, hasOpenedOnce]);
 
   if (!hasOpenedOnce && view === "closed") return null;
@@ -138,7 +161,7 @@ export function AuthOverlayHost({ controller }: AuthOverlayHostProps) {
       };
 
   return (
-    <>
+    <Suspense fallback={null}>
       {/* Layer A: Static non-animated backdrop-blur (computed ONCE, never re-blurred per frame!) */}
       {isVisible && !isClosing && (
         <div
@@ -245,17 +268,21 @@ export function AuthOverlayHost({ controller }: AuthOverlayHostProps) {
         </div>
       </div>
 
-      <LegalOverlayModal
-        type={legalModal}
-        onClose={() => setLegalModal(null)}
-      />
+      {legalModal && (
+        <LegalOverlayModal
+          type={legalModal}
+          onClose={() => setLegalModal(null)}
+        />
+      )}
 
-      <ShippingPreferencesDialog
-        open={shippingPrefsModalOpen}
-        initialPreferences={regForm.shippingPreferences}
-        onCancel={closeShippingPrefsModal}
-        onSave={saveShippingPreferences}
-      />
-    </>
+      {shippingPrefsModalOpen && (
+        <ShippingPreferencesDialog
+          open={shippingPrefsModalOpen}
+          initialPreferences={regForm.shippingPreferences}
+          onCancel={closeShippingPrefsModal}
+          onSave={saveShippingPreferences}
+        />
+      )}
+    </Suspense>
   );
 }
