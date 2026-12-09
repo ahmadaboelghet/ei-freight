@@ -9,6 +9,18 @@
           var lang = l === "en" || l === "ar" ? l : "ar";
           document.documentElement.lang = lang;
           document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+          var link = document.createElement("link");
+          link.id = "spider-font-" + lang;
+          link.rel = "stylesheet";
+          link.media = "print";
+          link.onload = function () {
+            this.media = "all";
+          };
+          link.href =
+            lang === "ar"
+              ? "https://fonts.googleapis.com/css2?family=Cairo:wght@500;700;800&display=swap"
+              : "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap";
+          document.head.appendChild(link);
         } catch (e) {}
       })();
     </script>
@@ -29,21 +41,15 @@
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&family=Inter:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
-      media="print"
-      onload="this.media='all'"
-    />
     <noscript>
       <link
         rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&family=Inter:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
       />
     </noscript>
-    <script type="module" crossorigin src="./assets/index-66L4yc-C.js"></script>
+    <script type="module" crossorigin src="./assets/index-B1IYZcTF.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/react-vendor-BkDn6hGq.js">
-    <link rel="stylesheet" crossorigin href="./assets/index-CvWn3ese.css">
+    <link rel="stylesheet" crossorigin href="./assets/index-fqA042YV.css">
   </head>
   <body class="bg-[#08214d] text-slate-900 font-sans antialiased">
     <div id="root"></div>
