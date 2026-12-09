@@ -4,7 +4,7 @@
  *              & "How it works" 5-Card Coverflow Carousel (2050:116077 / 2050:116518).
  */
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useLanguage } from "../../../contexts/LanguageContext";
 
 const asset = (name: string) => `${import.meta.env.BASE_URL}spider/${name}`;
@@ -21,15 +21,29 @@ export const SpiderWhyAndHow = React.memo(function SpiderWhyAndHow({
   const { t, isArabic } = useLanguage();
   const [activeStep, setActiveStep] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+  const [isInView, setIsInView] = useState(false);
+  const howItWorksRef = useRef<HTMLElement>(null);
 
-  // Continuous smooth auto-scroll every 2.8s (pauses on hover OR while Auth modal is open so backdrop-blur stays 100% GPU-cached)
+  // Only run the 2.8s coverflow auto-scroll when #how-it-works is actually visible in the viewport
   useEffect(() => {
-    if (isPaused || isModalOpen) return;
+    const el = howItWorksRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      (entries) => setIsInView(entries[0]?.isIntersecting ?? false),
+      { threshold: 0.1 }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  // Continuous smooth auto-scroll every 2.8s (only when visible, not hovered, and no Auth modal open)
+  useEffect(() => {
+    if (!isInView || isPaused || isModalOpen) return;
     const timer = window.setInterval(() => {
       setActiveStep((prev) => (prev + 1) % 5);
     }, 2800);
     return () => window.clearInterval(timer);
-  }, [isPaused, isModalOpen]);
+  }, [isInView, isPaused, isModalOpen]);
 
   const steps = [
     {
@@ -308,6 +322,7 @@ export const SpiderWhyAndHow = React.memo(function SpiderWhyAndHow({
           SECTION 4: HOW IT WORKS (EXACT FIGMA 5-CARD COVERFLOW)
          ════════════════════════════════════════════════════════ */}
       <section
+        ref={howItWorksRef}
         id="how-it-works"
         className="w-full py-[96px] px-5 sm:px-10 lg:px-[96px] overflow-hidden"
         style={{
@@ -366,11 +381,11 @@ export const SpiderWhyAndHow = React.memo(function SpiderWhyAndHow({
                     onMouseEnter={() => isCenter && setIsPaused(true)}
                     onMouseLeave={() => isCenter && setIsPaused(false)}
                     style={{
-                      transform: `translateX(${translateX}px) scale(${scale})`,
+                      transform: `translate3d(${translateX}px, 0, 0) scale(${scale})`,
                       opacity,
                       zIndex,
                       transition:
-                        "transform 650ms cubic-bezier(0.22, 1, 0.36, 1), opacity 550ms ease-out, box-shadow 350ms ease-out",
+                        "transform 600ms cubic-bezier(0.22, 1, 0.36, 1), opacity 500ms ease-out",
                     }}
                     className={`absolute w-[280px] sm:w-[350px] h-[360px] sm:h-[430px] rounded-[24px] overflow-hidden cursor-pointer text-start focus:outline-none ${
                       isCenter
@@ -428,8 +443,8 @@ export const SpiderWhyAndHow = React.memo(function SpiderWhyAndHow({
               : steps[activeStep].captionEn}
           </p>
 
-          {/* Dot Indicators with live animated progress bar */}
-          <div className="mt-4 flex items-center justify-center gap-2">
+          {/* Dot Indicators with live animated progress bar (≥28px touch target for Accessibility 100) */}
+          <div className="mt-2 flex items-center justify-center gap-1">
             {steps.map((s, idx) => {
               const isActive = idx === activeStep;
               return (
@@ -438,20 +453,24 @@ export const SpiderWhyAndHow = React.memo(function SpiderWhyAndHow({
                   type="button"
                   onClick={() => setActiveStep(idx)}
                   aria-label={isArabic ? s.titleAr : s.titleEn}
-                  className={`relative h-[6px] rounded-full overflow-hidden transition-all duration-300 cursor-pointer ${
-                    isActive
-                      ? "w-[32px] bg-white/25"
-                      : "w-[6px] bg-white/25 hover:bg-white/45"
-                  }`}
+                  className="min-w-[28px] min-h-[28px] px-1 flex items-center justify-center cursor-pointer focus:outline-none"
                 >
-                  {isActive && (
-                    <span
-                      key={`prog-${activeStep}-${isPaused ? "p" : "r"}`}
-                      className={`absolute inset-0 rounded-full bg-[#3b82f6] ${
-                        isPaused ? "" : "spider-dot-progress"
-                      }`}
-                    />
-                  )}
+                  <span
+                    className={`relative block h-[6px] rounded-full overflow-hidden transition-colors duration-200 ${
+                      isActive
+                        ? "w-[32px] bg-white/25"
+                        : "w-[6px] bg-white/25 hover:bg-white/45"
+                    }`}
+                  >
+                    {isActive && isInView && (
+                      <span
+                        key={`prog-${activeStep}-${isPaused ? "p" : "r"}`}
+                        className={`absolute inset-0 rounded-full bg-[#3b82f6] ${
+                          isPaused ? "" : "spider-dot-progress"
+                        }`}
+                      />
+                    )}
+                  </span>
                 </button>
               );
             })}

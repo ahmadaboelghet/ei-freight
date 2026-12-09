@@ -20,7 +20,20 @@ export default defineConfig({
           if (id.includes("firebase/firestore") || id.includes("@firebase/firestore")) {
             return "firebase-firestore";
           }
-          if (id.includes("firebase/auth") || id.includes("@firebase/auth") || id.includes("firebase/app")) {
+          if (
+            id.includes("firebase/functions") ||
+            id.includes("@firebase/functions") ||
+            id.includes("firebase/storage") ||
+            id.includes("@firebase/storage")
+          ) {
+            return "firebase-extras";
+          }
+          if (
+            id.includes("firebase/auth") ||
+            id.includes("@firebase/auth") ||
+            id.includes("firebase/app") ||
+            id.includes("@firebase/app")
+          ) {
             return "firebase-core";
           }
         },

@@ -2,22 +2,10 @@
  * @file src/features/auth/repositories/FirebaseAuthRepository.ts
  * @description Concrete IAuthRepository backed by Firebase Auth + Firebase Storage
  *              + Cloud Functions v2 (`registerAccount`, `getMyProfile`).
- *              Includes graceful demo fallback ONLY when Firebase env keys are unconfigured.
+ *              All Firebase SDKs are dynamically imported on-demand so the public
+ *              Landing Page pays 0 KB of Firebase JS during initial render.
  */
 
-import {
-  browserLocalPersistence,
-  browserSessionPersistence,
-  confirmPasswordReset as firebaseConfirmPasswordReset,
-  createUserWithEmailAndPassword,
-  sendPasswordResetEmail,
-  setPersistence,
-  signInWithEmailAndPassword,
-  updateProfile,
-} from "firebase/auth";
-import { httpsCallable } from "firebase/functions";
-import { ref, uploadBytes } from "firebase/storage";
-import { auth, functions, storage } from "../../../config/firebase";
 import {
   AuthSessionResult,
   RegistrationFormState,
@@ -66,6 +54,19 @@ function isUnconfiguredOrOfflineError(err: unknown): boolean {
 export class FirebaseAuthRepository implements IAuthRepository {
   async signIn(credentials: SignInCredentials): Promise<AuthSessionResult> {
     try {
+      const [
+        {
+          browserLocalPersistence,
+          browserSessionPersistence,
+          setPersistence,
+          signInWithEmailAndPassword,
+        },
+        { auth },
+      ] = await Promise.all([
+        import("firebase/auth"),
+        import("../../../config/firebaseApp"),
+      ]);
+
       await setPersistence(
         auth,
         credentials.rememberMe
@@ -81,6 +82,10 @@ export class FirebaseAuthRepository implements IAuthRepository {
 
       // Verify canonical server profile & account status (catches suspended/blocked/rejected)
       try {
+        const [{ httpsCallable }, { functions }] = await Promise.all([
+          import("firebase/functions"),
+          import("../../../config/firebase"),
+        ]);
         const getMyProfileFn = httpsCallable<void, GetMyProfileResponse>(
           functions,
           "getMyProfile"
@@ -143,6 +148,18 @@ export class FirebaseAuthRepository implements IAuthRepository {
       payload.role === "provider" ? "pending_review" : "approved";
 
     try {
+      const [
+        {
+          createUserWithEmailAndPassword,
+          signInWithEmailAndPassword,
+          updateProfile,
+        },
+        { auth },
+      ] = await Promise.all([
+        import("firebase/auth"),
+        import("../../../config/firebaseApp"),
+      ]);
+
       // 1. Create Firebase Auth account (idempotent retry: if a previous attempt
       //    created the Auth user before `registerAccount` completed, sign in and resume)
       let cred;
@@ -155,8 +172,6 @@ export class FirebaseAuthRepository implements IAuthRepository {
       } catch (createErr: unknown) {
         const errCode = (createErr as { code?: string })?.code || "";
         if (errCode === "auth/email-already-in-use") {
-          // Only resume if it's the same user retrying an interrupted registration;
-          // if password differs, re-throw the original `auth/email-already-in-use`!
           try {
             cred = await signInWithEmailAndPassword(
               auth,
@@ -190,30 +205,60 @@ export class FirebaseAuthRepository implements IAuthRepository {
       > = {};
 
       const docEntries = Object.entries(payload.documents);
-      for (const [docKey, meta] of docEntries) {
-        if (!meta) continue;
-        const storagePath = `users/${uid}/documents/${docKey}_${Date.now()}_${sanitizeFileName(
-          meta.fileName
-        )}`;
+      const hasFileUploads = docEntries.some(([, meta]) => Boolean(meta?.file));
 
-        if (meta.file) {
-          const storageRef = ref(storage, storagePath);
-          await uploadBytes(storageRef, meta.file, {
-            contentType: meta.contentType || meta.file.type || "application/pdf",
-          });
+      if (hasFileUploads) {
+        const [{ ref, uploadBytes }, { storage }] = await Promise.all([
+          import("firebase/storage"),
+          import("../../../config/firebase"),
+        ]);
+
+        for (const [docKey, meta] of docEntries) {
+          if (!meta) continue;
+          const storagePath = `users/${uid}/documents/${docKey}_${Date.now()}_${sanitizeFileName(
+            meta.fileName
+          )}`;
+
+          if (meta.file) {
+            const storageRef = ref(storage, storagePath);
+            await uploadBytes(storageRef, meta.file, {
+              contentType:
+                meta.contentType || meta.file.type || "application/pdf",
+            });
+          }
+
+          uploadedDocuments[docKey] = {
+            key: docKey,
+            fileName: meta.fileName,
+            fileSizeBytes: meta.fileSizeBytes,
+            storagePath,
+            contentType: meta.contentType,
+            uploadedAtIso: meta.uploadedAtIso,
+          };
         }
-
-        uploadedDocuments[docKey] = {
-          key: docKey,
-          fileName: meta.fileName,
-          fileSizeBytes: meta.fileSizeBytes,
-          storagePath,
-          contentType: meta.contentType,
-          uploadedAtIso: meta.uploadedAtIso,
-        };
+      } else {
+        for (const [docKey, meta] of docEntries) {
+          if (!meta) continue;
+          const storagePath = `users/${uid}/documents/${docKey}_${Date.now()}_${sanitizeFileName(
+            meta.fileName
+          )}`;
+          uploadedDocuments[docKey] = {
+            key: docKey,
+            fileName: meta.fileName,
+            fileSizeBytes: meta.fileSizeBytes,
+            storagePath,
+            contentType: meta.contentType,
+            uploadedAtIso: meta.uploadedAtIso,
+          };
+        }
       }
 
       // 3. Call `registerAccount` Cloud Function (atomic Firestore + Custom Claims + Audit + Notifications)
+      const [{ httpsCallable }, { functions }] = await Promise.all([
+        import("firebase/functions"),
+        import("../../../config/firebase"),
+      ]);
+
       const registerAccountFn = httpsCallable<
         Record<string, unknown>,
         RegisterAccountResponse
@@ -277,6 +322,10 @@ export class FirebaseAuthRepository implements IAuthRepository {
 
   async sendPasswordReset(email: string): Promise<void> {
     try {
+      const [{ sendPasswordResetEmail }, { auth }] = await Promise.all([
+        import("firebase/auth"),
+        import("../../../config/firebaseApp"),
+      ]);
       await sendPasswordResetEmail(auth, email.trim().toLowerCase());
     } catch (err: unknown) {
       if (isUnconfiguredOrOfflineError(err)) return;
@@ -299,7 +348,11 @@ export class FirebaseAuthRepository implements IAuthRepository {
       return;
     }
     try {
-      await firebaseConfirmPasswordReset(auth, oobCode, newPassword);
+      const [{ confirmPasswordReset }, { auth }] = await Promise.all([
+        import("firebase/auth"),
+        import("../../../config/firebaseApp"),
+      ]);
+      await confirmPasswordReset(auth, oobCode, newPassword);
     } catch (err: unknown) {
       if (isUnconfiguredOrOfflineError(err)) return;
       throw err;

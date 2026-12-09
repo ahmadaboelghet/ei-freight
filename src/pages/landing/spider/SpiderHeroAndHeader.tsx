@@ -7,6 +7,7 @@
 import React from "react";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { RegistrationRole } from "../../../features/auth/domain/auth.types";
+import { preloadAuthModals } from "../../../features/auth/components/AuthOverlayHost";
 
 const asset = (name: string) => `${import.meta.env.BASE_URL}spider/${name}`;
 
@@ -55,7 +56,7 @@ export const SpiderHeroAndHeader = React.memo(function SpiderHeroAndHeader({
   return (
     <>
       {/* ── STICKY FROSTED GLASS HEADER (64px) ── */}
-      <header className="fixed top-0 inset-x-0 z-50 h-[64px] backdrop-blur-[12px] bg-[rgba(6,20,41,0.42)] border-b border-white/[0.14]">
+      <header className="fixed top-0 inset-x-0 z-50 h-[64px] backdrop-blur-[6px] bg-[rgba(6,20,41,0.68)] border-b border-white/[0.14]">
         <div className="max-w-[1440px] mx-auto h-full px-5 sm:px-10 lg:px-[96px] flex items-center justify-between gap-4">
           {/* Brand Logo — always "Spider" in EN & AR per Figma Brand/Logo spec */}
           <button
@@ -115,6 +116,8 @@ export const SpiderHeroAndHeader = React.memo(function SpiderHeroAndHeader({
             <button
               type="button"
               onClick={onOpenSignIn}
+              onMouseEnter={preloadAuthModals}
+              onFocus={preloadAuthModals}
               className="spider-btn-primary h-[36px] px-[20px] rounded-[8px] text-[14px] font-bold leading-[22px] inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
             >
               {t("Sign in", "تسجيل الدخول")}
@@ -129,12 +132,15 @@ export const SpiderHeroAndHeader = React.memo(function SpiderHeroAndHeader({
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
           <div className={`w-full h-full ${isArabic ? "-scale-x-100" : ""}`}>
             <img
-              src={asset("hero-photo.webp")}
-              srcSet={`${asset("hero-photo-1x.webp")} 1440w, ${asset("hero-photo.webp")} 2880w`}
+              src={asset("hero-photo-1x.webp")}
+              srcSet={`${asset("hero-photo-sm.webp")} 900w, ${asset("hero-photo-1x.webp")} 1440w, ${asset("hero-photo.webp")} 2880w`}
               sizes="100vw"
+              width={1440}
+              height={780}
               alt=""
               loading="eager"
-              decoding="async"
+              decoding="sync"
+              {...({ fetchpriority: "high" } as React.ImgHTMLAttributes<HTMLImageElement>)}
               className="spider-hero-zoom w-full h-full object-cover object-bottom"
             />
           </div>
@@ -183,6 +189,8 @@ export const SpiderHeroAndHeader = React.memo(function SpiderHeroAndHeader({
               <button
                 type="button"
                 onClick={onOpenSignIn}
+                onMouseEnter={preloadAuthModals}
+                onFocus={preloadAuthModals}
                 className="spider-btn-accent h-[40px] px-[24px] rounded-[8px] text-[14px] font-bold leading-[22px] inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
               >
                 {t("Request a quote", "اطلب عرض سعر")}
@@ -190,6 +198,8 @@ export const SpiderHeroAndHeader = React.memo(function SpiderHeroAndHeader({
               <button
                 type="button"
                 onClick={() => onOpenRegister("provider")}
+                onMouseEnter={preloadAuthModals}
+                onFocus={preloadAuthModals}
                 className="spider-btn-primary h-[40px] px-[24px] rounded-[8px] text-[14px] font-bold leading-[22px] inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
               >
                 {t("Join as a provider", "انضم كمقدم خدمة")}
@@ -219,7 +229,7 @@ export const SpiderHeroAndHeader = React.memo(function SpiderHeroAndHeader({
         </div>
 
         {/* Bottom Modes Strip — Translucent frosted glass matching Figma rgba(6,20,41,0.28) */}
-        <div className="spider-hero-strip relative z-10 w-full backdrop-blur-[8px] bg-[rgba(6,20,41,0.28)] border-t border-white/[0.18]">
+        <div className="spider-hero-strip relative z-10 w-full backdrop-blur-[4px] bg-[rgba(6,20,41,0.42)] border-t border-white/[0.18]">
           <div className="max-w-[1440px] mx-auto px-5 sm:px-10 lg:px-[96px] py-[20px] flex flex-wrap items-center gap-[32px]">
             <div className="flex items-center gap-[8px]">
               <img
