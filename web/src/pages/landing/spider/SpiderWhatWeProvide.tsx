@@ -425,7 +425,7 @@ export const SpiderWhatWeProvide = React.memo(function SpiderWhatWeProvide() {
                       alt="Spider"
                       className="w-[32px] h-[32px]"
                     />
-                    <span className="font-['Inter',sans-serif] font-semibold text-[18.45px] text-white">
+                    <span className="font-['Plus_Jakarta_Sans',system-ui,sans-serif] font-semibold text-[18.45px] text-white">
                       Spider
                     </span>
                   </div>

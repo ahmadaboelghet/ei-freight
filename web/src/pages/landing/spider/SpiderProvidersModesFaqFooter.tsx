@@ -449,7 +449,7 @@ export const SpiderProvidersModesFaqFooter = React.memo(function SpiderProviders
                 alt="Spider"
                 className="w-[28px] h-[28px]"
               />
-              <span className="font-['Inter',sans-serif] font-semibold text-[16px] text-white">
+              <span className="font-['Plus_Jakarta_Sans',system-ui,sans-serif] font-semibold text-[16px] text-white">
                 Spider
               </span>
             </div>
