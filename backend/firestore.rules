@@ -6,76 +6,132 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function callerUid() {
-      return request.auth.uid;
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdminOrStaff() {
+      return isSignedIn() && (
+        request.auth.token.role == 'admin' ||
+        request.auth.token.role == 'staff'
+      );
+    }
+
+    function isApprovedAccount() {
+      return isSignedIn() && (
+        isAdminOrStaff() ||
+        request.auth.token.status == 'approved'
+      );
     }
 
     // ─────────────────────────────────────────────────────────
-    // USERS COLLECTION
+    // USERS COLLECTION (Strict RBAC — Server-Only Creation)
     // ─────────────────────────────────────────────────────────
     match /users/{userId} {
-      allow read: if isSignedIn();
-      allow create, update: if isSignedIn();
-      allow delete: if isSignedIn();
+      allow read: if isOwner(userId) || isAdminOrStaff();
+
+      // Registration MUST go through `registerAccount` Cloud Function
+      // so role, status, and custom claims cannot be forged by clients.
+      allow create: if false;
+
+      // Users may update non-privileged profile fields (e.g. phone, lang,
+      // shippingPreferences), NEVER role/status/review metadata.
+      allow update: if isAdminOrStaff() || (
+        isOwner(userId) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'uid',
+          'role',
+          'status',
+          'reviewedBy',
+          'reviewedAt',
+          'rejectionReason',
+          'internalRole',
+          'monthlyShipmentLimit'
+        ])
+      );
+
+      allow delete: if isAdminOrStaff();
+    }
+
+    // ─────────────────────────────────────────────────────────
+    // PROVIDER REVIEW QUEUE (Admin / Staff Only)
+    // ─────────────────────────────────────────────────────────
+    match /providerReviewQueue/{providerUid} {
+      allow read, write: if isAdminOrStaff();
     }
 
     // ─────────────────────────────────────────────────────────
     // RFQS / SHIPMENTS COLLECTION
     // ─────────────────────────────────────────────────────────
     match /rfqs/{rfqId} {
-      allow read: if isSignedIn();
-      allow create, update, delete: if isSignedIn();
+      allow read: if isApprovedAccount();
+      allow create, update: if isApprovedAccount();
+      allow delete: if isAdminOrStaff();
 
       match /quotes/{quoteId} {
-        allow read: if isSignedIn();
-        allow create, update, delete: if isSignedIn();
+        allow read: if isApprovedAccount();
+        allow create, update: if isApprovedAccount();
+        allow delete: if isAdminOrStaff();
       }
 
       match /trackingEvents/{eventId} {
-        allow read: if isSignedIn();
-        allow create, update: if isSignedIn();
+        allow read: if isApprovedAccount();
+        allow create, update: if isApprovedAccount();
+        allow delete: if isAdminOrStaff();
       }
     }
 
     match /shipments/{shipmentId} {
-      allow read: if isSignedIn();
-      allow create, update, delete: if isSignedIn();
+      allow read: if isApprovedAccount();
+      allow create, update: if isApprovedAccount();
+      allow delete: if isAdminOrStaff();
 
       match /trackingEvents/{eventId} {
-        allow read: if isSignedIn();
-        allow create, update: if isSignedIn();
+        allow read: if isApprovedAccount();
+        allow create, update: if isApprovedAccount();
+        allow delete: if isAdminOrStaff();
       }
     }
 
     // ─────────────────────────────────────────────────────────
-    // NOTIFICATIONS COLLECTION
+    // NOTIFICATIONS COLLECTION (Recipient Read/Mark-Read Only)
     // ─────────────────────────────────────────────────────────
     match /notifications/{notificationId} {
-      allow read, write: if isSignedIn();
+      allow read: if isSignedIn() && (
+        resource.data.recipientUid == request.auth.uid ||
+        isAdminOrStaff()
+      );
+      allow update: if isSignedIn() && (
+        resource.data.recipientUid == request.auth.uid ||
+        isAdminOrStaff()
+      ) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'readAt']);
+      allow create, delete: if false;
     }
 
     // ─────────────────────────────────────────────────────────
-    // LOCATION MASTER
+    // LOCATION MASTER (Public Read, Admin Write)
     // ─────────────────────────────────────────────────────────
     match /locationMaster/{locationId} {
       allow read: if true;
-      allow write: if isSignedIn();
+      allow write: if isAdminOrStaff();
     }
 
     match /locations/{locationId} {
       allow read: if true;
-      allow write: if isSignedIn();
+      allow write: if isAdminOrStaff();
     }
 
     // ─────────────────────────────────────────────────────────
-    // AUDIT LOG & SETTINGS
+    // AUDIT LOG (Admin Read-Only; Server-Only Append)
     // ─────────────────────────────────────────────────────────
     match /auditLog/{logId} {
-      allow read, write: if isSignedIn();
+      allow read: if isAdminOrStaff();
+      allow write: if false;
     }
 
+    // Explicit deny-by-default for any unlisted collection
     match /{document=**} {
-      allow read, write: if isSignedIn();
+      allow read, write: if false;
     }
   }
 }

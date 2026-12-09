@@ -10,6 +10,23 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src"),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("node_modules/react") || id.includes("node_modules/react-dom") || id.includes("node_modules/react-router")) {
+            return "react-vendor";
+          }
+          if (id.includes("firebase/firestore") || id.includes("@firebase/firestore")) {
+            return "firebase-firestore";
+          }
+          if (id.includes("firebase/auth") || id.includes("@firebase/auth") || id.includes("firebase/app")) {
+            return "firebase-core";
+          }
+        },
+      },
+    },
+  },
   server: {
     port: 3000,
     open: true,

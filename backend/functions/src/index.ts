@@ -11,6 +11,17 @@ import { initializeApp } from "firebase-admin/app";
 initializeApp();
 
 // ─────────────────────────────────────────────────────────────
+// USER & AUTH FUNCTIONS
+// ─────────────────────────────────────────────────────────────
+export {
+  registerAccountCallable as registerAccount,
+  reviewAccountCallable as reviewAccount,
+  updateShippingPreferencesCallable as updateShippingPreferences,
+  getMyProfileCallable as getMyProfile,
+  listPendingProvidersCallable as listPendingProviders,
+} from "./controllers/user.controller";
+
+// ─────────────────────────────────────────────────────────────
 // SHIPMENT FUNCTIONS
 // ─────────────────────────────────────────────────────────────
 export { createShipmentCallable as createShipment } from "./controllers/shipment.controller";

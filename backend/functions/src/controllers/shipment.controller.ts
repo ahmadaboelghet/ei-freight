@@ -55,8 +55,12 @@ async function requireAuthenticatedUser(
 
   const user = snap.data() as UserDocument;
 
-  // Reject suspended or blocked accounts immediately
-  if (user.status === "suspended" || user.status === "blocked") {
+  // Reject suspended, blocked, or rejected accounts immediately
+  if (
+    user.status === "suspended" ||
+    user.status === "blocked" ||
+    user.status === "rejected"
+  ) {
     throw new HttpsError(
       "permission-denied",
       `Your account is ${user.status}. Please contact EI Freight support.`
@@ -103,8 +107,8 @@ function requireRole(user: UserDocument, ...roles: UserDocument["role"][]): void
  */
 export const createShipmentCallable = onCall(
   {
-    // Enforce App Check in production; allow unenforced during dev
-    enforceAppCheck: process.env.NODE_ENV === "production",
+    // Enable App Check only after configuring reCAPTCHA Enterprise / App Attest on Web & Mobile
+    enforceAppCheck: false,
     // Rate limiting: max 10 concurrent invocations per instance
     maxInstances: 10,
     // Run in the same region as your Firestore instance
