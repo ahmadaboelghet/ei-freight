@@ -1,0 +1,1 @@
+import{j as r}from"./react-vendor-BkDn6hGq.js";import{AppLayout as t}from"./AppLayout-BotABMEq.js";import{C as o}from"./CreateShipmentForm-Ci28StMD.js";import"./index--Imk_QuP.js";import"./firebase-core-CEGdbNZx.js";import"./firebase-firestore-D8A65ZPY.js";import"./Icons-BHYq0eN8.js";function x(){return r.jsx(t,{children:r.jsx(o,{})})}export{x as NewShipmentPage};
