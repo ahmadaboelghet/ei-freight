@@ -51,6 +51,7 @@ interface AuthContextValue {
   // ── Actions ──────────────────────────────────────────────
   login: (email: string, password: string) => Promise<void>;
   loginAsDemo: (demo: Partial<AppUser>) => void;
+  refreshProfile: () => Promise<AppUser | null>;
   signup: (
     email: string,
     password: string,
@@ -159,6 +160,20 @@ export function AuthProvider({ children }: AuthProviderProps) {
     };
     setUser(mock);
     setLoading(false);
+  }, []);
+
+  const refreshProfile = useCallback(async (): Promise<AppUser | null> => {
+    const current = auth.currentUser;
+    if (!current) return null;
+    try {
+      const profile = await fetchUserProfile(current.uid);
+      if (profile) {
+        setUser(profile);
+      }
+      return profile;
+    } catch {
+      return null;
+    }
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
@@ -279,12 +294,25 @@ export function AuthProvider({ children }: AuthProviderProps) {
       authError,
       login,
       loginAsDemo,
+      refreshProfile,
       signup,
       logout,
       resetPassword,
       clearError,
     }),
-    [user, firebaseUser, loading, authError, login, signup, logout, resetPassword, clearError]
+    [
+      user,
+      firebaseUser,
+      loading,
+      authError,
+      login,
+      loginAsDemo,
+      refreshProfile,
+      signup,
+      logout,
+      resetPassword,
+      clearError,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

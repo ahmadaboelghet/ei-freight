@@ -1139,3 +1139,378 @@ button:active, .btn:active {
 .search-wrapper input:focus ~ svg {
   color: #2563eb;
 }
+
+/* ══════════════════════════════════════════════════════════
+   SPIDER LANDING PAGE — FIGMA MOTION & INTERACTION SPEC
+   ══════════════════════════════════════════════════════════ */
+
+.spider-landing[data-lang="en"] {
+  font-family: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+}
+
+.spider-landing[data-lang="en"] * {
+  font-family: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+}
+
+.spider-landing[data-lang="ar"],
+.spider-landing[data-lang="ar"] * {
+  font-family: "Cairo", system-ui, -apple-system, sans-serif;
+}
+
+@keyframes spiderHeroZoom {
+  from {
+    transform: scale(1.08);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+@keyframes spiderRise28 {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes spiderRise20 {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.spider-hero-zoom {
+  animation: spiderHeroZoom 3s ease-out both;
+}
+
+.spider-hero-rise-1 {
+  animation: spiderRise28 0.7s ease-out 0.25s both;
+}
+.spider-hero-rise-2 {
+  animation: spiderRise28 0.7s ease-out 0.4s both;
+}
+.spider-hero-rise-3 {
+  animation: spiderRise28 0.7s ease-out 0.55s both;
+}
+.spider-hero-rise-4 {
+  animation: spiderRise28 0.7s ease-out 0.7s both;
+}
+.spider-hero-strip {
+  animation: spiderRise20 0.7s ease-out 0.9s both;
+}
+
+/* Scroll reveal (Figma spec: 32px -> 0, 600ms cubic-bezier(0.22, 1, 0.36, 1), play once) */
+.spider-reveal {
+  opacity: 0;
+  transform: translateY(32px);
+  will-change: opacity, transform;
+  transition: opacity 600ms cubic-bezier(0.22, 1, 0.36, 1),
+              transform 600ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.spider-reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+  will-change: auto;
+}
+
+/* Once revealed, allow snappy 220ms hover micro-interactions without breaking the 600ms entrance */
+.spider-card-hover {
+  transition: opacity 600ms cubic-bezier(0.22, 1, 0.36, 1),
+              transform 220ms ease-out,
+              box-shadow 220ms ease-out,
+              border-color 220ms ease-out,
+              background-color 220ms ease-out;
+}
+.spider-card-hover.spider-reveal:not(.is-visible) {
+  transition: opacity 600ms cubic-bezier(0.22, 1, 0.36, 1),
+              transform 600ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.spider-card-hover.is-visible:hover,
+.spider-card-hover:not(.spider-reveal):hover {
+  transform: scale(1.035);
+  box-shadow: 0 22px 48px rgba(6, 21, 50, 0.18);
+}
+
+.spider-provider-tile {
+  transition: opacity 600ms cubic-bezier(0.22, 1, 0.36, 1),
+              transform 220ms ease-out,
+              box-shadow 220ms ease-out,
+              border-color 220ms ease-out,
+              background-color 220ms ease-out;
+}
+.spider-provider-tile.spider-reveal:not(.is-visible) {
+  transition: opacity 600ms cubic-bezier(0.22, 1, 0.36, 1),
+              transform 600ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.spider-provider-tile.is-visible:hover,
+.spider-provider-tile:not(.spider-reveal):hover {
+  transform: scale(1.035);
+  border-color: #f1a037;
+  background-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.38), 0 0 0 1px rgba(241, 160, 55, 0.35);
+}
+
+/* FAQ row hover (Figma spec: soft blue bg + 20px inset, preserving 600ms reveal) */
+.spider-faq-row {
+  transition: opacity 600ms cubic-bezier(0.22, 1, 0.36, 1),
+              transform 600ms cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 220ms ease-out,
+              padding-inline 220ms ease-out,
+              border-radius 220ms ease-out;
+}
+.spider-faq-row:hover {
+  background-color: rgba(0, 98, 230, 0.07);
+  padding-inline: 20px;
+  border-radius: 12px;
+}
+
+/* Subtle living float for What We Provide floating cards & halo */
+@keyframes spiderFloatSlow {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes spiderHaloPulse {
+  0%, 100% {
+    opacity: 0.72;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.04);
+  }
+}
+
+@keyframes spiderDotProgress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.spider-float-a {
+  animation: spiderFloatSlow 5.2s ease-in-out infinite;
+}
+.spider-float-b {
+  animation: spiderFloatSlow 6s ease-in-out 1.4s infinite;
+}
+.spider-halo-pulse {
+  animation: spiderHaloPulse 7s ease-in-out infinite;
+}
+.spider-dot-progress {
+  transform-origin: left center;
+  animation: spiderDotProgress 2.8s linear forwards;
+}
+[dir="rtl"] .spider-dot-progress {
+  transform-origin: right center;
+}
+
+/* Exact Figma Auth Prototype Smart Animate (450ms ease-out) */
+/* ══════════════════════════════════════════════════════════════════
+   AUTH PROTOTYPE MOTION — 1:1 with Figma Smart Animate (1090:612)
+   Figma EASE_OUT == cubic-bezier(0, 0, 0.58, 1)
+   • Landing → Sign-in sheet ........ 450ms  (panel x:-480 → x:96)
+   • Sign-in → Registration ......... 450ms  (panel x:96/w:440 → x:420/w:600, cross-dissolve)
+   • Registration Close → Sign-in ... 400ms  (reverse morph)
+   • Landing → Registration (R1) .... 450ms
+   • Steps track Continue/Back ...... 420ms  (translateX ±600 + height morph)
+   • Choice card select ............. 300ms
+   ══════════════════════════════════════════════════════════════════ */
+:root {
+  --figma-ease-out: cubic-bezier(0, 0, 0.58, 1);
+}
+
+@keyframes spiderAuthScrimIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes spiderAuthSheetIn {
+  from { transform: translate3d(calc(-576px * var(--spider-dir, 1)), 0, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes spiderAuthSheetFromRegister {
+  from { opacity: 0; transform: translate3d(calc(324px * var(--spider-dir, 1)), 0, 0) scale(1.3636); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes spiderAuthRegisterFromSheet {
+  from { opacity: 0; transform: translate3d(calc(-324px * var(--spider-dir, 1)), 0, 0) scale(0.7333); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes spiderAuthCardIn {
+  from { opacity: 0; transform: translate3d(0, 24px, 0) scale(0.96); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes spiderAuthScrimOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes spiderAuthSheetOut {
+  from { opacity: 1; transform: translate3d(0, 0, 0); }
+  to { opacity: 0; transform: translate3d(calc(-576px * var(--spider-dir, 1)), 0, 0); }
+}
+
+@keyframes spiderAuthCardOut {
+  from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  to { opacity: 0; transform: translate3d(0, 18px, 0) scale(0.96); }
+}
+
+.spider-auth-scrim {
+  animation: spiderAuthScrimIn 450ms var(--figma-ease-out) both;
+}
+
+.spider-auth-scrim-out {
+  animation: spiderAuthScrimOut 380ms var(--figma-ease-out) both;
+  pointer-events: none;
+}
+
+[dir="rtl"] { --spider-dir: -1; }
+
+.spider-auth-sheet-in,
+.spider-auth-sheet-out,
+.spider-auth-sheet-from-register,
+.spider-auth-register-from-sheet,
+.spider-auth-card,
+.spider-auth-card-out {
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+}
+
+.spider-auth-sheet-in {
+  animation: spiderAuthSheetIn 450ms var(--figma-ease-out) both;
+}
+
+.spider-auth-sheet-out {
+  animation: spiderAuthSheetOut 380ms var(--figma-ease-out) both;
+}
+
+.spider-auth-sheet-from-register {
+  animation: spiderAuthSheetFromRegister 400ms var(--figma-ease-out) both;
+  transform-origin: left center;
+}
+
+.spider-auth-register-from-sheet {
+  animation: spiderAuthRegisterFromSheet 450ms var(--figma-ease-out) both;
+  transform-origin: left center;
+}
+
+[dir="rtl"] .spider-auth-sheet-from-register,
+[dir="rtl"] .spider-auth-register-from-sheet {
+  transform-origin: right center;
+}
+
+.spider-auth-card {
+  animation: spiderAuthCardIn 450ms var(--figma-ease-out) both;
+}
+
+.spider-auth-card-out {
+  animation: spiderAuthCardOut 380ms var(--figma-ease-out) both;
+}
+
+/* Release GPU layers once motion settles */
+.spider-auth-settled { will-change: auto; }
+
+/* Skip layout & paint for off-screen Landing sections for locked 60/120fps scrolling */
+.spider-cv-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 920px;
+}
+
+/* Pause ALL background animations (including 2880x1560 hero zoom!) while an Auth
+   glass modal is open so the cached background layer never repaints. */
+body.spider-modal-open .spider-hero-zoom,
+body.spider-modal-open .spider-float-a,
+body.spider-modal-open .spider-float-b,
+body.spider-modal-open .spider-halo-pulse {
+  animation-play-state: paused !important;
+}
+
+/* Interactive Buttons (Figma spec: hover scale 1.05 180ms, press scale 0.97 80ms) */
+.spider-btn-accent {
+  background-color: #f1a037;
+  color: #061529;
+  transition: transform 180ms ease-out, background-color 180ms ease-out, color 180ms ease-out, box-shadow 180ms ease-out;
+}
+.spider-btn-accent:hover,
+.spider-btn-accent:focus-visible {
+  background-color: #b85e0c;
+  color: #ffffff;
+  transform: scale(1.05);
+  box-shadow: 0 10px 26px rgba(184, 94, 12, 0.36);
+}
+.spider-btn-accent:active {
+  transform: scale(0.97);
+  transition-duration: 80ms;
+}
+
+.spider-btn-primary {
+  background-color: #0062e6;
+  color: #ffffff;
+  transition: transform 180ms ease-out, background-color 180ms ease-out, box-shadow 180ms ease-out;
+}
+.spider-btn-primary:hover,
+.spider-btn-primary:focus-visible {
+  background-color: #1670ee;
+  transform: scale(1.05);
+  box-shadow: 0 10px 28px rgba(22, 112, 238, 0.45);
+}
+.spider-btn-primary:active {
+  transform: scale(0.97);
+  transition-duration: 80ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spider-hero-zoom,
+  .spider-hero-rise-1,
+  .spider-hero-rise-2,
+  .spider-hero-rise-3,
+  .spider-hero-rise-4,
+  .spider-hero-strip,
+  .spider-float-a,
+  .spider-float-b,
+  .spider-halo-pulse,
+  .spider-auth-scrim,
+  .spider-auth-scrim-out,
+  .spider-auth-sheet-in,
+  .spider-auth-sheet-out,
+  .spider-auth-sheet-from-register,
+  .spider-auth-register-from-sheet,
+  .spider-auth-card,
+  .spider-auth-card-out {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .spider-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  .spider-btn-accent:hover,
+  .spider-btn-primary:hover,
+  .spider-card-hover:hover,
+  .spider-provider-tile:hover {
+    transform: none !important;
+  }
+}

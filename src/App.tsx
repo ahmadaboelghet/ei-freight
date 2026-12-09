@@ -1,56 +1,99 @@
 /**
  * @file src/App.tsx
- * @description Root component — sets up React Router and wraps the app in AuthProvider.
+ * @description Root component — sets up React Router with lazy route-level code splitting
+ *              so the public Landing Page loads fast without downloading Dashboard or RFQ chunks.
  */
 
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import { HashRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider } from "./contexts/AuthContext";
 import { LanguageProvider } from "./contexts/LanguageContext";
 import { ProtectedRoute } from "./components/layout/ProtectedRoute";
-import { AppLayout } from "./components/layout/AppLayout";
-import { LoginPage } from "./pages/auth/LoginPage";
-import { SignupPage } from "./pages/auth/SignupPage";
 import { LandingPage } from "./pages/landing/LandingPage";
-import { DashboardPage } from "./pages/dashboard/DashboardPage";
-import { NewShipmentPage } from "./pages/shipments/NewShipmentPage";
+
+// Lazy-loaded authenticated workspace chunks (loaded on-demand after sign-in)
+const AppLayout = lazy(() =>
+  import("./components/layout/AppLayout").then((m) => ({ default: m.AppLayout }))
+);
+const DashboardPage = lazy(() =>
+  import("./pages/dashboard/DashboardPage").then((m) => ({
+    default: m.DashboardPage,
+  }))
+);
+const NewShipmentPage = lazy(() =>
+  import("./pages/shipments/NewShipmentPage").then((m) => ({
+    default: m.NewShipmentPage,
+  }))
+);
+
+function RouteLoader() {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-[#061429]">
+      <div className="w-8 h-8 rounded-full border-2 border-white/20 border-t-[#3b82f6] animate-spin" />
+    </div>
+  );
+}
 
 export default function App() {
   return (
     <LanguageProvider>
       <AuthProvider>
         <HashRouter>
-          <Routes>
-            {/* Public routes */}
-            <Route path="/" element={<LandingPage />} />
-            <Route path="/landing" element={<LandingPage />} />
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/signup" element={<SignupPage />} />
+          <Suspense fallback={<RouteLoader />}>
+            <Routes>
+              {/* Public routes */}
+              <Route path="/" element={<LandingPage />} />
+              <Route path="/landing" element={<LandingPage />} />
+              <Route
+                path="/login"
+                element={<LandingPage initialAuthView="signin" />}
+              />
+              <Route
+                path="/register"
+                element={<LandingPage initialAuthView="register" />}
+              />
+              <Route
+                path="/signup"
+                element={<LandingPage initialAuthView="register" />}
+              />
+              <Route
+                path="/forgot-password"
+                element={<LandingPage initialAuthView="forgot_password" />}
+              />
+              <Route
+                path="/reset-password"
+                element={<LandingPage initialAuthView="reset_password" />}
+              />
+              <Route
+                path="/link-expired"
+                element={<LandingPage initialAuthView="link_expired" />}
+              />
 
-            {/* Protected routes — require authentication */}
-            <Route
-              path="/dashboard"
-              element={
-                <ProtectedRoute>
-                  <AppLayout>
-                    <DashboardPage />
-                  </AppLayout>
-                </ProtectedRoute>
-              }
-            />
+              {/* Protected routes — require authentication */}
+              <Route
+                path="/dashboard"
+                element={
+                  <ProtectedRoute>
+                    <AppLayout>
+                      <DashboardPage />
+                    </AppLayout>
+                  </ProtectedRoute>
+                }
+              />
 
-            <Route
-              path="/shipments/new"
-              element={
-                <ProtectedRoute roles={["client", "staff", "admin"]}>
-                  <NewShipmentPage />
-                </ProtectedRoute>
-              }
-            />
+              <Route
+                path="/shipments/new"
+                element={
+                  <ProtectedRoute roles={["client", "staff", "admin"]}>
+                    <NewShipmentPage />
+                  </ProtectedRoute>
+                }
+              />
 
-            {/* Fallback */}
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+              {/* Fallback */}
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Suspense>
         </HashRouter>
       </AuthProvider>
     </LanguageProvider>

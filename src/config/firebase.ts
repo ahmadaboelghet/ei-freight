@@ -13,6 +13,11 @@ import {
   Functions,
 } from "firebase/functions";
 import { getFirestore, connectFirestoreEmulator, Firestore } from "firebase/firestore";
+import {
+  getStorage,
+  connectStorageEmulator,
+  FirebaseStorage,
+} from "firebase/storage";
 
 // ─────────────────────────────────────────────────────────────
 // CONFIG — pulled from Vite's env variables (.env.local)
@@ -44,6 +49,7 @@ export const auth: Auth = getAuth(app);
 export const functions: Functions = getFunctions(app, "europe-west1");
 
 export const db: Firestore = getFirestore(app);
+export const storage: FirebaseStorage = getStorage(app);
 
 // ─────────────────────────────────────────────────────────────
 // EMULATOR — active only during local development
@@ -52,6 +58,7 @@ if (import.meta.env.DEV && import.meta.env.VITE_USE_EMULATORS === "true") {
   connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
   connectFunctionsEmulator(functions, "127.0.0.1", 5001);
   connectFirestoreEmulator(db, "127.0.0.1", 8080);
+  connectStorageEmulator(storage, "127.0.0.1", 9199);
   console.info("[Firebase] 🔧 Connected to local emulators");
 }
 
