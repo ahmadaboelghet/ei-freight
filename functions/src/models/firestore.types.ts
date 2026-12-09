@@ -51,16 +51,56 @@ export type UserStatus =
   | "incomplete"
   | "pending_approval"
   | "approved"
+  | "rejected"
   | "suspended"
   | "blocked";
 
-export type ClientType = "personal" | "business";
+export type ClientType = "personal" | "freelancer" | "business";
+
+export type ProviderCategory =
+  | "freight_forwarder"
+  | "carrier"
+  | "booking_agent"
+  | "nvocc"
+  | "consolidator";
+
+export type OperationScope = "import" | "export";
+export type ShippingDirection = "import" | "export" | "both";
+export type FreightMode = "sea" | "air" | "road";
+
+export interface ClientShippingPreferences {
+  direction: ShippingDirection | null;
+  preferredModes: FreightMode[];
+  importOriginCountries: string[];
+  exportDestinationCountries: string[];
+}
+
+export type DocumentKey =
+  | "commercial_registration"
+  | "tax_card"
+  | "relevant_license"
+  | "signed_agreement"
+  | "other_document";
+
+export interface StoredDocumentRef {
+  key: DocumentKey;
+  fileName: string;
+  fileSizeBytes: number;
+  storagePath: string;
+  contentType?: string;
+  uploadedAtIso: string;
+}
 
 export interface UserDocument {
   uid: string;             // === Firebase Auth UID, also the Firestore document ID
   email: string;
-  phone?: string;
+  firstName: string;
+  lastName: string;
   displayName: string;
+  country: string;         // Country name or ISO code (e.g. "Egypt", "Saudi Arabia")
+  city?: string;
+  phone?: string;
+  whatsapp?: string;
   role: UserRole;
   status: UserStatus;
   lang: "en" | "ar";      // preferred UI language
@@ -68,28 +108,34 @@ export interface UserDocument {
   // ── Client-specific ──────────────────────────────────────
   clientType?: ClientType;
   companyName?: string;
+  industry?: string;
   taxId?: string;
   commercialRegistrationNo?: string;
+  shippingPreferences?: ClientShippingPreferences;
   monthlyShipmentLimit?: number;   // max RFQs/month (0 = unlimited)
   monthlyShipmentUsed?: number;
 
   // ── Provider-specific ────────────────────────────────────
+  providerCategory?: ProviderCategory;
+  jobTitle?: string;
   providerType?: "sea" | "air" | "road" | "multimodal";
+  operationScopes?: OperationScope[];
+  shippingModes?: FreightMode[];
   supportedServices?: string[];    // e.g. ["FCL","LCL","FTL"]
-  operatingCountries?: string[];   // ISO 3166-1 alpha-2 codes
+  operatingCountries?: string[];   // Countries / ISO codes
   agreementSigned?: boolean;
   agreementSignedAt?: Timestamp;
+
+  // ── Review / Moderation ──────────────────────────────────
+  reviewedBy?: string;
+  reviewedAt?: Timestamp;
+  rejectionReason?: string;
 
   // ── Staff/Admin ──────────────────────────────────────────
   internalRole?: "operations" | "super_admin";
 
-  // ── Documents (Firestore Storage references) ─────────────
-  documents?: {
-    commercialRegistration?: string;  // Storage path
-    taxCard?: string;
-    licenses?: string;
-    signedAgreement?: string;
-  };
+  // ── Documents (Firebase Storage references) ──────────────
+  documents?: Partial<Record<DocumentKey, StoredDocumentRef>>;
 
   // ── Notification tokens ──────────────────────────────────
   fcmTokens?: string[];

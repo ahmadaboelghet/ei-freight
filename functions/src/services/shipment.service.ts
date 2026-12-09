@@ -6,8 +6,8 @@
  */
 
 import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
-import { nanoid } from "nanoid";
 import {
+  ClientType,
   ShipmentDocument,
   ShipmentStatus,
   LifecycleStage,
@@ -165,7 +165,7 @@ async function checkAndIncrementQuota(
 
     const usageEvent = {
       key: eventKey,
-      type: "submitted",
+      type: "submitted" as const,
       rfqId,
       quantity: 1,
       actorId: clientId,
@@ -207,7 +207,7 @@ async function checkAndIncrementQuota(
 export interface CreateShipmentInput {
   payload: CreateShipmentPayload;
   clientId: string;
-  clientType: "personal" | "business";
+  clientType: ClientType;
   requestSource: ShipmentDocument["requestSource"];
 }
 

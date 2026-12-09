@@ -2,7 +2,7 @@
   "name": "ei-freight-functions",
   "version": "1.0.0",
   "description": "EI Freight — Firebase Cloud Functions Backend (TypeScript)",
-  "engines": { "node": "20" },
+  "engines": { "node": "22" },
   "main": "lib/index.js",
   "scripts": {
     "build": "tsc",
