@@ -1,0 +1,1 @@
+import{g as o,a as r}from"./firebase-extras-BX104JEM.js";import{getFirestore as e}from"./firebase-firestore-DT80AnQn.js";import{app as t}from"./firebaseApp-DYibvIOR.js";import{auth as u}from"./firebaseApp-DYibvIOR.js";import"./firebase-core-C_Xx2rzO.js";const i=o(t,"europe-west1"),n=e(t),f=r(t);export{t as app,u as auth,n as db,t as default,i as functions,f as storage};
