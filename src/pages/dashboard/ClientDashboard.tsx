@@ -24,6 +24,7 @@ import { ClientRfqDetailWorkspace } from "./client/ClientRfqDetailWorkspace";
 import { SpiderClientHomeView } from "./client/home/SpiderClientHomeView";
 import { SpiderMyRequestsView } from "./client/my-requests/SpiderMyRequestsView";
 import { SpiderRequestDetailView } from "./client/request-detail/SpiderRequestDetailView";
+import { SpiderClientAccountView } from "./client/account/SpiderClientAccountView";
 import { ClientHomeToastKind } from "./client/home/ClientHomeStateOverlays";
 import { SpiderNewRequestPopup } from "./client/new-request/SpiderNewRequestPopup";
 import { CreateShipmentForm } from "../../components/forms/CreateShipmentForm";
@@ -175,7 +176,8 @@ export function ClientDashboard() {
   const isHomeCanvas =
     Boolean(selectedRfqId) ||
     activeTab === "dashboard" ||
-    activeTab === "requests";
+    activeTab === "requests" ||
+    activeTab === "account";
 
   return (
     <div
@@ -394,71 +396,16 @@ export function ClientDashboard() {
       )}
 
       {/* ─────────────────────────────────────────────────────────────
-          TAB 4: الحساب (Account / Company Profile)
+          TAB 4: الحساب (Spider Client Account — Figma Node 4026:51602)
       ───────────────────────────────────────────────────────────── */}
       {activeTab === "account" && (
-        <div className="space-y-6">
-          {/* Header */}
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-              {t("Company Profile", "ملف الشركة")}
-            </h1>
-            <p className="text-xs text-slate-500 mt-1 font-medium">
-              {t(
-                "Verified company details utilized by the brokerage team.",
-                "بيانات الشركة الموثقة المستخدمة بواسطة فريق الوساطة."
-              )}
-            </p>
-          </div>
-
-          {/* Hero Navy Banner */}
-          <div className="bg-[#0B1F33] rounded-2xl p-6 sm:p-8 text-white border border-slate-800 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <h2 className="text-2xl sm:text-3xl font-black text-white">Atlas Homeware</h2>
-              <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-400">
-                <IconCheck size={14} />
-                <span>{t("Company email verified", "تم توثيق بريد الشركة")}</span>
-              </div>
-            </div>
-
-            <button
-              disabled
-              className="px-4 py-2 rounded-xl border border-slate-600 bg-transparent text-slate-400 text-xs font-bold cursor-not-allowed"
-            >
-              {t("Editing unavailable in current version", "التعديل غير متاح في النسخة الحالية")}
-            </button>
-          </div>
-
-          {/* Details Card: 3 Columns */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-2xs">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-              <div className="space-y-1.5">
-                <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">
-                  {t("Primary Contact Person", "جهة الاتصال الرئيسية")}
-                </span>
-                <span className="text-sm font-black text-slate-900 block">Nour Hassan</span>
-              </div>
-
-              <div className="space-y-1.5">
-                <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">
-                  {t("Company Email", "البريد الإلكتروني للشركة")}
-                </span>
-                <span className="text-sm font-bold text-slate-900 block font-mono">
-                  nour@atlashomeware.com
-                </span>
-              </div>
-
-              <div className="space-y-1.5">
-                <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">
-                  {t("Country", "الدولة")}
-                </span>
-                <span className="text-sm font-black text-slate-900 block">
-                  {t("Egypt", "مصر")}
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
+        <SpiderClientAccountView
+          companyName={user?.companyName || "Atlas Homeware"}
+          primaryContact={user?.displayName || "Omar Farouk"}
+          businessEmail={user?.email || "omar.farouk@example.com"}
+          country={t("Egypt", "مصر")}
+          isEmailVerified
+        />
       )}
     </>
   )}
