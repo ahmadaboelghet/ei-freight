@@ -21,6 +21,7 @@ import {
 } from "../../services/rfqService";
 import { RfqRecord } from "../../types/domain";
 import { ClientRfqDetailWorkspace } from "./client/ClientRfqDetailWorkspace";
+import { SpiderClientHomeView } from "./client/home/SpiderClientHomeView";
 import { CreateShipmentForm } from "../../components/forms/CreateShipmentForm";
 import {
   IconShip,
@@ -166,8 +167,16 @@ export function ClientDashboard() {
     }
   };
 
+  const isHomeCanvas = !selectedRfq && activeTab === "dashboard";
+
   return (
-    <div className="space-y-8 max-w-7xl mx-auto pb-16 font-sans">
+    <div
+      className={
+        isHomeCanvas
+          ? "w-full"
+          : "space-y-8 max-w-[1376px] mx-auto px-4 sm:px-[32px] py-[28px] pb-16"
+      }
+    >
       {/* ── Toast Notification ── */}
       {toastMsg && (
         <div className="fixed bottom-6 end-6 z-50 bg-slate-900 text-white px-5 py-3 rounded-2xl shadow-2xl flex items-center gap-3 border border-slate-700 animate-bounce">
@@ -186,220 +195,18 @@ export function ClientDashboard() {
       ) : (
         <>
           {/* ─────────────────────────────────────────────────────────────
-              TAB 1: الرئيسية (Home / Main)
+              TAB 1: الرئيسية (Spider Client Home — Figma 1131:113353)
           ───────────────────────────────────────────────────────────── */}
           {activeTab === "dashboard" && (
-        <div className="space-y-6">
-          {/* 1. Hero Request Banner (Exact Match: Navy background #0B1F33) */}
-          <div className="bg-[#0B1F33] rounded-2xl p-6 sm:p-8 text-white border border-slate-800 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-            {/* Title & Subtitle */}
-            <div className="space-y-1.5 max-w-xl">
-              <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
-                {t("Request a New Quotation", "طلب عرض سعر جديد")}
-              </h1>
-              <p className="text-slate-300 text-sm font-medium">
-                {t(
-                  "Request freight pricing for your cargo in clear, fast steps.",
-                  "اطلب سعر شحن لبضاعتك في خطوات واضحة وسريعة."
-                )}
-              </p>
-            </div>
-
-            {/* Action buttons */}
-            <div className="flex flex-col items-center gap-2.5 w-full md:w-auto shrink-0">
-              <button
-                onClick={() => setShowCreateRfqModal(true)}
-                className="w-full sm:w-auto px-6 py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-md text-center transition active:scale-95 cursor-pointer"
-              >
-                + {t("Create Quotation Request", "إنشاء طلب عرض سعر")}
-              </button>
-
-              <span className="text-[11px] text-slate-400 font-medium">
-                {t("Or contact us directly", "أو تواصل معنا مباشرة")}
-              </span>
-
-              <div className="flex items-center gap-2 w-full justify-center">
-                <a
-                  href="https://wa.me/201000000000"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex-1 px-4 py-2 rounded-xl bg-[#00897B] hover:bg-[#00796B] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-xs"
-                >
-                  <span className="text-sm">💬</span>
-                  <span>{t("WhatsApp", "واتساب")}</span>
-                </a>
-                <a
-                  href="tel:+20200000000"
-                  className="flex-1 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-xs"
-                >
-                  <span className="text-sm">📞</span>
-                  <span>{t("Call Us", "اتصل بنا")}</span>
-                </a>
-              </div>
-            </div>
-          </div>
-
-          {/* 2. Quota & Monthly Limit Alert Banner */}
-          <div className="space-y-2">
-            <div className="text-xs font-bold text-slate-500 text-left rtl:text-right">
-              {t(
-                `Remaining free requests this month: ${limitAvailable} / ${limitMax} available`,
-                `الطلبات المجانية المتبقية هذا الشهر: ${limitAvailable} / ${limitMax} متاحة`
-              )}
-            </div>
-
-            <div className="rounded-xl p-4 bg-[#FEF9C3] border border-amber-300 text-amber-900 text-xs font-semibold leading-relaxed shadow-2xs">
-              {t(
-                "You have reached your monthly limit for unassisted requests. It resets next month or when proceeding with one of the received quotes.",
-                "لقد بلغت الحد الشهري للطلبات غير الممولة. يُعاد ضبطه الشهر المقبل أو عند المتابعة بأحد العروض."
-              )}
-            </div>
-          </div>
-
-          {/* 3. Section: طلبات الشحن (Shipment Requests List) */}
-          <div className="space-y-4 pt-2">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-xl font-black text-slate-900">
-                  {t("Shipment Requests", "طلبات الشحن")}
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5 font-medium">
-                  {t(
-                    "Current and past shipment requests, latest first.",
-                    "طلبات الشحن الحالية والسابقة، الأحدث أولاً."
-                  )}
-                </p>
-              </div>
-
-              <button
-                onClick={() => setTab("requests")}
-                className="px-4 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 transition shadow-2xs"
-              >
-                {t("View All", "عرض الكل")}
-              </button>
-            </div>
-
-            {/* List of Cards */}
-            <div className="space-y-3">
-              {clientRfqs.slice(0, 3).map((rfq) => {
-                const isRFQ1048 = rfq.id === "RFQ-1048";
-                const quotesCount = rfq.quotes?.length || (isRFQ1048 ? 3 : 0);
-
-                return (
-                  <div
-                    key={rfq.id}
-                    className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs hover:border-slate-300 transition-all flex flex-col md:flex-row items-start md:items-center justify-between gap-4"
-                  >
-                    {/* Details */}
-                    <div className="space-y-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-extrabold text-sm text-slate-900">{rfq.id}</span>
-                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-bold">
-                          {t("Import", "استيراد")}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-bold">
-                          {renderModeBadge(rfq.mode)}
-                        </span>
-                        <span className="text-xs text-slate-400 font-medium">
-                          {rfq.created || t("Today", "اليوم")}
-                        </span>
-                      </div>
-
-                      <div className="text-sm font-bold text-slate-800">
-                        {rfq.route || `${rfq.origin} ➔ ${rfq.destination}`}
-                      </div>
-
-                      <div className="text-xs text-slate-500 font-medium">
-                        {rfq.containerType ? `${rfq.containerType} · ` : ""}
-                        {rfq.cargo}
-                        {rfq.weight ? ` · ${rfq.weight}` : ""}
-                      </div>
-                    </div>
-
-                    {/* Badges and Action button */}
-                    <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2.5 shrink-0 w-full md:w-auto justify-end">
-                      {isRFQ1048 ? (
-                        <>
-                          <span className="px-2.5 py-1 rounded-md bg-slate-100 text-slate-600 text-xs font-semibold border border-slate-200">
-                            All offers declined
-                          </span>
-                          <span className="px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200">
-                            {quotesCount} {t("quotes available", "عروض متاحة")}
-                          </span>
-                          <button
-                            onClick={() => openRfqDetail(rfq.id)}
-                            className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-xs transition flex items-center gap-1.5"
-                          >
-                            <span>{t("View Quotes", "عرض العروض")}</span>
-                            <ArrowIcon size={14} />
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <span className="px-3 py-1.5 rounded-xl bg-sky-50 text-sky-700 text-xs font-bold border border-sky-200">
-                            {t(
-                              "Your request has been received and is being processed now",
-                              "تم استلام طلبك وجاري العمل عليه الآن"
-                            )}
-                          </span>
-                          <button
-                            onClick={() => openRfqDetail(rfq.id)}
-                            className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs shadow-2xs transition flex items-center gap-1.5"
-                          >
-                            <span>{t("View Request", "عرض الطلب")}</span>
-                            <ArrowIcon size={14} />
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 4. Section: وفرت مع EI Freight (Savings Box) */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-4">
-            <div>
-              <h3 className="text-base font-extrabold text-slate-900">
-                {t("Saved with EI Freight", "وفرت مع EI Freight")}
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {t(
-                  "Comparison based only on client rates within the same quotation batch.",
-                  "مقارنة مبنية فقط على أسعار العميل في نفس دفعة عروض الأسعار."
-                )}
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-emerald-300 bg-emerald-50/20 p-5 space-y-3">
-              <div>
-                <span className="text-xs font-bold text-slate-500 block mb-1">
-                  {t("Total Valid Savings", "إجمالي التوفير الصالح")}
-                </span>
-                <span className="text-2xl font-black text-emerald-600">
-                  {t("Not Available", "غير متاح")}
-                </span>
-              </div>
-
-              <div className="text-[11px] text-slate-500 leading-relaxed border-t border-emerald-200/60 pt-3 space-y-1">
-                <p>
-                  {t(
-                    "Savings calculation is not available until the selected quote contains at least one comparison in the same currency within the sent batch.",
-                    "لا يتوفر حساب التوفير حتى يحتوي عرض السعر المختار على مقارنة واحدة على الأقل بنفس العملة في الدفعة المرسلة."
-                  )}
-                </p>
-                <p>
-                  {t(
-                    "Freight rate only; does not include terminal handling and no currency conversion is applied.",
-                    "سعر الشحن فقط، لا تشمل الحسبة مصاريف التفريغ ولا يتم تطبيق تحويل عملات."
-                  )}
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+            <SpiderClientHomeView
+              liveRfqs={clientRfqs}
+              onOpenRfq={openRfqDetail}
+              onNewRequest={() => setShowCreateRfqModal(true)}
+              onViewAllRequests={() => setTab("requests")}
+              remainingRequests={1}
+              monthlyLimit={2}
+            />
+          )}
 
       {/* ─────────────────────────────────────────────────────────────
           TAB 2: طلباتي (My Requests)

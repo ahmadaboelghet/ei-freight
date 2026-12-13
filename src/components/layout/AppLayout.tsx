@@ -33,6 +33,14 @@ import {
   IconShield,
 } from "../ui/Icons";
 import { clsx } from "clsx";
+import {
+  SpiderClientFooter,
+  SpiderClientTopHeader,
+} from "../../pages/dashboard/client/home/ClientTopHeaderAndFooter";
+import {
+  clientHomeAsset,
+  INITIAL_CLIENT_LIVE_NOTIFICATIONS,
+} from "../../pages/dashboard/client/home/clientHome.types";
 
 interface AppLayoutProps {
   children: ReactNode;
@@ -130,6 +138,52 @@ export function AppLayout({ children }: AppLayoutProps) {
       : role === "provider"
       ? "bg-indigo-100 text-indigo-700 border-indigo-300"
       : "bg-blue-100 text-blue-700 border-blue-300";
+
+  const isClientShell =
+    role !== "admin" &&
+    role !== "staff" &&
+    role !== "provider" &&
+    internalRole !== "super_admin" &&
+    internalRole !== "operations";
+
+  if (isClientShell) {
+    return (
+      <div
+        dir={lang === "ar" ? "rtl" : "ltr"}
+        data-lang={lang}
+        className="spider-landing min-h-screen w-full relative flex flex-col pt-[64px] bg-[#e8edf4] text-[#061426]"
+      >
+        {/* Exact Figma Client Home Frosted Canvas Background */}
+        <div aria-hidden="true" className="fixed inset-0 pointer-events-none z-0">
+          <div className="absolute inset-0 bg-[#e8edf4]" />
+          <img
+            src={clientHomeAsset("client-home-default-en1440.webp")}
+            alt=""
+            className="absolute inset-0 w-full h-full object-cover"
+          />
+          <div
+            className="absolute inset-0"
+            style={{
+              backgroundImage:
+                "linear-gradient(90deg, rgba(238,242,247,0.7) 0%, rgba(238,242,247,0.7) 100%), linear-gradient(128.15deg, rgba(255,255,255,0.25) 0%, rgba(255,255,255,0) 50%, rgba(232,237,244,0.15) 83.33%), linear-gradient(90deg, rgba(255,255,255,0.62) 0%, rgba(255,255,255,0.62) 100%)",
+            }}
+          />
+        </div>
+
+        <SpiderClientTopHeader
+          unreadCount={2}
+          notifications={INITIAL_CLIENT_LIVE_NOTIFICATIONS}
+          onNotificationClick={() => navigate("/dashboard?tab=dashboard")}
+        />
+
+        <main className="relative z-10 flex-1 w-full">{children}</main>
+
+        <div className="relative z-10">
+          <SpiderClientFooter />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col md:flex-row">
