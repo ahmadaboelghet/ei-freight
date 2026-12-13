@@ -22,7 +22,8 @@ export function SpiderClientTopHeader({
   notifications = [],
   onNotificationClick,
 }: SpiderClientTopHeaderProps) {
-  const { user, logout, loginAsDemo } = useAuth();
+  const { user, firebaseUser, logout, loginAsDemo } = useAuth();
+  const isRealAccount = Boolean(firebaseUser);
   const { lang, toggleLanguage, t } = useLanguage();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -39,7 +40,9 @@ export function SpiderClientTopHeader({
     setLocalNotifs(notifications);
   }, [notifications]);
 
-  const effectiveUnread = localNotifs.filter((n) => n.unread).length || (localNotifs.length === 0 ? unreadCount : 0);
+  const effectiveUnread = isRealAccount
+    ? localNotifs.filter((n) => n.unread).length
+    : localNotifs.filter((n) => n.unread).length || (localNotifs.length === 0 ? unreadCount : 0);
 
   const handleMarkAllRead = () => {
     setLocalNotifs((prev) => prev.map((n) => ({ ...n, unread: false })));

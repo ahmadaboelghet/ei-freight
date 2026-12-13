@@ -44,7 +44,8 @@ import {
 import { clsx } from "clsx";
 
 export function ClientDashboard() {
-  const { user } = useAuth();
+  const { user, firebaseUser } = useAuth();
+  const isRealAccount = Boolean(firebaseUser);
   const { t, isArabic } = useLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -61,7 +62,9 @@ export function ClientDashboard() {
   const ArrowIcon = isArabic ? IconArrowLeft : IconArrowRight;
 
   // ── Live Firestore RFQs ──
-  const [allRfqs, setAllRfqs] = useState<RfqRecord[]>(INITIAL_SEEDED_RFQS);
+  const [allRfqs, setAllRfqs] = useState<RfqRecord[]>(() =>
+    firebaseUser ? [] : INITIAL_SEEDED_RFQS
+  );
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -72,8 +75,17 @@ export function ClientDashboard() {
     return unsub;
   }, []);
 
-  // Filter RFQs for current Client (Atlas Homeware / Nour Hassan)
+  // Filter RFQs for current Client:
+  // - Real Firebase accounts see ONLY their own Firestore RFQs (starts clean at 0)
+  // - Demo accounts see the Atlas Homeware showcase dataset
   const clientRfqs = useMemo(() => {
+    if (isRealAccount) {
+      if (!user?.uid) return [];
+      return allRfqs.filter(
+        (r) => r.client === user.uid || r.clientName === user.email
+      );
+    }
+
     const list = allRfqs.filter((r) => {
       if (user?.email && r.client === user.uid) return true;
       const comp = (r.clientCompany || "").toLowerCase();
@@ -89,7 +101,7 @@ export function ClientDashboard() {
     return list.length > 0
       ? list
       : INITIAL_SEEDED_RFQS.filter((r) => r.client === "client-atlas" || r.id === "RFQ-1048");
-  }, [allRfqs, user]);
+  }, [allRfqs, user, isRealAccount]);
 
   // ── Selected RFQ Detail View ──
   const selectedRfqId = searchParams.get("rfqId");
@@ -215,13 +227,14 @@ export function ClientDashboard() {
           {activeTab === "dashboard" && (
             <SpiderClientHomeView
               liveRfqs={clientRfqs}
+              isDemoMode={!isRealAccount}
               onOpenRfq={openRfqDetail}
               onNewRequest={() => setShowCreateRfqModal(true)}
               onViewAllRequests={() => setTab("requests")}
               remainingRequests={Math.max(
                 0,
                 (user?.monthlyShipmentLimit ?? 2) -
-                  (user?.monthlyShipmentUsed ?? 1)
+                  (user?.monthlyShipmentUsed ?? (isRealAccount ? 0 : 1))
               )}
               monthlyLimit={user?.monthlyShipmentLimit ?? 2}
               accountStatus={user?.status}
@@ -236,6 +249,7 @@ export function ClientDashboard() {
       {activeTab === "requests" && (
         <SpiderMyRequestsView
           liveRfqs={clientRfqs}
+          isDemoMode={!isRealAccount}
           onOpenRfq={openRfqDetail}
           onNewRequest={() => setShowCreateRfqModal(true)}
         />
@@ -415,10 +429,19 @@ export function ClientDashboard() {
       ───────────────────────────────────────────────────────────── */}
       {activeTab === "account" && (
         <SpiderClientAccountView
-          companyName={user?.companyName || "Atlas Homeware"}
-          primaryContact={user?.displayName || "Omar Farouk"}
-          businessEmail={user?.email || "omar.farouk@example.com"}
-          country={t("Egypt", "مصر")}
+          userId={user?.uid}
+          isDemoMode={!isRealAccount}
+          companyName={
+            user?.companyName ||
+            (isRealAccount ? user?.displayName || user?.email || "My Account" : "Atlas Homeware")
+          }
+          primaryContact={
+            user?.displayName || (isRealAccount ? user?.email || "—" : "Omar Farouk")
+          }
+          businessEmail={
+            user?.email || (isRealAccount ? "—" : "omar.farouk@example.com")
+          }
+          country={user?.country || t("Egypt", "مصر")}
           isEmailVerified
           initialEditPreferences={searchParams.get("editPrefs") === "1"}
         />
