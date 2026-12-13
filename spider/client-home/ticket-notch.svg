@@ -1,0 +1,9 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="16" height="12" viewBox="0 0 16 12" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Ticket notch">
+<ellipse cx="8" cy="6" rx="8" ry="6" fill="#E8EDF4"/>
+<mask id="stroke0_0_2737" fill="white">
+<path d="M16 6C16 9.31371 12.4183 12 8 12C3.58172 12 0 9.31371 0 6C0 2.68629 3.58172 0 8 0C12.4183 0 16 2.68629 16 6Z"/>
+</mask>
+<ellipse cx="8" cy="6" rx="8" ry="6" stroke-width="2" stroke="#C9D5E6" mask="url(#stroke0_0_2737)"/>
+</g>
+</svg>
