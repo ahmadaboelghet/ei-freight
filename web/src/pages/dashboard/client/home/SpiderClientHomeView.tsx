@@ -30,6 +30,7 @@ import {
 
 interface SpiderClientHomeViewProps {
   liveRfqs: RfqRecord[];
+  isDemoMode?: boolean;
   onOpenRfq: (rfqId: string) => void;
   onNewRequest: () => void;
   onViewAllRequests: () => void;
@@ -42,6 +43,7 @@ interface SpiderClientHomeViewProps {
 
 export function SpiderClientHomeView({
   liveRfqs,
+  isDemoMode = false,
   onOpenRfq,
   onNewRequest,
   onViewAllRequests,
@@ -54,22 +56,36 @@ export function SpiderClientHomeView({
   const { t } = useLanguage();
   const [viewMode, setViewMode] = useState<ClientViewMode>("medium");
   const [stageFilter, setStageFilter] = useState<ClientStage | "all">("all");
-  const [notifications, setNotifications] = useState<ClientLiveNotification[]>(
-    INITIAL_CLIENT_LIVE_NOTIFICATIONS
+  const [notifications, setNotifications] = useState<ClientLiveNotification[]>(() =>
+    isDemoMode ? INITIAL_CLIENT_LIVE_NOTIFICATIONS : []
   );
 
-  // Merge any newly submitted live RFQs on top of the exact Figma showcase cards
+  // Real accounts see ONLY their own live Firestore RFQs; demo mode shows the Figma showcase cards
   const requestCards: ClientHomeRequestCardModel[] = useMemo(() => {
+    if (!isDemoMode) {
+      return liveRfqs.map(mapRfqToClientCard);
+    }
     const showcaseIds = new Set(FIGMA_CLIENT_HOME_REQUESTS.map((r) => r.id));
     const userCreatedLive = liveRfqs
       .filter((r) => !showcaseIds.has(r.id) && r.id.startsWith("REQ-"))
       .map(mapRfqToClientCard);
     return [...userCreatedLive, ...FIGMA_CLIENT_HOME_REQUESTS];
-  }, [liveRfqs]);
+  }, [liveRfqs, isDemoMode]);
 
-  // Folder counts matching Figma default (Requests: 2, Quotations: 1, Active: 1, History: 0)
-  // plus any newly created user RFQs
+  // Folder counts computed dynamically for real accounts (0/0/0/0 when brand new)
   const folderCounts: Record<ClientStage, number> = useMemo(() => {
+    if (!isDemoMode) {
+      const counts: Record<ClientStage, number> = {
+        request: 0,
+        quotation: 0,
+        active: 0,
+        history: 0,
+      };
+      for (const card of requestCards) {
+        counts[card.stage] += 1;
+      }
+      return counts;
+    }
     const extraRequests = requestCards.length - FIGMA_CLIENT_HOME_REQUESTS.length;
     return {
       request: 2 + Math.max(0, extraRequests),
@@ -77,7 +93,7 @@ export function SpiderClientHomeView({
       active: 1,
       history: 0,
     };
-  }, [requestCards.length]);
+  }, [requestCards, isDemoMode]);
 
   const visibleCards = useMemo(() => {
     if (stageFilter === "all") return requestCards;

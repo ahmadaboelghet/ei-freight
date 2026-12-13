@@ -27,6 +27,7 @@ export interface AppUser {
   internalRole?: "operations" | "super_admin";
   clientType?: ClientType;
   companyName?: string;
+  country?: string;
   phone?: string;
   commercialRegistrationNo?: string;
   taxId?: string;

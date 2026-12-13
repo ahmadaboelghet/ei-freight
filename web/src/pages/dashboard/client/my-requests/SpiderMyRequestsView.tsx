@@ -33,6 +33,7 @@ const myRequestsAsset = (name: string) =>
 
 export interface SpiderMyRequestsViewProps {
   liveRfqs: RfqRecord[];
+  isDemoMode?: boolean;
   onOpenRfq: (rfqId: string) => void;
   onNewRequest: () => void;
   initialStage?: ClientStage | "all";
@@ -50,6 +51,7 @@ type StatusFilter =
 
 export function SpiderMyRequestsView({
   liveRfqs,
+  isDemoMode = false,
   onOpenRfq,
   onNewRequest,
   initialStage = "all",
@@ -68,8 +70,8 @@ export function SpiderMyRequestsView({
   const modeMenuRef = useRef<HTMLDivElement>(null);
   const statusMenuRef = useRef<HTMLDivElement>(null);
 
-  const [notifications, setNotifications] = useState<ClientLiveNotification[]>(
-    INITIAL_CLIENT_LIVE_NOTIFICATIONS
+  const [notifications, setNotifications] = useState<ClientLiveNotification[]>(() =>
+    isDemoMode ? INITIAL_CLIENT_LIVE_NOTIFICATIONS : []
   );
 
   // Close dropdown menus on outside click
@@ -89,8 +91,11 @@ export function SpiderMyRequestsView({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // Merge live Firestore RFQs with Figma showcase cards
+  // Real accounts see ONLY their own live Firestore RFQs; demo mode merges Figma showcase cards
   const allRequests = useMemo<ClientHomeRequestCardModel[]>(() => {
+    if (!isDemoMode) {
+      return liveRfqs.map(mapRfqToClientCard);
+    }
     const liveCards = liveRfqs
       .filter((r) => !r.id.startsWith("RFQ-1048"))
       .map(mapRfqToClientCard);
@@ -101,7 +106,7 @@ export function SpiderMyRequestsView({
       }
     }
     return merged;
-  }, [liveRfqs]);
+  }, [liveRfqs, isDemoMode]);
 
   // Stage counts
   const stageCounts = useMemo(() => {

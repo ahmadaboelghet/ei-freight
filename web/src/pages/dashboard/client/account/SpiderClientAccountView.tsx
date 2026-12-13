@@ -75,7 +75,14 @@ const PREFS_STORAGE_KEY = "spider_client_shipping_prefs_v1";
 const DOCS_STORAGE_KEY = "spider_client_account_docs_v1";
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB per Figma File Upload spec (262:2026)
 
-const DEFAULT_PREFERENCES: StoredPreferences = {
+const EMPTY_PREFERENCES: StoredPreferences = {
+  direction: "both",
+  modes: [],
+  importCountries: [],
+  exportCountries: [],
+};
+
+const DEMO_DEFAULT_PREFERENCES: StoredPreferences = {
   direction: "both",
   modes: ["sea", "road"],
   importCountries: ["CN", "TR", "DE"],
@@ -91,6 +98,8 @@ const GLASS_CARD_CLASS =
   "backdrop-blur-[10px] border border-[#fffffff2] border-solid rounded-[14px] p-[20px] sm:p-[24px] shadow-[2px_8px_22px_0px_rgba(10,31,61,0.08)] w-full";
 
 export interface SpiderClientAccountViewProps {
+  userId?: string;
+  isDemoMode?: boolean;
   companyName?: string;
   primaryContact?: string;
   businessEmail?: string;
@@ -504,6 +513,8 @@ function GlassFileDropZone({
 // ── Main Account View ────────────────────────────────────────────────────────
 
 export function SpiderClientAccountView({
+  userId,
+  isDemoMode = false,
   companyName = "Atlas Homeware",
   primaryContact = "Omar Farouk",
   businessEmail = "omar.farouk@example.com",
@@ -514,38 +525,42 @@ export function SpiderClientAccountView({
   const { isArabic, t } = useLanguage();
   const [isEditingPrefs, setIsEditingPrefs] = useState(initialEditPreferences);
 
+  const prefsKey = `${PREFS_STORAGE_KEY}_${userId || "demo"}`;
+  const docsKey = `${DOCS_STORAGE_KEY}_${userId || "demo"}`;
+  const fallbackPrefs = isDemoMode ? DEMO_DEFAULT_PREFERENCES : EMPTY_PREFERENCES;
+
   useEffect(() => {
     if (initialEditPreferences) {
       setIsEditingPrefs(true);
     }
   }, [initialEditPreferences]);
 
-  // Load persisted shipping preferences
+  // Load persisted shipping preferences scoped to this user
   const loadSavedPrefs = (): StoredPreferences => {
     try {
-      const raw = localStorage.getItem(PREFS_STORAGE_KEY);
+      const raw = localStorage.getItem(prefsKey);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<StoredPreferences>;
         return {
-          direction: parsed.direction || DEFAULT_PREFERENCES.direction,
-          modes: Array.isArray(parsed.modes) ? parsed.modes : DEFAULT_PREFERENCES.modes,
+          direction: parsed.direction || fallbackPrefs.direction,
+          modes: Array.isArray(parsed.modes) ? parsed.modes : fallbackPrefs.modes,
           importCountries: Array.isArray(parsed.importCountries)
             ? parsed.importCountries
-            : DEFAULT_PREFERENCES.importCountries,
+            : fallbackPrefs.importCountries,
           exportCountries: Array.isArray(parsed.exportCountries)
             ? parsed.exportCountries
-            : DEFAULT_PREFERENCES.exportCountries,
+            : fallbackPrefs.exportCountries,
         };
       }
     } catch {
       // Ignore storage errors
     }
-    return DEFAULT_PREFERENCES;
+    return fallbackPrefs;
   };
 
   const loadSavedDocs = (): StoredDocuments => {
     try {
-      const raw = localStorage.getItem(DOCS_STORAGE_KEY);
+      const raw = localStorage.getItem(docsKey);
       if (raw) return JSON.parse(raw) as StoredDocuments;
     } catch {
       // Ignore storage errors
@@ -610,7 +625,7 @@ export function SpiderClientAccountView({
       console.warn("[Account] Cloud sync skipped/failed, saving locally:", err);
     } finally {
       try {
-        localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(draftPrefs));
+        localStorage.setItem(prefsKey, JSON.stringify(draftPrefs));
       } catch {
         // Ignore quota errors
       }
@@ -675,7 +690,7 @@ export function SpiderClientAccountView({
         supportingDocument: supportingMeta,
       };
       try {
-        localStorage.setItem(DOCS_STORAGE_KEY, JSON.stringify(nextDocs));
+        localStorage.setItem(docsKey, JSON.stringify(nextDocs));
       } catch {
         // Ignore quota errors
       }
