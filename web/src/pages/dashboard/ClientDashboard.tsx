@@ -23,6 +23,7 @@ import { RfqRecord } from "../../types/domain";
 import { ClientRfqDetailWorkspace } from "./client/ClientRfqDetailWorkspace";
 import { SpiderClientHomeView } from "./client/home/SpiderClientHomeView";
 import { ClientHomeToastKind } from "./client/home/ClientHomeStateOverlays";
+import { SpiderNewRequestPopup } from "./client/new-request/SpiderNewRequestPopup";
 import { CreateShipmentForm } from "../../components/forms/CreateShipmentForm";
 import {
   IconShip,
@@ -710,22 +711,20 @@ export function ClientDashboard() {
       )}
 
       {/* ─────────────────────────────────────────────────────────────
-          CREATE SHIPMENT / RFQ MODAL (HIGH-END IN-DASHBOARD EXPERIENCE)
+          SPIDER NEW FREIGHT REQUEST POPUP (Figma Section 1248:64424)
       ───────────────────────────────────────────────────────────── */}
-      {showCreateRfqModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/75 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl max-w-5xl w-full border border-slate-200 shadow-2xl max-h-[92vh] overflow-y-auto">
-            <CreateShipmentForm
-              isModal
-              onClose={() => setShowCreateRfqModal(false)}
-              onSuccess={() => {
-                setShowCreateRfqModal(false);
-                setHomeToastKind("request_submitted");
-              }}
-            />
-          </div>
-        </div>
-      )}
+      <SpiderNewRequestPopup
+        open={showCreateRfqModal}
+        onClose={() => setShowCreateRfqModal(false)}
+        onSubmitted={() => {
+          setShowCreateRfqModal(false);
+          setHomeToastKind("request_submitted");
+        }}
+        onDraftSaved={() => {
+          setShowCreateRfqModal(false);
+          setHomeToastKind("draft_saved");
+        }}
+      />
     </div>
   );
 }
