@@ -30,6 +30,7 @@ export function SpiderClientTopHeader({
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [localNotifs, setLocalNotifs] = useState<ClientLiveNotification[]>(notifications);
   const menuRef = useRef<HTMLDivElement>(null);
   const bellRef = useRef<HTMLDivElement>(null);
@@ -88,10 +89,38 @@ export function SpiderClientTopHeader({
       }}
     >
       <div className="max-w-[1440px] mx-auto h-full px-4 sm:px-[32px] flex items-center gap-4 sm:gap-[24px]">
+        {/* Mobile Menu Toggle (< md, 390px breakpoint) */}
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen((o) => !o)}
+          aria-label={t("Toggle navigation menu", "فتح قائمة التنقل")}
+          aria-expanded={mobileNavOpen}
+          className="md:hidden w-[36px] h-[36px] rounded-[8px] hover:bg-white/10 flex flex-col items-center justify-center gap-[4.5px] shrink-0 cursor-pointer"
+        >
+          <span
+            className={`w-[18px] h-[2px] rounded-full bg-white transition-transform duration-200 ${
+              mobileNavOpen ? "translate-y-[6.5px] rotate-45" : ""
+            }`}
+          />
+          <span
+            className={`w-[18px] h-[2px] rounded-full bg-white transition-opacity duration-200 ${
+              mobileNavOpen ? "opacity-0" : ""
+            }`}
+          />
+          <span
+            className={`w-[18px] h-[2px] rounded-full bg-white transition-transform duration-200 ${
+              mobileNavOpen ? "-translate-y-[6.5px] -rotate-45" : ""
+            }`}
+          />
+        </button>
+
         {/* Brand Logo — always "Spider" per Figma Brand/Logo spec */}
         <button
           type="button"
-          onClick={() => navigate("/dashboard?tab=dashboard")}
+          onClick={() => {
+            setMobileNavOpen(false);
+            navigate("/dashboard?tab=dashboard");
+          }}
           className="flex items-center gap-[10px] shrink-0 cursor-pointer focus:outline-none"
         >
           <img
@@ -106,8 +135,8 @@ export function SpiderClientTopHeader({
           </span>
         </button>
 
-        {/* Main Navigation */}
-        <nav aria-label="Client navigation" className="flex items-center gap-[4px] overflow-x-auto no-scrollbar">
+        {/* Main Navigation (Desktop & Tablet >= md) */}
+        <nav aria-label="Client navigation" className="hidden md:flex items-center gap-[4px] overflow-x-auto no-scrollbar">
           {navItems.map((item) => {
             const isActive = currentTab === item.id;
             return (
@@ -302,6 +331,37 @@ export function SpiderClientTopHeader({
           )}
         </div>
       </div>
+      {/* Mobile Navigation Drawer (< md, 390px) */}
+      {mobileNavOpen && (
+        <div
+          className="md:hidden border-t border-white/10 px-4 py-3 flex flex-col gap-1 shadow-[0_14px_30px_rgba(6,21,43,0.4)]"
+          style={{
+            backgroundImage:
+              "linear-gradient(177.45deg, rgba(8, 29, 56, 0.98) 0%, rgba(6, 21, 43, 0.98) 100%)",
+          }}
+        >
+          {navItems.map((item) => {
+            const isActive = currentTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  navigate(`/dashboard?tab=${item.id}`);
+                }}
+                className={`w-full text-start px-3 py-2.5 rounded-[10px] text-[14px] font-bold transition-colors cursor-pointer ${
+                  isActive
+                    ? "bg-[#3f9beb]/20 text-white border border-[#3f9beb]/40"
+                    : "text-[#94aac8] hover:bg-white/5 hover:text-white"
+                }`}
+              >
+                {lang === "ar" ? item.ar : item.en}
+              </button>
+            );
+          })}
+        </div>
+      )}
     </header>
   );
 }
