@@ -92,6 +92,7 @@ export interface SpiderClientAccountViewProps {
   businessEmail?: string;
   country?: string;
   isEmailVerified?: boolean;
+  initialEditPreferences?: boolean;
 }
 
 function formatFileSize(bytes: number): string {
@@ -504,8 +505,16 @@ export function SpiderClientAccountView({
   businessEmail = "omar.farouk@example.com",
   country,
   isEmailVerified = true,
+  initialEditPreferences = false,
 }: SpiderClientAccountViewProps) {
   const { isArabic, t } = useLanguage();
+  const [isEditingPrefs, setIsEditingPrefs] = useState(initialEditPreferences);
+
+  useEffect(() => {
+    if (initialEditPreferences) {
+      setIsEditingPrefs(true);
+    }
+  }, [initialEditPreferences]);
 
   // Load persisted shipping preferences
   const loadSavedPrefs = (): StoredPreferences => {
@@ -594,6 +603,7 @@ export function SpiderClientAccountView({
       }
       setSavedPrefs(draftPrefs);
       setSavingPrefs(false);
+      setIsEditingPrefs(false);
       showToast(
         t("Shipping preferences saved.", "تم حفظ تفضيلات الشحن بنجاح.")
       );
@@ -602,6 +612,7 @@ export function SpiderClientAccountView({
 
   const handleCancelPreferences = () => {
     setDraftPrefs(savedPrefs);
+    setIsEditingPrefs(false);
     showToast(t("Changes discarded.", "تم التراجع عن التعديلات."));
   };
 
@@ -666,6 +677,24 @@ export function SpiderClientAccountView({
   ];
 
   const resolvedCountry = country || t("Egypt", "مصر");
+
+  const getCountryLabel = (code: string) => {
+    const found = COUNTRY_CATALOG.find((c) => c.code === code);
+    if (!found) return code;
+    return isArabic ? found.ar : found.en;
+  };
+
+  const getDirectionSummary = (dir: ShippingDirection) => {
+    if (dir === "import") return t("Import", "استيراد");
+    if (dir === "export") return t("Export", "تصدير");
+    return t("Import & Export", "استيراد وتصدير");
+  };
+
+  const getModeLabel = (mode: FreightMode) => {
+    if (mode === "sea") return t("Sea", "بحري");
+    if (mode === "air") return t("Air", "جوي");
+    return t("Road", "بري");
+  };
 
   return (
     <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-[32px] py-[24px] flex flex-col gap-[24px]">
@@ -775,154 +804,251 @@ export function SpiderClientAccountView({
       </section>
 
       {/* ─────────────────────────────────────────────────────────────
-          4. CARD 3 — SHIPPING PREFERENCES (Figma 4026:51622)
+          4. CARD 3 — SHIPPING PREFERENCES
+             View Mode (Figma 4026:51363) <-> Edit Mode (Figma 4026:51602)
       ───────────────────────────────────────────────────────────── */}
       <section
         style={GLASS_CARD_STYLE}
         className={`${GLASS_CARD_CLASS} flex flex-col gap-[18px]`}
       >
-        <div className="flex flex-col gap-[4px]">
-          <h3 className="text-[16px] font-bold leading-[26px] text-[#061426]">
-            {t("Shipping preferences", "تفضيلات الشحن")}
-          </h3>
-          <p className="text-[13px] font-medium leading-[22px] text-[#182436]">
-            {t(
-              "Optional. Helps us share relevant freight offers with you and never restricts the requests you can submit.",
-              "اختياري. تساعدنا على مشاركة عروض شحن مناسبة معك، ولا تقيّد الطلبات التي يمكنك إرسالها."
-            )}
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-[16px]">
+          <div className="flex flex-col gap-[4px]">
+            <h3 className="text-[16px] font-bold leading-[26px] text-[#061426]">
+              {t("Shipping preferences", "تفضيلات الشحن")}
+            </h3>
+            <p className="text-[13px] font-medium leading-[22px] text-[#182436]">
+              {t(
+                "Optional. Helps us share relevant freight offers with you and never restricts the requests you can submit.",
+                "اختياري. تساعدنا على مشاركة عروض شحن مناسبة معك، ولا تقيّد الطلبات التي يمكنك إرسالها."
+              )}
+            </p>
+          </div>
+
+          {!isEditingPrefs && (
+            <button
+              type="button"
+              onClick={() => {
+                setDraftPrefs(savedPrefs);
+                setIsEditingPrefs(true);
+              }}
+              className="inline-flex items-center justify-center h-[40px] px-[20px] rounded-[8px] bg-white border-[1.5px] border-[#061529] text-[14px] font-bold text-[#061426] hover:bg-[#f2f5fa] transition-colors shrink-0 self-start sm:self-center cursor-pointer"
+            >
+              {t("Edit preferences", "تعديل التفضيلات")}
+            </button>
+          )}
         </div>
 
-        {/* Option Chip Groups Row (Figma 4026:51627) */}
-        <div className="flex flex-col lg:flex-row lg:items-start gap-[20px] lg:gap-[32px]">
-          {/* Shipping Direction (Single Select) */}
-          <div className="flex flex-col gap-[10px]">
-            <div className="flex items-center gap-[8px]">
-              <span className="text-[13px] font-semibold text-[#061426]">
+        {!isEditingPrefs ? (
+          /* ── VIEW MODE (Figma 4026:51391) — 4-Column Detail Grid ── */
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-[24px]">
+            {/* 1. Shipping direction */}
+            <div className="flex flex-col gap-[8px]">
+              <span className="text-[12px] font-semibold text-[#4e5e75]">
                 {t("Shipping direction", "اتجاه الشحن")}
               </span>
-              <span className="text-[12px] font-medium text-[#4e5e75]">
-                {t("Choose one", "اختر واحدًا")}
+              <span className="text-[14px] font-bold text-[#061426]">
+                {getDirectionSummary(savedPrefs.direction)}
               </span>
             </div>
 
-            <div className="flex flex-wrap gap-[8px]">
-              {directionOptions.map((opt) => {
-                const selected = draftPrefs.direction === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() =>
-                      setDraftPrefs((prev) => ({ ...prev, direction: opt.id }))
-                    }
-                    className={`inline-flex items-center gap-[6px] h-[38px] px-[14px] rounded-[12px] text-[13px] font-semibold transition-all cursor-pointer ${
-                      selected
-                        ? "bg-[#e3edfd] border-[1.5px] border-[#2f6bff] text-[#0b3ea8] shadow-[0_2px_8px_rgba(47,107,255,0.14)]"
-                        : "bg-white/90 border border-[#d0d9e6] text-[#142033] hover:bg-white hover:border-[#9eb3d1]"
-                    }`}
-                  >
-                    <span>{opt.label}</span>
-                    {selected && <CheckIcon className="w-[14px] h-[14px]" />}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Preferred Freight Modes (Multi Select) */}
-          <div className="flex flex-col gap-[10px]">
-            <div className="flex items-center gap-[8px]">
-              <span className="text-[13px] font-semibold text-[#061426]">
+            {/* 2. Preferred freight modes */}
+            <div className="flex flex-col gap-[8px]">
+              <span className="text-[12px] font-semibold text-[#4e5e75]">
                 {t("Preferred freight modes", "أنماط الشحن المفضلة")}
               </span>
-              <span className="text-[12px] font-medium text-[#4e5e75]">
-                {t("Select all that apply", "اختر كل ما ينطبق")}
-              </span>
+              <div className="flex flex-wrap gap-[6px]">
+                {savedPrefs.modes.length > 0 ? (
+                  savedPrefs.modes.map((m) => (
+                    <span
+                      key={m}
+                      className="inline-flex items-center bg-[#eef3fa] border border-[#d0d9e6] rounded-[8px] px-[10px] py-[5px] text-[13px] font-semibold text-[#142033]"
+                    >
+                      {getModeLabel(m)}
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-[13px] font-medium text-[#64748b]">—</span>
+                )}
+              </div>
             </div>
 
-            <div className="flex flex-wrap gap-[8px]">
-              {modeOptions.map((opt) => {
-                const selected = draftPrefs.modes.includes(opt.id);
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => toggleFreightMode(opt.id)}
-                    className={`inline-flex items-center gap-[6px] h-[38px] px-[14px] rounded-[12px] text-[13px] font-semibold transition-all cursor-pointer ${
-                      selected
-                        ? "bg-[#e3edfd] border-[1.5px] border-[#2f6bff] text-[#0b3ea8] shadow-[0_2px_8px_rgba(47,107,255,0.14)]"
-                        : "bg-white/90 border border-[#d0d9e6] text-[#142033] hover:bg-white hover:border-[#9eb3d1]"
-                    }`}
-                  >
-                    {opt.id === "sea" && <SeaModeIcon active={selected} />}
-                    {opt.id === "air" && <AirModeIcon active={selected} />}
-                    {opt.id === "road" && <RoadModeIcon active={selected} />}
-                    <span>{opt.label}</span>
-                    {selected && <CheckIcon className="w-[14px] h-[14px]" />}
-                  </button>
-                );
-              })}
+            {/* 3. Frequent import origins */}
+            <div className="flex flex-col gap-[8px]">
+              <span className="text-[12px] font-semibold text-[#4e5e75]">
+                {t("Frequent import origins", "دول الاستيراد المتكررة")}
+              </span>
+              <div className="flex flex-wrap gap-[6px]">
+                {savedPrefs.importCountries.length > 0 ? (
+                  savedPrefs.importCountries.map((code) => (
+                    <span
+                      key={code}
+                      className="inline-flex items-center bg-[#eef3fa] border border-[#d0d9e6] rounded-[8px] px-[10px] py-[5px] text-[13px] font-semibold text-[#142033]"
+                    >
+                      {getCountryLabel(code)}
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-[13px] font-medium text-[#64748b]">—</span>
+                )}
+              </div>
+            </div>
+
+            {/* 4. Frequent export destinations */}
+            <div className="flex flex-col gap-[8px]">
+              <span className="text-[12px] font-semibold text-[#4e5e75]">
+                {t("Frequent export destinations", "وجهات التصدير المتكررة")}
+              </span>
+              <div className="flex flex-wrap gap-[6px]">
+                {savedPrefs.exportCountries.length > 0 ? (
+                  savedPrefs.exportCountries.map((code) => (
+                    <span
+                      key={code}
+                      className="inline-flex items-center bg-[#eef3fa] border border-[#d0d9e6] rounded-[8px] px-[10px] py-[5px] text-[13px] font-semibold text-[#142033]"
+                    >
+                      {getCountryLabel(code)}
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-[13px] font-medium text-[#64748b]">—</span>
+                )}
+              </div>
             </div>
           </div>
-        </div>
+        ) : (
+          /* ── EDIT MODE (Figma 4026:51602) ── */
+          <>
+            {/* Option Chip Groups Row (Figma 4026:51627) */}
+            <div className="flex flex-col lg:flex-row lg:items-start gap-[20px] lg:gap-[32px]">
+              {/* Shipping Direction (Single Select) */}
+              <div className="flex flex-col gap-[10px]">
+                <div className="flex items-center gap-[8px]">
+                  <span className="text-[13px] font-semibold text-[#061426]">
+                    {t("Shipping direction", "اتجاه الشحن")}
+                  </span>
+                  <span className="text-[12px] font-medium text-[#4e5e75]">
+                    {t("Choose one", "اختر واحدًا")}
+                  </span>
+                </div>
 
-        {/* Frequent Import / Export Countries Grid (Figma 4026:51644) */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-[20px]">
-          <CountryMultiSelect
-            label={t(
-              "Frequent import origin countries",
-              "دول منشأ الاستيراد المتكررة"
-            )}
-            selectedCodes={draftPrefs.importCountries}
-            onChange={(next) =>
-              setDraftPrefs((prev) => ({ ...prev, importCountries: next }))
-            }
-            isArabic={isArabic}
-            t={t}
-          />
+                <div className="flex flex-wrap gap-[8px]">
+                  {directionOptions.map((opt) => {
+                    const selected = draftPrefs.direction === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() =>
+                          setDraftPrefs((prev) => ({ ...prev, direction: opt.id }))
+                        }
+                        className={`inline-flex items-center gap-[6px] h-[38px] px-[14px] rounded-[12px] text-[13px] font-semibold transition-all cursor-pointer ${
+                          selected
+                            ? "bg-[#e3edfd] border-[1.5px] border-[#2f6bff] text-[#0b3ea8] shadow-[0_2px_8px_rgba(47,107,255,0.14)]"
+                            : "bg-white/90 border border-[#d0d9e6] text-[#142033] hover:bg-white hover:border-[#9eb3d1]"
+                        }`}
+                      >
+                        <span>{opt.label}</span>
+                        {selected && <CheckIcon className="w-[14px] h-[14px]" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-          <CountryMultiSelect
-            label={t(
-              "Frequent export destination countries",
-              "دول وجهة التصدير المتكررة"
-            )}
-            selectedCodes={draftPrefs.exportCountries}
-            onChange={(next) =>
-              setDraftPrefs((prev) => ({ ...prev, exportCountries: next }))
-            }
-            isArabic={isArabic}
-            t={t}
-          />
-        </div>
+              {/* Preferred Freight Modes (Multi Select) */}
+              <div className="flex flex-col gap-[10px]">
+                <div className="flex items-center gap-[8px]">
+                  <span className="text-[13px] font-semibold text-[#061426]">
+                    {t("Preferred freight modes", "أنماط الشحن المفضلة")}
+                  </span>
+                  <span className="text-[12px] font-medium text-[#4e5e75]">
+                    {t("Select all that apply", "اختر كل ما ينطبق")}
+                  </span>
+                </div>
 
-        {/* Actions Row (Figma 4026:51662) */}
-        <div className="flex flex-wrap items-center gap-[12px] pt-[4px]">
-          <button
-            type="button"
-            disabled={savingPrefs}
-            onClick={handleSavePreferences}
-            className="inline-flex items-center justify-center gap-[8px] h-[40px] px-[24px] rounded-[8px] bg-[#f1a037] hover:bg-[#e59225] disabled:opacity-70 text-[#061529] text-[14px] font-bold shadow-[0_4px_12px_rgba(241,160,55,0.28)] transition-all active:scale-[0.98] cursor-pointer"
-          >
-            {savingPrefs && <SpiderButtonSpinner />}
-            <span>
-              {savingPrefs
-                ? t("Saving…", "جارٍ الحفظ…")
-                : t("Save preferences", "حفظ التفضيلات")}
-            </span>
-          </button>
+                <div className="flex flex-wrap gap-[8px]">
+                  {modeOptions.map((opt) => {
+                    const selected = draftPrefs.modes.includes(opt.id);
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => toggleFreightMode(opt.id)}
+                        className={`inline-flex items-center gap-[6px] h-[38px] px-[14px] rounded-[12px] text-[13px] font-semibold transition-all cursor-pointer ${
+                          selected
+                            ? "bg-[#e3edfd] border-[1.5px] border-[#2f6bff] text-[#0b3ea8] shadow-[0_2px_8px_rgba(47,107,255,0.14)]"
+                            : "bg-white/90 border border-[#d0d9e6] text-[#142033] hover:bg-white hover:border-[#9eb3d1]"
+                        }`}
+                      >
+                        {opt.id === "sea" && <SeaModeIcon active={selected} />}
+                        {opt.id === "air" && <AirModeIcon active={selected} />}
+                        {opt.id === "road" && <RoadModeIcon active={selected} />}
+                        <span>{opt.label}</span>
+                        {selected && <CheckIcon className="w-[14px] h-[14px]" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
 
-          <button
-            type="button"
-            disabled={!isDirty || savingPrefs}
-            onClick={handleCancelPreferences}
-            className="inline-flex items-center justify-center h-[40px] px-[20px] rounded-[8px] text-[14px] font-bold text-[#061426] hover:bg-white/70 disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
-          >
-            {t("Cancel", "إلغاء")}
-          </button>
-        </div>
+            {/* Frequent Import / Export Countries Grid (Figma 4026:51644) */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-[20px]">
+              <CountryMultiSelect
+                label={t(
+                  "Frequent import origin countries",
+                  "دول منشأ الاستيراد المتكررة"
+                )}
+                selectedCodes={draftPrefs.importCountries}
+                onChange={(next) =>
+                  setDraftPrefs((prev) => ({ ...prev, importCountries: next }))
+                }
+                isArabic={isArabic}
+                t={t}
+              />
+
+              <CountryMultiSelect
+                label={t(
+                  "Frequent export destination countries",
+                  "دول وجهة التصدير المتكررة"
+                )}
+                selectedCodes={draftPrefs.exportCountries}
+                onChange={(next) =>
+                  setDraftPrefs((prev) => ({ ...prev, exportCountries: next }))
+                }
+                isArabic={isArabic}
+                t={t}
+              />
+            </div>
+
+            {/* Actions Row (Figma 4026:51662) */}
+            <div className="flex flex-wrap items-center gap-[12px] pt-[4px]">
+              <button
+                type="button"
+                disabled={savingPrefs}
+                onClick={handleSavePreferences}
+                className="inline-flex items-center justify-center gap-[8px] h-[40px] px-[24px] rounded-[8px] bg-[#f1a037] hover:bg-[#e59225] disabled:opacity-70 text-[#061529] text-[14px] font-bold shadow-[0_4px_12px_rgba(241,160,55,0.28)] transition-all active:scale-[0.98] cursor-pointer"
+              >
+                {savingPrefs && <SpiderButtonSpinner />}
+                <span>
+                  {savingPrefs
+                    ? t("Saving…", "جارٍ الحفظ…")
+                    : t("Save preferences", "حفظ التفضيلات")}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={savingPrefs}
+                onClick={handleCancelPreferences}
+                className="inline-flex items-center justify-center h-[40px] px-[20px] rounded-[8px] text-[14px] font-bold text-[#061426] hover:bg-white/70 disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              >
+                {t("Cancel", "إلغاء")}
+              </button>
+            </div>
+          </>
+        )}
       </section>
 
       {/* ─────────────────────────────────────────────────────────────
