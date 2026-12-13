@@ -23,6 +23,7 @@ import { RfqRecord } from "../../types/domain";
 import { ClientRfqDetailWorkspace } from "./client/ClientRfqDetailWorkspace";
 import { SpiderClientHomeView } from "./client/home/SpiderClientHomeView";
 import { SpiderMyRequestsView } from "./client/my-requests/SpiderMyRequestsView";
+import { SpiderRequestDetailView } from "./client/request-detail/SpiderRequestDetailView";
 import { ClientHomeToastKind } from "./client/home/ClientHomeStateOverlays";
 import { SpiderNewRequestPopup } from "./client/new-request/SpiderNewRequestPopup";
 import { CreateShipmentForm } from "../../components/forms/CreateShipmentForm";
@@ -172,7 +173,9 @@ export function ClientDashboard() {
   };
 
   const isHomeCanvas =
-    !selectedRfq && (activeTab === "dashboard" || activeTab === "requests");
+    Boolean(selectedRfqId) ||
+    activeTab === "dashboard" ||
+    activeTab === "requests";
 
   return (
     <div
@@ -190,10 +193,11 @@ export function ClientDashboard() {
         </div>
       )}
 
-      {/* ── Selected RFQ Detail Workspace (Exact Prototype Detail View on فتح ←) ── */}
-      {selectedRfq ? (
-        <ClientRfqDetailWorkspace
-          rfq={selectedRfq}
+      {/* ── Selected Request Detail Workspace (Figma Section 1154:129519) ── */}
+      {selectedRfqId ? (
+        <SpiderRequestDetailView
+          rfqId={selectedRfqId}
+          liveRfq={selectedRfq}
           onBack={closeRfqDetail}
           onAwardQuote={handleAwardQuote}
         />
