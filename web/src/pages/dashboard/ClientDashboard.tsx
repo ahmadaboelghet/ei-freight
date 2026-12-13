@@ -25,6 +25,7 @@ import { SpiderClientHomeView } from "./client/home/SpiderClientHomeView";
 import { SpiderMyRequestsView } from "./client/my-requests/SpiderMyRequestsView";
 import { SpiderRequestDetailView } from "./client/request-detail/SpiderRequestDetailView";
 import { SpiderClientAccountView } from "./client/account/SpiderClientAccountView";
+import { SpiderOffersForYouView } from "./client/offers/SpiderOffersForYouView";
 import { ClientHomeToastKind } from "./client/home/ClientHomeStateOverlays";
 import { SpiderNewRequestPopup } from "./client/new-request/SpiderNewRequestPopup";
 import { CreateShipmentForm } from "../../components/forms/CreateShipmentForm";
@@ -51,7 +52,9 @@ export function ClientDashboard() {
   // 4 tabs: dashboard (الرئيسية), requests (طلباتي), analytics (لوحة المعلومات), account (الحساب)
   const activeTab = searchParams.get("tab") || "dashboard";
 
-  const setTab = (tab: "dashboard" | "requests" | "analytics" | "account") => {
+  const setTab = (
+    tab: "dashboard" | "requests" | "offers" | "analytics" | "account"
+  ) => {
     setSearchParams({ tab });
   };
 
@@ -177,6 +180,7 @@ export function ClientDashboard() {
     Boolean(selectedRfqId) ||
     activeTab === "dashboard" ||
     activeTab === "requests" ||
+    activeTab === "offers" ||
     activeTab === "account";
 
   return (
@@ -235,6 +239,13 @@ export function ClientDashboard() {
           onOpenRfq={openRfqDetail}
           onNewRequest={() => setShowCreateRfqModal(true)}
         />
+      )}
+
+      {/* ─────────────────────────────────────────────────────────────
+          TAB 2B: عروض لك (Spider Offers for you — Figma Node 4026:51043)
+      ───────────────────────────────────────────────────────────── */}
+      {activeTab === "offers" && (
+        <SpiderOffersForYouView onEditPreferences={() => setTab("account")} />
       )}
 
       {/* ─────────────────────────────────────────────────────────────
