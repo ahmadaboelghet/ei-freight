@@ -36,6 +36,11 @@ export interface ClientHomeRequestCardModel {
   ctaLabelEn: string;
   ctaLabelAr: string;
   offersCount: number;
+  needsAction?: boolean;
+  shippingLine?: string;
+  atd?: string;
+  eta?: string;
+  ata?: string;
   rawRfq?: RfqRecord;
 }
 
@@ -75,6 +80,7 @@ export const FIGMA_CLIENT_HOME_REQUESTS: ClientHomeRequestCardModel[] = [
     ctaLabelEn: "View 3 offers",
     ctaLabelAr: "عرض 3 عروض أسعار",
     offersCount: 3,
+    needsAction: true,
   },
   {
     id: "Req-1053",
@@ -97,6 +103,32 @@ export const FIGMA_CLIENT_HOME_REQUESTS: ClientHomeRequestCardModel[] = [
     ctaLabelEn: "View request",
     ctaLabelAr: "عرض الطلب",
     offersCount: 0,
+    needsAction: true,
+  },
+  {
+    id: "Quo-1048",
+    code: "Quo-1048",
+    reference: "Ref · AH-2291",
+    stage: "active",
+    mode: "sea",
+    direction: "Import",
+    subMode: "FCL",
+    specsLines: ["1 × 40' GP"],
+    cargoNameEn: "Home textiles",
+    cargoNameAr: "منسوجات منزلية",
+    crd: "—",
+    originEn: "Ningbo Port",
+    originAr: "ميناء نينغبو",
+    destinationEn: "Alexandria Port",
+    destinationAr: "ميناء الإسكندرية",
+    statusLabelEn: "Approved",
+    statusLabelAr: "تمت الموافقة",
+    ctaLabelEn: "View request",
+    ctaLabelAr: "عرض الطلب",
+    offersCount: 3,
+    shippingLine: "Maersk Line",
+    atd: "21 Oct 2026",
+    eta: "—",
   },
   {
     id: "RFQ-1050",

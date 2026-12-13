@@ -147,65 +147,232 @@ export function ClientRequestTicketCard({
   const dirLabel =
     item.direction === "Export" ? t("Export", "تصدير") : t("Import", "استيراد");
 
-  // ── VIEW 2: SMALL / SLIM COMPACT ROW ──
+  // ── VIEW 2: SMALL / SLIM BOARDING-PASS TICKET (Figma 1149:6853 & 4044:78997 / 79296) ──
   if (viewMode === "small") {
+    const hasOperationalRow =
+      item.stage === "active" &&
+      Boolean(item.shippingLine || item.atd || item.eta || item.ata);
+
     return (
-      <div className="relative py-[2px] w-full">
+      <div className="relative py-[4px] w-full">
         <div
-          className="group relative flex flex-wrap lg:flex-nowrap items-center justify-between gap-3 px-5 py-3 rounded-[14px] backdrop-blur-[12px] border border-white/95 shadow-[1px_2px_4px_rgba(10,31,61,0.05),3px_8px_18px_rgba(10,31,61,0.08)] hover:shadow-[3px_10px_24px_rgba(10,31,61,0.14)] hover:-translate-y-0.5 transition-all duration-200"
+          className="group relative flex flex-col lg:flex-row lg:items-center min-h-[88px] rounded-[20px] overflow-hidden backdrop-blur-[12px] border border-white/95 shadow-[1px_2px_4px_rgba(10,31,61,0.05),3px_10px_26px_rgba(10,31,61,0.1)] hover:shadow-[3px_14px_30px_rgba(10,31,61,0.16)] hover:-translate-y-0.5 transition-all duration-200"
           style={{
             backgroundImage:
-              "linear-gradient(172deg, rgba(255,255,255,0.5) 0%, rgba(255,255,255,0.72) 100%)",
+              "linear-gradient(175.4deg, rgba(255,255,255,0.45) 0%, rgba(255,255,255,0) 37.5%, rgba(255,255,255,0) 83.33%), linear-gradient(90deg, rgba(255,255,255,0.6) 0%, rgba(255,255,255,0.6) 100%)",
           }}
         >
-          <div className="flex items-center gap-3 min-w-[190px]">
-            <img src={modeVis.headerIcon} alt="" width={18} height={18} className="w-[18px] h-[18px] shrink-0" />
-            <div>
-              <p className="text-[13.5px] font-bold text-[#061426] leading-tight">
+          {/* Left 250px Mode Visual + Reference */}
+          <div className="flex items-center gap-[10px] px-[14px] py-3 lg:py-2 lg:w-[250px] shrink-0">
+            <div className="relative w-[78px] h-[52px] overflow-hidden shrink-0">
+              <div className={`absolute ${modeVis.imgInsetClass} mix-blend-multiply`}>
+                <img
+                  src={modeVis.transportImg}
+                  alt={modeLabel}
+                  loading="lazy"
+                  decoding="async"
+                  className="w-full h-full object-cover pointer-events-none"
+                />
+              </div>
+            </div>
+            <div className="flex-1 min-w-0 flex flex-col gap-[2px]">
+              <p className="text-[14px] font-bold leading-[1.25] tracking-[0.14px] text-[#061426] truncate">
                 {item.code}
               </p>
-              <p className="text-[11px] font-mono text-[#2e6bff] leading-tight">
+              <p className="font-mono text-[11px] font-medium leading-tight text-[#2e6bff] truncate">
                 {item.reference}
               </p>
+              {item.specsLines[0] && (
+                <p className="font-mono text-[12px] font-medium leading-[1.25] tracking-[-0.5px] text-[#061426] truncate">
+                  {item.specsLines[0]}
+                </p>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2 flex-1 min-w-[220px] text-[13.5px] font-bold text-[#061426]">
-            <span className="truncate">{origin}</span>
-            <span className="text-[#4e5e75] font-normal shrink-0">
-              {isArabic ? "←" : "→"}
-            </span>
-            <span className="truncate">{destination}</span>
-          </div>
+          <TicketDivider />
 
-          <div className="hidden xl:flex items-center gap-1.5 shrink-0">
-            <span className="px-[7px] py-[2px] rounded-[5px] bg-white/85 border border-[#d0d9e6] text-[11px] font-semibold text-[#182436]">
-              {dirLabel}
-            </span>
-            {item.subMode && (
-              <span className="px-[7px] py-[2px] rounded-[5px] bg-[#e8f1ff] border border-[#b9cff0] text-[11px] font-semibold text-[#1d4f91]">
-                {item.subMode}
-              </span>
+          {/* Middle Shipment Band */}
+          <div className="relative flex-1 min-w-0 px-[20px] py-3 lg:py-2.5 flex flex-col justify-center gap-[5px]">
+            <div aria-hidden className="absolute inset-0 pointer-events-none">
+              <img
+                src={modeVis.bandBg}
+                alt=""
+                loading="lazy"
+                className="w-full h-full object-cover opacity-90"
+              />
+              <div className="absolute inset-0 bg-gradient-to-b from-white/25 via-transparent to-transparent" />
+            </div>
+
+            {/* Header row: Mode + Tags + Cargo + CRD */}
+            <div className="relative z-10 flex flex-wrap items-center gap-x-[12px] gap-y-1">
+              <div className="flex items-center gap-[6px] shrink-0">
+                <img
+                  src={modeVis.headerIcon}
+                  alt=""
+                  width={18}
+                  height={18}
+                  className="w-[18px] h-[18px] shrink-0"
+                />
+                <span className="text-[14px] font-bold leading-[1.25] text-[#061426] whitespace-nowrap">
+                  {modeLabel}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-[6px] shrink-0">
+                <span className="px-[7px] py-[2px] rounded-[5px] bg-white/85 border border-[#d0d9e6] text-[12px] font-semibold leading-[1.25] text-[#182436]">
+                  {dirLabel}
+                </span>
+                {item.subMode && (
+                  <span className="px-[7px] py-[2px] rounded-[5px] bg-[#e8f1ff]/90 border border-[#b9cff0] text-[12px] font-semibold leading-[1.25] text-[#1d4f91]">
+                    {item.subMode}
+                  </span>
+                )}
+              </div>
+
+              <div className="hidden sm:block flex-1 min-w-[8px]" />
+
+              <div className="flex items-center gap-[6px] shrink-0 max-w-[200px]">
+                <img
+                  src={clientHomeAsset("icon-cargo.svg")}
+                  alt=""
+                  width={16}
+                  height={16}
+                  className="w-[16px] h-[16px] shrink-0"
+                />
+                <span className="text-[13px] font-medium leading-[1.25] text-[#182436] truncate">
+                  {cargo}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-[5px] shrink-0 whitespace-nowrap">
+                <span className="text-[11px] font-bold tracking-[0.66px] text-[#4e5e75]">
+                  {t("CRD", "تاريخ الجاهزية")}
+                </span>
+                <span className="text-[13px] font-medium leading-[1.25] text-[#182436]">
+                  {item.crd}
+                </span>
+              </div>
+            </div>
+
+            {/* Route Row */}
+            <div className="relative z-10 flex items-center gap-[14px]">
+              <p className="text-[17px] font-bold leading-[1.25] tracking-[-0.09px] text-[#061426] truncate max-w-[38%]">
+                {origin}
+              </p>
+
+              <div className="flex-1 min-w-[80px] flex items-center gap-[4px]">
+                <img
+                  src={clientHomeAsset("ellipse.svg")}
+                  alt=""
+                  width={8}
+                  height={8}
+                  className="w-[7.65px] h-[7.65px] shrink-0"
+                />
+                <div className="flex-1 h-[1.5px] bg-[#1d4f91]/70 rounded-full" />
+                <div className="w-[32px] h-[32px] rounded-full bg-white border border-[#d0d9e6] shadow-[1px_3px_4px_rgba(10,31,61,0.12)] flex items-center justify-center shrink-0">
+                  <img
+                    src={modeVis.markerIcon}
+                    alt=""
+                    width={16}
+                    height={16}
+                    className="w-[16px] h-[16px]"
+                  />
+                </div>
+                <div className="flex-1 border-t-[1.5px] border-dashed border-[#94aac8]" />
+                <img
+                  src={clientHomeAsset("ellipse1.svg")}
+                  alt=""
+                  width={8}
+                  height={8}
+                  className="w-[7.65px] h-[7.65px] shrink-0"
+                />
+              </div>
+
+              <p className="text-[17px] font-bold leading-[1.25] tracking-[-0.09px] text-[#061426] truncate max-w-[38%] text-end">
+                {destination}
+              </p>
+            </div>
+
+            {/* Operational Tracking Row (Active shipments: Shipping line · ATD · ETA / ATA) */}
+            {hasOperationalRow && (
+              <div className="relative z-10 flex flex-wrap items-center gap-x-[16px] gap-y-1 pt-0.5 text-[12.5px] leading-[1.25]">
+                {item.shippingLine && (
+                  <span className="inline-flex items-center gap-[5px]">
+                    <span className="font-medium text-[#4e5e75] text-[12px]">
+                      {t("Shipping line", "الخط الملاحي")}
+                    </span>
+                    <span className="font-semibold text-[#182436] text-[13px]">
+                      {item.shippingLine}
+                    </span>
+                  </span>
+                )}
+                {item.atd && (
+                  <span className="inline-flex items-center gap-[5px]">
+                    <span className="font-bold text-[#4e5e75] text-[11px] tracking-[0.66px] uppercase">
+                      ATD
+                    </span>
+                    <span className="font-semibold text-[#182436] text-[13px]">
+                      {item.atd}
+                    </span>
+                  </span>
+                )}
+                {item.ata ? (
+                  <span className="inline-flex items-center gap-[5px]">
+                    <span className="font-bold text-[#166c3c] text-[11px] tracking-[0.66px] uppercase">
+                      ATA
+                    </span>
+                    <span className="font-semibold text-[#182436] text-[13px]">
+                      {item.ata}
+                    </span>
+                  </span>
+                ) : (
+                  item.eta && (
+                    <span className="inline-flex items-center gap-[5px]">
+                      <span className="font-bold text-[#4e5e75] text-[11px] tracking-[0.66px] uppercase">
+                        ETA
+                      </span>
+                      <span className="font-semibold text-[#182436] text-[13px]">
+                        {item.eta}
+                      </span>
+                    </span>
+                  )
+                )}
+              </div>
             )}
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#e8edf4] border border-[#7e8794]/25 text-[10.5px] font-bold uppercase tracking-[0.6px] text-[#33445c]">
-              <span className={`w-[5px] h-[5px] ${stageStyle.markerColor}`} />
-              <span className="max-w-[160px] truncate">{statusLabel}</span>
-            </span>
+          <TicketDivider />
+
+          {/* Right 260px Status & Action */}
+          <div
+            className="flex flex-col justify-center items-start gap-[6px] px-[20px] py-3 lg:py-2 lg:w-[260px] shrink-0"
+            style={{
+              backgroundImage:
+                "linear-gradient(180deg, rgba(255,255,255,0.35) 0%, rgba(255,255,255,0) 100%), linear-gradient(90deg, rgba(255,255,255,0.5) 0%, rgba(255,255,255,0.5) 100%)",
+            }}
+          >
+            <div className="inline-flex items-center gap-[8px] px-[12px] py-[4px] rounded-full bg-[#e8edf4] border border-[#7e8794]/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.7)] max-w-full">
+              <span className={`w-[6px] h-[6px] shrink-0 ${stageStyle.markerColor}`} />
+              <span className="text-[11px] font-bold leading-[16px] tracking-[0.88px] uppercase text-[#33445c] truncate">
+                {statusLabel}
+              </span>
+            </div>
+
             <button
               type="button"
               onClick={() => onAction(item)}
-              className={`h-[32px] px-4 rounded-[8px] border border-white/70 text-[13px] font-bold text-[#142033] cursor-pointer transition-transform active:scale-95 ${stageStyle.buttonShadow}`}
+              className={`w-full h-[32px] px-[20px] rounded-[8px] border border-white/70 text-[14px] font-bold leading-[22px] text-[#142033] cursor-pointer transition-transform active:scale-95 ${stageStyle.buttonShadow}`}
               style={{ backgroundImage: stageStyle.buttonBg }}
             >
               {ctaLabel}
             </button>
           </div>
         </div>
+
+        {/* Left Stage Accent Strip */}
         <div
-          className={`absolute start-0 top-[14px] bottom-[14px] w-[3px] rounded-e-[3px] ${stageStyle.accentBar}`}
+          className={`absolute start-0 top-[28px] bottom-[28px] w-[3px] rounded-e-[3px] ${stageStyle.accentBar}`}
         />
       </div>
     );
