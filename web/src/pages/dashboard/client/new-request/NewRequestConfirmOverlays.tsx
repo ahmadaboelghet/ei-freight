@@ -7,6 +7,7 @@
 
 import React from "react";
 import { useLanguage } from "../../../../contexts/LanguageContext";
+import { SpiderButtonSpinner } from "../shared/ClientSystemStates";
 
 export function ConfirmSubmitOverlay({
   isSubmitting,
@@ -39,7 +40,11 @@ export function ConfirmSubmitOverlay({
             type="button"
             disabled={isSubmitting}
             onClick={onBackToEdit}
-            className="h-[40px] px-[20px] rounded-[8px] bg-[#0062e6] hover:bg-[#0052c2] text-[14px] font-bold text-white transition-colors cursor-pointer disabled:opacity-60"
+            className={`h-[40px] px-[20px] rounded-[8px] text-[14px] font-bold transition-colors ${
+              isSubmitting
+                ? "bg-[#f2f5fa] border-[1.5px] border-[#d0d9e6] text-[#4e5e75] cursor-not-allowed"
+                : "bg-[#0062e6] hover:bg-[#0052c2] text-white cursor-pointer"
+            }`}
           >
             {t("Back to edit", "العودة للتعديل")}
           </button>
@@ -47,11 +52,9 @@ export function ConfirmSubmitOverlay({
             type="button"
             disabled={isSubmitting}
             onClick={onConfirm}
-            className="h-[40px] px-[24px] rounded-[8px] bg-[#f1a037] hover:bg-[#e19127] text-[14px] font-bold text-[#061529] inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+            className="h-[40px] px-[24px] rounded-[8px] bg-[#f1a037] hover:bg-[#e19127] text-[14px] font-bold text-[#061529] inline-flex items-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
           >
-            {isSubmitting && (
-              <span className="w-4 h-4 rounded-full border-2 border-[#061529]/30 border-t-[#061529] animate-spin" />
-            )}
+            {isSubmitting && <SpiderButtonSpinner />}
             <span>
               {isSubmitting
                 ? t("Submitting…", "جاري الإرسال…")
