@@ -38,23 +38,14 @@ interface Props {
   onSaveDraft: () => void;
 }
 
+import { ALL_WORLD_COUNTRIES } from "../../../../features/auth/domain/countries";
+
 const INCOTERMS = ["EXW", "FCA", "FAS", "FOB", "CFR", "CIF", "DAP", "DDP"];
 const CONTAINER_SIZES: ContainerSpecRow["size"][] = [
   "20' GP",
   "40' GP",
   "40' HC",
   "40' Reefer",
-];
-const COUNTRIES = [
-  "Egypt",
-  "United Arab Emirates",
-  "Saudi Arabia",
-  "China",
-  "Germany",
-  "Turkey",
-  "Italy",
-  "United States",
-  "India",
 ];
 
 function SectionBadge({ num }: { num: number }) {
@@ -675,9 +666,9 @@ export function NewRequestManualAndPackingForm({
                     onChange={(e) => onUpdate("companyLocation", e.target.value)}
                     className="w-full h-[38px] px-3 rounded-[8px] border border-[#c9d5e6] bg-white text-[13px] font-semibold text-[#061426]"
                   >
-                    {COUNTRIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
+                    {ALL_WORLD_COUNTRIES.map((c) => (
+                      <option key={c.code} value={c.en}>
+                        {t(c.en, c.ar)}
                       </option>
                     ))}
                   </select>

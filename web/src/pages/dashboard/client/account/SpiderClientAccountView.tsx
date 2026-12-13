@@ -18,40 +18,14 @@ import {
   saveClientShippingPreferencesApi,
   uploadAndAttachCompanyDocumentApi,
 } from "../../../../services/clientBackendService";
+import { ALL_WORLD_COUNTRIES } from "../../../../features/auth/domain/countries";
 
 // ── Types & Constants ────────────────────────────────────────────────────────
 
 type ShippingDirection = "import" | "export" | "both";
 type FreightMode = "sea" | "air" | "road";
 
-interface CountryOption {
-  code: string;
-  en: string;
-  ar: string;
-}
-
-const COUNTRY_CATALOG: CountryOption[] = [
-  { code: "CN", en: "China", ar: "الصين" },
-  { code: "DE", en: "Germany", ar: "ألمانيا" },
-  { code: "TR", en: "Turkey", ar: "تركيا" },
-  { code: "SA", en: "Saudi Arabia", ar: "السعودية" },
-  { code: "AE", en: "United Arab Emirates", ar: "الإمارات" },
-  { code: "EG", en: "Egypt", ar: "مصر" },
-  { code: "IT", en: "Italy", ar: "إيطاليا" },
-  { code: "IN", en: "India", ar: "الهند" },
-  { code: "US", en: "United States", ar: "الولايات المتحدة" },
-  { code: "GB", en: "United Kingdom", ar: "المملكة المتحدة" },
-  { code: "FR", en: "France", ar: "فرنسا" },
-  { code: "ES", en: "Spain", ar: "إسبانيا" },
-  { code: "NL", en: "Netherlands", ar: "هولندا" },
-  { code: "KR", en: "South Korea", ar: "كوريا الجنوبية" },
-  { code: "JP", en: "Japan", ar: "اليابان" },
-  { code: "JO", en: "Jordan", ar: "الأردن" },
-  { code: "KW", en: "Kuwait", ar: "الكويت" },
-  { code: "QA", en: "Qatar", ar: "قطر" },
-  { code: "MA", en: "Morocco", ar: "المغرب" },
-  { code: "GR", en: "Greece", ar: "اليونان" },
-];
+const COUNTRY_CATALOG = ALL_WORLD_COUNTRIES;
 
 interface StoredPreferences {
   direction: ShippingDirection;
