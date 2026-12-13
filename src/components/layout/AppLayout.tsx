@@ -47,7 +47,8 @@ interface AppLayoutProps {
 }
 
 export function AppLayout({ children }: AppLayoutProps) {
-  const { user, logout, loginAsDemo } = useAuth();
+  const { user, firebaseUser, logout, loginAsDemo } = useAuth();
+  const isRealAccount = Boolean(firebaseUser);
   const { lang, toggleLanguage, t } = useLanguage();
   const location = useLocation();
   const navigate = useNavigate();
@@ -171,12 +172,12 @@ export function AppLayout({ children }: AppLayoutProps) {
         </div>
 
         <SpiderClientTopHeader
-          unreadCount={2}
-          notifications={INITIAL_CLIENT_LIVE_NOTIFICATIONS}
+          unreadCount={isRealAccount ? 0 : 2}
+          notifications={isRealAccount ? [] : INITIAL_CLIENT_LIVE_NOTIFICATIONS}
           onNotificationClick={() => navigate("/dashboard?tab=dashboard")}
         />
 
-        <main className="relative z-10 flex-1 w-full">{children}</main>
+        <main className="relative flex-1 w-full">{children}</main>
 
         <div className="relative z-10">
           <SpiderClientFooter />

@@ -9,7 +9,9 @@
  */
 
 import React, { useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useAuth } from "../../../../contexts/AuthContext";
+import { useLanguage } from "../../../../contexts/LanguageContext";
 import { createClientRfq } from "../../../../services/rfqService";
 import { CanonicalShipmentData } from "../../../../types/domain";
 import {
@@ -50,6 +52,7 @@ export function SpiderNewRequestPopup({
   onDraftSaved,
 }: SpiderNewRequestPopupProps) {
   const { user } = useAuth();
+  const { isArabic } = useLanguage();
   const [view, setView] = useState<NewRequestPopupView>("choose_start");
   const [draft, setDraft] = useState<NewRequestDraftState>(
     INITIAL_NEW_REQUEST_DRAFT
@@ -231,9 +234,10 @@ export function SpiderNewRequestPopup({
     }
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-[70] bg-[#051426]/55 backdrop-blur-[6px] flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
+      dir={isArabic ? "rtl" : "ltr"}
+      className="fixed inset-0 z-[999] bg-[#051426]/55 backdrop-blur-[6px] flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
       onClick={(e) => {
         if (e.target === e.currentTarget) handleCloseAttempt();
       }}
@@ -310,6 +314,7 @@ export function SpiderNewRequestPopup({
           onDiscard={resetAndClose}
         />
       )}
-    </div>
+    </div>,
+    document.body
   );
 }
