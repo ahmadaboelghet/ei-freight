@@ -32,6 +32,7 @@ import {
   ConfirmSubmitOverlay,
   DiscardRequestOverlay,
 } from "./NewRequestConfirmOverlays";
+import { ClientSubmitErrorBanner } from "../shared/ClientSystemStates";
 
 interface SpiderNewRequestPopupProps {
   open: boolean;
@@ -58,6 +59,7 @@ export function SpiderNewRequestPopup({
   const [showConfirmSubmit, setShowConfirmSubmit] = useState(false);
   const [showDiscardGuard, setShowDiscardGuard] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [clonedFromId, setClonedFromId] = useState<string | undefined>(
     undefined
   );
@@ -216,12 +218,16 @@ export function SpiderNewRequestPopup({
       };
 
       await createClientRfq(canonical, user, clonedFromId);
-    } catch {
-      // Graceful offline fallback: still confirm to client UI
-    } finally {
-      setIsSubmitting(false);
+      setSubmitError(null);
       resetAndClose();
       onSubmitted();
+    } catch (err) {
+      setShowConfirmSubmit(false);
+      setSubmitError(
+        err instanceof Error ? err.message : "Failed to submit request"
+      );
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -255,7 +261,16 @@ export function SpiderNewRequestPopup({
       )}
 
       {(view === "manual" || view === "packing_list") && (
-        <NewRequestManualAndPackingForm
+        <div className="w-full max-w-[1180px] flex flex-col gap-3">
+          <ClientSubmitErrorBanner
+            message={submitError}
+            onRetry={() => {
+              setSubmitError(null);
+              setShowConfirmSubmit(true);
+            }}
+            onDismiss={() => setSubmitError(null)}
+          />
+          <NewRequestManualAndPackingForm
           mode={view}
           companyName={user?.companyName || "Atlas Homeware"}
           draft={draft}
@@ -277,6 +292,7 @@ export function SpiderNewRequestPopup({
           onReviewAndSubmit={handleReviewAndSubmit}
           onSaveDraft={handleSaveDraft}
         />
+        </div>
       )}
 
       {showConfirmSubmit && (
