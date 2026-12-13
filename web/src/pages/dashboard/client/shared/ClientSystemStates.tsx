@@ -191,30 +191,31 @@ export function ClientSubmitErrorBanner({
   );
 }
 
-/** Frosted Glass Loading Skeleton for Client Home */
+/** Frosted Glass Loading Skeleton for Client Home (with GPU Shimmer sweep) */
 export function ClientHomeLoadingSkeleton() {
   return (
     <div
       aria-busy="true"
-      className="w-full max-w-[1440px] mx-auto px-4 sm:px-[32px] py-[24px] flex flex-col gap-[24px] motion-safe:animate-pulse"
+      aria-label="Loading workspace"
+      className="w-full max-w-[1440px] mx-auto px-4 sm:px-[32px] py-[24px] flex flex-col gap-[24px]"
     >
       {/* Hero Skeleton */}
-      <div className="w-full h-[260px] rounded-[24px] bg-[#061529]/15 border border-white/70" />
+      <div className="spider-shimmer w-full h-[260px] rounded-[24px] bg-[#061529]/15 border border-white/70 backdrop-blur-[8px]" />
 
       {/* Two-Column Body */}
       <div className="flex flex-col xl:flex-row gap-[20px] items-start">
         <div className="flex-1 w-full flex flex-col gap-[14px]">
-          <div className="h-[24px] w-[220px] rounded-[8px] bg-white/75" />
+          <div className="spider-shimmer h-[24px] w-[220px] rounded-[8px] bg-white/80" />
           {[0, 1, 2].map((i) => (
             <div
               key={i}
-              className="h-[136px] w-full rounded-[20px] bg-white/70 border border-white/90"
+              className="spider-shimmer h-[136px] w-full rounded-[20px] bg-white/75 border border-white/90 shadow-[2px_8px_22px_rgba(10,31,61,0.06)]"
             />
           ))}
         </div>
         <div className="w-full xl:w-[256px] shrink-0 flex flex-col gap-[16px]">
-          <div className="h-[340px] w-full rounded-[20px] bg-[#061529]/15 border border-white/70" />
-          <div className="h-[130px] w-full rounded-[20px] bg-white/70 border border-white/90" />
+          <div className="spider-shimmer h-[340px] w-full rounded-[20px] bg-[#061529]/15 border border-white/70" />
+          <div className="spider-shimmer h-[130px] w-full rounded-[20px] bg-white/75 border border-white/90" />
         </div>
       </div>
     </div>
@@ -226,27 +227,28 @@ export function ClientRequestDetailSkeleton() {
   return (
     <div
       aria-busy="true"
-      className="w-full flex flex-col motion-safe:animate-pulse"
+      aria-label="Loading request details"
+      className="w-full flex flex-col"
     >
       <div className="w-full h-[40px] bg-[#0c2340]" />
       <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-[24px] py-[24px] flex flex-col gap-[20px]">
         <div className="flex items-center justify-between">
           <div className="flex flex-col gap-2">
-            <div className="h-[32px] w-[240px] rounded-[8px] bg-white/80" />
-            <div className="h-[18px] w-[360px] max-w-full rounded-[6px] bg-white/60" />
+            <div className="spider-shimmer h-[32px] w-[240px] rounded-[8px] bg-white/80" />
+            <div className="spider-shimmer h-[18px] w-[360px] max-w-full rounded-[6px] bg-white/65" />
           </div>
-          <div className="h-[40px] w-[130px] rounded-[8px] bg-white/75" />
+          <div className="spider-shimmer h-[40px] w-[130px] rounded-[8px] bg-white/80" />
         </div>
-        <div className="h-[180px] w-full rounded-[18px] bg-[#061529]/20" />
+        <div className="spider-shimmer h-[180px] w-full rounded-[18px] bg-[#061529]/20" />
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-[16px]">
           {[0, 1, 2].map((i) => (
             <div
               key={i}
-              className="h-[420px] rounded-[18px] bg-white/75 border border-white"
+              className="spider-shimmer h-[420px] rounded-[18px] bg-white/75 border border-white"
             />
           ))}
         </div>
-        <div className="h-[200px] w-full rounded-[18px] bg-white/70 border border-white" />
+        <div className="spider-shimmer h-[200px] w-full rounded-[18px] bg-white/75 border border-white" />
       </div>
     </div>
   );

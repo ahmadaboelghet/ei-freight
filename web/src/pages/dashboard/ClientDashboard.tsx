@@ -26,6 +26,10 @@ import { SpiderMyRequestsView } from "./client/my-requests/SpiderMyRequestsView"
 import { SpiderRequestDetailView } from "./client/request-detail/SpiderRequestDetailView";
 import { SpiderClientAccountView } from "./client/account/SpiderClientAccountView";
 import { SpiderOffersForYouView } from "./client/offers/SpiderOffersForYouView";
+import {
+  ClientHomeLoadingSkeleton,
+  ClientRequestDetailSkeleton,
+} from "./client/shared/ClientSystemStates";
 import { ClientHomeToastKind } from "./client/home/ClientHomeStateOverlays";
 import { SpiderNewRequestPopup } from "./client/new-request/SpiderNewRequestPopup";
 import { CreateShipmentForm } from "../../components/forms/CreateShipmentForm";
@@ -213,47 +217,63 @@ export function ClientDashboard() {
 
       {/* ── Selected Request Detail Workspace (Figma Section 1154:129519) ── */}
       {selectedRfqId ? (
-        <SpiderRequestDetailView
-          rfqId={selectedRfqId}
-          liveRfq={selectedRfq}
-          onBack={closeRfqDetail}
-          onAwardQuote={handleAwardQuote}
-        />
+        loading && isRealAccount ? (
+          <ClientRequestDetailSkeleton />
+        ) : (
+          <SpiderRequestDetailView
+            rfqId={selectedRfqId}
+            liveRfq={selectedRfq}
+            onBack={closeRfqDetail}
+            onAwardQuote={handleAwardQuote}
+          />
+        )
       ) : (
         <>
           {/* ─────────────────────────────────────────────────────────────
               TAB 1: الرئيسية (Spider Client Home — Figma 1131:113353)
           ───────────────────────────────────────────────────────────── */}
-          {activeTab === "dashboard" && (
-            <SpiderClientHomeView
-              liveRfqs={clientRfqs}
-              isDemoMode={!isRealAccount}
-              onOpenRfq={openRfqDetail}
-              onNewRequest={() => setShowCreateRfqModal(true)}
-              onViewAllRequests={() => setTab("requests")}
-              remainingRequests={Math.max(
-                0,
-                (user?.monthlyShipmentLimit ?? 2) -
-                  (user?.monthlyShipmentUsed ?? (isRealAccount ? 0 : 1))
-              )}
-              monthlyLimit={user?.monthlyShipmentLimit ?? 2}
-              accountStatus={user?.status}
-              toastKind={homeToastKind}
-              onDismissToast={() => setHomeToastKind(null)}
-            />
-          )}
+          {activeTab === "dashboard" &&
+            (loading && isRealAccount ? (
+              <ClientHomeLoadingSkeleton />
+            ) : (
+              <SpiderClientHomeView
+                liveRfqs={clientRfqs}
+                isDemoMode={!isRealAccount}
+                onOpenRfq={openRfqDetail}
+                onNewRequest={() => setShowCreateRfqModal(true)}
+                onViewAllRequests={() => setTab("requests")}
+                remainingRequests={Math.max(
+                  0,
+                  (user?.monthlyShipmentLimit && user.monthlyShipmentLimit > 0
+                    ? user.monthlyShipmentLimit
+                    : 2) -
+                    (user?.monthlyShipmentUsed ?? (isRealAccount ? 0 : 1))
+                )}
+                monthlyLimit={
+                  user?.monthlyShipmentLimit && user.monthlyShipmentLimit > 0
+                    ? user.monthlyShipmentLimit
+                    : 2
+                }
+                accountStatus={user?.status}
+                toastKind={homeToastKind}
+                onDismissToast={() => setHomeToastKind(null)}
+              />
+            ))}
 
       {/* ─────────────────────────────────────────────────────────────
           TAB 2: طلباتي (Spider My Requests — Figma Section 1149:6412)
       ───────────────────────────────────────────────────────────── */}
-      {activeTab === "requests" && (
-        <SpiderMyRequestsView
-          liveRfqs={clientRfqs}
-          isDemoMode={!isRealAccount}
-          onOpenRfq={openRfqDetail}
-          onNewRequest={() => setShowCreateRfqModal(true)}
-        />
-      )}
+      {activeTab === "requests" &&
+        (loading && isRealAccount ? (
+          <ClientHomeLoadingSkeleton />
+        ) : (
+          <SpiderMyRequestsView
+            liveRfqs={clientRfqs}
+            isDemoMode={!isRealAccount}
+            onOpenRfq={openRfqDetail}
+            onNewRequest={() => setShowCreateRfqModal(true)}
+          />
+        ))}
 
       {/* ─────────────────────────────────────────────────────────────
           TAB 2B: عروض لك (Spider Offers for you — Figma 4026:50687 / 4026:51043)
