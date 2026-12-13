@@ -59,6 +59,7 @@ import { clsx } from "clsx";
 interface CreateShipmentFormProps {
   isModal?: boolean;
   onClose?: () => void;
+  onSuccess?: () => void;
 }
 
 const INITIAL_COMMON: CanonicalShipmentCommon = {
@@ -108,7 +109,7 @@ const INITIAL_PAYMENT: CanonicalPaymentTerms = {
   billOfLadingType: "original_bl",
 };
 
-export function CreateShipmentForm({ isModal, onClose }: CreateShipmentFormProps) {
+export function CreateShipmentForm({ isModal, onClose, onSuccess }: CreateShipmentFormProps) {
   const { user } = useAuth();
   const { t, isArabic } = useLanguage();
   const navigate = useNavigate();
@@ -377,6 +378,7 @@ export function CreateShipmentForm({ isModal, onClose }: CreateShipmentFormProps
       };
 
       const newId = await createClientRfq(canonical, user, copiedFrom);
+      onSuccess?.();
       setCreatedRfqId(newId);
       setIsDirty(false);
       setCurrentStep(3); // Success Screen

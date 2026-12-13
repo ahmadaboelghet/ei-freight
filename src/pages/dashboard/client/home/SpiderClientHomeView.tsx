@@ -21,6 +21,12 @@ import {
 import { ClientHomeHero } from "./ClientHomeHero";
 import { ClientRequestTicketCard } from "./ClientRequestTicketCard";
 import { ClientHomeSidebar } from "./ClientHomeSidebar";
+import {
+  ClientHomeEmptyStateCard,
+  ClientHomeGlassToast,
+  ClientHomeStatusBanner,
+  ClientHomeToastKind,
+} from "./ClientHomeStateOverlays";
 
 interface SpiderClientHomeViewProps {
   liveRfqs: RfqRecord[];
@@ -29,6 +35,9 @@ interface SpiderClientHomeViewProps {
   onViewAllRequests: () => void;
   remainingRequests?: number;
   monthlyLimit?: number;
+  accountStatus?: string;
+  toastKind?: ClientHomeToastKind | null;
+  onDismissToast?: () => void;
 }
 
 export function SpiderClientHomeView({
@@ -38,6 +47,9 @@ export function SpiderClientHomeView({
   onViewAllRequests,
   remainingRequests = 1,
   monthlyLimit = 2,
+  accountStatus,
+  toastKind,
+  onDismissToast,
 }: SpiderClientHomeViewProps) {
   const { t } = useLanguage();
   const [viewMode, setViewMode] = useState<ClientViewMode>("medium");
@@ -94,8 +106,19 @@ export function SpiderClientHomeView({
     onOpenRfq(matching ? matching.id : liveRfqs[0]?.id || "RFQ-1048");
   };
 
+  const isPendingApproval = accountStatus === "pending_approval";
+  const isLimitReached = !isPendingApproval && remainingRequests <= 0;
+
   return (
     <div className="max-w-[1440px] mx-auto w-full px-4 sm:px-[32px] pt-[24px] pb-[56px] flex flex-col gap-[20px]">
+      {/* Floating Dark Glass Toast (Draft saved / Request submitted) */}
+      {toastKind && (
+        <ClientHomeGlassToast
+          kind={toastKind}
+          onClose={() => onDismissToast?.()}
+        />
+      )}
+
       {/* 1. HERO BANNER WITH 4 INTERACTIVE 3D FOLDERS & NEW REQUEST CTA */}
       <ClientHomeHero
         counts={folderCounts}
@@ -103,6 +126,10 @@ export function SpiderClientHomeView({
         onSelectStage={handleToggleStage}
         onNewRequest={onNewRequest}
       />
+
+      {/* 1B. CONTEXTUAL STATE BANNER (Pending approval OR Monthly limit reached) */}
+      {isPendingApproval && <ClientHomeStatusBanner variant="pending_approval" />}
+      {isLimitReached && <ClientHomeStatusBanner variant="limit_reached" />}
 
       {/* 2. MAIN TWO-COLUMN AREA: REQUEST LIST + RIGHT SIDEBAR (256px) */}
       <div className="flex flex-col xl:flex-row items-start gap-[20px] w-full">
@@ -145,8 +172,9 @@ export function SpiderClientHomeView({
               </p>
             </div>
 
-            {/* View Switcher + View All */}
+            {/* View Switcher (hidden when completely empty per Figma 1131:115069) + View All */}
             <div className="flex items-center gap-[12px]">
+              {requestCards.length > 0 && (
               <div className="flex items-center gap-[10px]">
                 <span className="text-[12px] font-semibold text-[#4e5e75]">
                   {t("View", "العرض")}
@@ -244,6 +272,7 @@ export function SpiderClientHomeView({
                   </button>
                 </div>
               </div>
+              )}
 
               {/* View all Ghost Button */}
               <button
@@ -258,21 +287,11 @@ export function SpiderClientHomeView({
 
           {/* Request Cards Container */}
           {visibleCards.length === 0 ? (
-            <div className="rounded-[20px] bg-white/75 backdrop-blur-md border border-white p-10 text-center shadow-sm">
-              <p className="text-[15px] font-bold text-[#061426]">
-                {t(
-                  "No shipments in this stage yet.",
-                  "لا توجد شحنات في هذه المرحلة حالياً."
-                )}
-              </p>
-              <button
-                type="button"
-                onClick={() => setStageFilter("all")}
-                className="mt-3 px-4 py-2 rounded-[8px] bg-[#0050c4] text-white text-[13px] font-bold cursor-pointer hover:bg-[#0040a0] transition-colors"
-              >
-                {t("Show all requests", "عرض جميع الطلبات")}
-              </button>
-            </div>
+            <ClientHomeEmptyStateCard
+              onNewRequest={onNewRequest}
+              isFilteredEmpty={requestCards.length > 0 && stageFilter !== "all"}
+              onResetFilter={() => setStageFilter("all")}
+            />
           ) : viewMode === "grid" ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-[14px] w-full">
               {visibleCards.map((item) => (

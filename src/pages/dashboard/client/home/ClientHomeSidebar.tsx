@@ -41,9 +41,15 @@ export function ClientHomeSidebar({
   const { isArabic, t } = useLanguage();
   const safeLimit = Math.max(1, monthlyLimit);
   const safeRemaining = Math.max(0, Math.min(safeLimit, remainingRequests));
-  const fillPct = Math.round(((safeLimit - safeRemaining) / safeLimit) * 100);
-  // Match Figma visual bar (shows ~74% progress when 1/2 available, or proportional)
-  const barWidthPct = safeRemaining === 1 && safeLimit === 2 ? 74 : Math.max(12, 100 - fillPct);
+  // Exact Figma states: 0/2 -> 0% empty bar, 1/2 -> 74%, 2/2 -> 100% full bar
+  const barWidthPct =
+    safeRemaining === 0
+      ? 0
+      : safeRemaining === safeLimit
+      ? 100
+      : safeRemaining === 1 && safeLimit === 2
+      ? 74
+      : Math.round((safeRemaining / safeLimit) * 100);
 
   return (
     <aside className="w-full xl:w-[256px] shrink-0 flex flex-col gap-[16px]">

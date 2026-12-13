@@ -93,8 +93,8 @@ function StageFolderCard({
         className={`absolute inset-x-[4.7px] top-[16.5px] bottom-[4.7px] bg-gradient-to-b rounded-b-[19px] rounded-te-[19px] rtl:rounded-tl-[19px] rtl:rounded-tr-none ltr:rounded-tr-[19px] ${palette.back}`}
       />
 
-      {/* Peeking Papers (Exact Figma art for Request & Quotation folders) */}
-      {stage === "request" && (
+      {/* Peeking Papers (Exact Figma art for Request & Quotation folders; hidden when count === 0) */}
+      {stage === "request" && count > 0 && (
         <div className="absolute inset-x-0 top-[10px] h-[106px] pointer-events-none overflow-hidden">
           <img
             src={clientHomeAsset("paper1.svg")}
@@ -119,7 +119,7 @@ function StageFolderCard({
         </div>
       )}
 
-      {stage === "quotation" && (
+      {stage === "quotation" && count > 0 && (
         <div className="absolute inset-x-0 top-[10px] h-[106px] pointer-events-none overflow-hidden">
           <div className="absolute start-[48px] top-[20px] w-[82px] h-[100px] -rotate-3 bg-white border border-[#e3e8ef] rounded-[8px] shadow-[0px_2.4px_7.9px_rgba(15,31,51,0.1)] p-[8px] transition-transform duration-200 group-hover:-translate-y-2">
             <div className="flex items-center gap-[4px] mb-[6px]">
