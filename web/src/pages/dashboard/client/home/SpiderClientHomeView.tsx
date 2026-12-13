@@ -1,0 +1,312 @@
+/**
+ * @file src/pages/dashboard/client/home/SpiderClientHomeView.tsx
+ * @description Master Client Home View (Figma 1131:113353):
+ *              - Hero with 4 interactive 3D Stage Folders + New Request CTA + Contact channels
+ *              - Freight Requests Activity section with 3-way Glass View Switcher (Medium | Small | Grid)
+ *              - Right 256px Sidebar (Live Updates Panel + Monthly Allowance + Your Savings)
+ */
+
+import React, { useMemo, useState } from "react";
+import { useLanguage } from "../../../../contexts/LanguageContext";
+import { RfqRecord } from "../../../../types/domain";
+import {
+  ClientHomeRequestCardModel,
+  ClientLiveNotification,
+  ClientStage,
+  ClientViewMode,
+  FIGMA_CLIENT_HOME_REQUESTS,
+  INITIAL_CLIENT_LIVE_NOTIFICATIONS,
+  mapRfqToClientCard,
+} from "./clientHome.types";
+import { ClientHomeHero } from "./ClientHomeHero";
+import { ClientRequestTicketCard } from "./ClientRequestTicketCard";
+import { ClientHomeSidebar } from "./ClientHomeSidebar";
+
+interface SpiderClientHomeViewProps {
+  liveRfqs: RfqRecord[];
+  onOpenRfq: (rfqId: string) => void;
+  onNewRequest: () => void;
+  onViewAllRequests: () => void;
+  remainingRequests?: number;
+  monthlyLimit?: number;
+}
+
+export function SpiderClientHomeView({
+  liveRfqs,
+  onOpenRfq,
+  onNewRequest,
+  onViewAllRequests,
+  remainingRequests = 1,
+  monthlyLimit = 2,
+}: SpiderClientHomeViewProps) {
+  const { t } = useLanguage();
+  const [viewMode, setViewMode] = useState<ClientViewMode>("medium");
+  const [stageFilter, setStageFilter] = useState<ClientStage | "all">("all");
+  const [notifications, setNotifications] = useState<ClientLiveNotification[]>(
+    INITIAL_CLIENT_LIVE_NOTIFICATIONS
+  );
+
+  // Merge any newly submitted live RFQs on top of the exact Figma showcase cards
+  const requestCards: ClientHomeRequestCardModel[] = useMemo(() => {
+    const showcaseIds = new Set(FIGMA_CLIENT_HOME_REQUESTS.map((r) => r.id));
+    const userCreatedLive = liveRfqs
+      .filter((r) => !showcaseIds.has(r.id) && r.id.startsWith("REQ-"))
+      .map(mapRfqToClientCard);
+    return [...userCreatedLive, ...FIGMA_CLIENT_HOME_REQUESTS];
+  }, [liveRfqs]);
+
+  // Folder counts matching Figma default (Requests: 2, Quotations: 1, Active: 1, History: 0)
+  // plus any newly created user RFQs
+  const folderCounts: Record<ClientStage, number> = useMemo(() => {
+    const extraRequests = requestCards.length - FIGMA_CLIENT_HOME_REQUESTS.length;
+    return {
+      request: 2 + Math.max(0, extraRequests),
+      quotation: 1,
+      active: 1,
+      history: 0,
+    };
+  }, [requestCards.length]);
+
+  const visibleCards = useMemo(() => {
+    if (stageFilter === "all") return requestCards;
+    return requestCards.filter((c) => c.stage === stageFilter);
+  }, [requestCards, stageFilter]);
+
+  const handleToggleStage = (stage: ClientStage) => {
+    setStageFilter((prev) => (prev === stage ? "all" : stage));
+  };
+
+  const handleCardAction = (card: ClientHomeRequestCardModel) => {
+    if (card.rawRfq) {
+      onOpenRfq(card.rawRfq.id);
+      return;
+    }
+    // Map showcase card to an existing seeded RFQ detail workspace so clicking always opens a real interactive view
+    const fallbackId = liveRfqs[0]?.id || "RFQ-1048";
+    onOpenRfq(fallbackId);
+  };
+
+  const handleNotificationClick = (notif: ClientLiveNotification) => {
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === notif.id ? { ...n, unread: false } : n))
+    );
+    const matching = liveRfqs.find((r) => r.id === notif.rfqId);
+    onOpenRfq(matching ? matching.id : liveRfqs[0]?.id || "RFQ-1048");
+  };
+
+  return (
+    <div className="max-w-[1440px] mx-auto w-full px-4 sm:px-[32px] pt-[24px] pb-[56px] flex flex-col gap-[20px]">
+      {/* 1. HERO BANNER WITH 4 INTERACTIVE 3D FOLDERS & NEW REQUEST CTA */}
+      <ClientHomeHero
+        counts={folderCounts}
+        activeStageFilter={stageFilter}
+        onSelectStage={handleToggleStage}
+        onNewRequest={onNewRequest}
+      />
+
+      {/* 2. MAIN TWO-COLUMN AREA: REQUEST LIST + RIGHT SIDEBAR (256px) */}
+      <div className="flex flex-col xl:flex-row items-start gap-[20px] w-full">
+        {/* LEFT COLUMN: SHIPMENT ACTIVITY & TICKET CARDS */}
+        <div className="flex-1 min-w-0 w-full flex flex-col gap-[14px]">
+          {/* Toolbar */}
+          <div className="flex flex-wrap items-end justify-between gap-4 w-full">
+            <div className="flex flex-col gap-[4px]">
+              <p className="text-[11px] font-bold leading-[16px] tracking-[0.88px] uppercase text-[#0f64ae]">
+                {t("Shipment activity", "نشاط الشحنات")}
+              </p>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h2 className="text-[20px] font-bold leading-[28px] tracking-[-0.1px] text-[#061426]">
+                  {t("Freight requests", "طلبات الشحن")}
+                </h2>
+                {stageFilter !== "all" && (
+                  <button
+                    type="button"
+                    onClick={() => setStageFilter("all")}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#0f64ae]/10 border border-[#0f64ae]/25 text-[11.5px] font-bold text-[#0f64ae] hover:bg-[#0f64ae]/15 transition-colors cursor-pointer"
+                  >
+                    <span>
+                      {stageFilter === "request"
+                        ? t("Requests", "الطلبات")
+                        : stageFilter === "quotation"
+                        ? t("Quotations", "عروض الأسعار")
+                        : stageFilter === "active"
+                        ? t("Active", "الشحنات النشطة")
+                        : t("History", "السجل")}
+                    </span>
+                    <span aria-hidden="true">×</span>
+                  </button>
+                )}
+              </div>
+              <p className="text-[13px] font-medium leading-[18px] text-[#182436]">
+                {t(
+                  "Current and previous requests, newest first.",
+                  "الطلبات الحالية والسابقة، مرتّبة من الأحدث للأقدم."
+                )}
+              </p>
+            </div>
+
+            {/* View Switcher + View All */}
+            <div className="flex items-center gap-[12px]">
+              <div className="flex items-center gap-[10px]">
+                <span className="text-[12px] font-semibold text-[#4e5e75]">
+                  {t("View", "العرض")}
+                </span>
+                <div
+                  role="group"
+                  aria-label={t("Switch card layout", "تبديل طريقة العرض")}
+                  className="flex items-center gap-[2px] p-[4px] rounded-[12px] backdrop-blur-[8px] border border-white/95 shadow-[2px_6px_8px_rgba(10,31,61,0.08)]"
+                  style={{
+                    backgroundImage:
+                      "linear-gradient(180deg, rgba(255,255,255,0.4) 0%, rgba(255,255,255,0) 100%), linear-gradient(90deg, rgba(255,255,255,0.55) 0%, rgba(255,255,255,0.55) 100%)",
+                  }}
+                >
+                  {/* Medium Cards */}
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("medium")}
+                    aria-label={t("Medium cards", "بطاقات متوسطة")}
+                    aria-pressed={viewMode === "medium"}
+                    className={`w-[40px] h-[32px] rounded-[9px] flex items-center justify-center transition-all cursor-pointer ${
+                      viewMode === "medium"
+                        ? "bg-white/95 border border-[#c9d5e6] shadow-[2px_4px_5px_rgba(10,31,61,0.14),inset_0px_1px_0px_rgba(255,255,255,0.9)]"
+                        : "hover:bg-white/50"
+                    }`}
+                  >
+                    <span className="relative w-[20px] h-[20px] block">
+                      <span
+                        className={`absolute left-[2px] top-[3px] w-[16px] h-[4px] rounded-[1.5px] ${
+                          viewMode === "medium" ? "bg-[#1d4f91]" : "bg-[#4e5e75]"
+                        }`}
+                      />
+                      <span
+                        className={`absolute left-[2px] top-[8px] w-[16px] h-[4px] rounded-[1.5px] ${
+                          viewMode === "medium" ? "bg-[#1d4f91]" : "bg-[#4e5e75]"
+                        }`}
+                      />
+                      <span
+                        className={`absolute left-[2px] top-[13px] w-[16px] h-[4px] rounded-[1.5px] ${
+                          viewMode === "medium" ? "bg-[#1d4f91]" : "bg-[#4e5e75]"
+                        }`}
+                      />
+                    </span>
+                  </button>
+
+                  {/* Small / Slim Cards */}
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("small")}
+                    aria-label={t("Compact rows", "صفوف مختصرة")}
+                    aria-pressed={viewMode === "small"}
+                    className={`w-[40px] h-[32px] rounded-[9px] flex items-center justify-center transition-all cursor-pointer ${
+                      viewMode === "small"
+                        ? "bg-white/95 border border-[#c9d5e6] shadow-[2px_4px_5px_rgba(10,31,61,0.14),inset_0px_1px_0px_rgba(255,255,255,0.9)]"
+                        : "hover:bg-white/50"
+                    }`}
+                  >
+                    <span className="relative w-[20px] h-[20px] block">
+                      {[3.5, 7.5, 11.5, 15.5].map((top) => (
+                        <span
+                          key={top}
+                          style={{ top: `${top}px` }}
+                          className={`absolute left-[2px] w-[16px] h-[2px] rounded-[1px] ${
+                            viewMode === "small" ? "bg-[#1d4f91]" : "bg-[#4e5e75]"
+                          }`}
+                        />
+                      ))}
+                    </span>
+                  </button>
+
+                  {/* Rectangular 3-up Grid Cards */}
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("grid")}
+                    aria-label={t("Grid cards", "شبكة بطاقات")}
+                    aria-pressed={viewMode === "grid"}
+                    className={`w-[40px] h-[32px] rounded-[9px] flex items-center justify-center transition-all cursor-pointer ${
+                      viewMode === "grid"
+                        ? "bg-white/95 border border-[#c9d5e6] shadow-[2px_4px_5px_rgba(10,31,61,0.14),inset_0px_1px_0px_rgba(255,255,255,0.9)]"
+                        : "hover:bg-white/50"
+                    }`}
+                  >
+                    <span className="relative w-[20px] h-[20px] block">
+                      {[3, 10.5].map((top) =>
+                        [2, 7.6, 13.2].map((left) => (
+                          <span
+                            key={`${top}-${left}`}
+                            style={{ top: `${top}px`, left: `${left}px` }}
+                            className={`absolute w-[4.4px] h-[6.5px] rounded-[1.2px] ${
+                              viewMode === "grid" ? "bg-[#1d4f91]" : "bg-[#4e5e75]"
+                            }`}
+                          />
+                        ))
+                      )}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* View all Ghost Button */}
+              <button
+                type="button"
+                onClick={onViewAllRequests}
+                className="h-[40px] px-[16px] rounded-[8px] text-[14px] font-bold leading-[22px] text-[#0050c4] hover:bg-[#0050c4]/8 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {t("View all", "عرض الكل")}
+              </button>
+            </div>
+          </div>
+
+          {/* Request Cards Container */}
+          {visibleCards.length === 0 ? (
+            <div className="rounded-[20px] bg-white/75 backdrop-blur-md border border-white p-10 text-center shadow-sm">
+              <p className="text-[15px] font-bold text-[#061426]">
+                {t(
+                  "No shipments in this stage yet.",
+                  "لا توجد شحنات في هذه المرحلة حالياً."
+                )}
+              </p>
+              <button
+                type="button"
+                onClick={() => setStageFilter("all")}
+                className="mt-3 px-4 py-2 rounded-[8px] bg-[#0050c4] text-white text-[13px] font-bold cursor-pointer hover:bg-[#0040a0] transition-colors"
+              >
+                {t("Show all requests", "عرض جميع الطلبات")}
+              </button>
+            </div>
+          ) : viewMode === "grid" ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-[14px] w-full">
+              {visibleCards.map((item) => (
+                <ClientRequestTicketCard
+                  key={item.id}
+                  item={item}
+                  viewMode="grid"
+                  onAction={handleCardAction}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-[8px] w-full">
+              {visibleCards.map((item) => (
+                <ClientRequestTicketCard
+                  key={item.id}
+                  item={item}
+                  viewMode={viewMode}
+                  onAction={handleCardAction}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* RIGHT COLUMN: LIVE UPDATES + MONTHLY ALLOWANCE + YOUR SAVINGS */}
+        <ClientHomeSidebar
+          notifications={notifications}
+          onNotificationClick={handleNotificationClick}
+          onViewAllNotifications={onViewAllRequests}
+          remainingRequests={remainingRequests}
+          monthlyLimit={monthlyLimit}
+        />
+      </div>
+    </div>
+  );
+}
