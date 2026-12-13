@@ -22,6 +22,7 @@ import {
 import { RfqRecord } from "../../types/domain";
 import { ClientRfqDetailWorkspace } from "./client/ClientRfqDetailWorkspace";
 import { SpiderClientHomeView } from "./client/home/SpiderClientHomeView";
+import { ClientHomeToastKind } from "./client/home/ClientHomeStateOverlays";
 import { CreateShipmentForm } from "../../components/forms/CreateShipmentForm";
 import {
   IconShip,
@@ -108,6 +109,7 @@ export function ClientDashboard() {
   const [quotesModalOpen, setQuotesModalOpen] = useState(false);
   const [awardingQuoteId, setAwardingQuoteId] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [homeToastKind, setHomeToastKind] = useState<ClientHomeToastKind | null>(null);
 
   // Filters inside "طلباتي"
   const [requestSearchQuery, setRequestSearchQuery] = useState("");
@@ -203,8 +205,15 @@ export function ClientDashboard() {
               onOpenRfq={openRfqDetail}
               onNewRequest={() => setShowCreateRfqModal(true)}
               onViewAllRequests={() => setTab("requests")}
-              remainingRequests={1}
-              monthlyLimit={2}
+              remainingRequests={Math.max(
+                0,
+                (user?.monthlyShipmentLimit ?? 2) -
+                  (user?.monthlyShipmentUsed ?? 1)
+              )}
+              monthlyLimit={user?.monthlyShipmentLimit ?? 2}
+              accountStatus={user?.status}
+              toastKind={homeToastKind}
+              onDismissToast={() => setHomeToastKind(null)}
             />
           )}
 
@@ -709,6 +718,10 @@ export function ClientDashboard() {
             <CreateShipmentForm
               isModal
               onClose={() => setShowCreateRfqModal(false)}
+              onSuccess={() => {
+                setShowCreateRfqModal(false);
+                setHomeToastKind("request_submitted");
+              }}
             />
           </div>
         </div>

@@ -30,8 +30,19 @@ export function SpiderClientTopHeader({
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
+  const [localNotifs, setLocalNotifs] = useState<ClientLiveNotification[]>(notifications);
   const menuRef = useRef<HTMLDivElement>(null);
   const bellRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setLocalNotifs(notifications);
+  }, [notifications]);
+
+  const effectiveUnread = localNotifs.filter((n) => n.unread).length || (localNotifs.length === 0 ? unreadCount : 0);
+
+  const handleMarkAllRead = () => {
+    setLocalNotifs((prev) => prev.map((n) => ({ ...n, unread: false })));
+  };
 
   useEffect(() => {
     const onOutside = (e: MouseEvent) => {
@@ -145,51 +156,69 @@ export function SpiderClientTopHeader({
               height={20}
               className="w-[20px] h-[20px]"
             />
-            {unreadCount > 0 && (
+            {effectiveUnread > 0 && (
               <span className="absolute top-[4px] end-[4px] w-[7px] h-[7px] rounded-full bg-[#3f9beb] ring-2 ring-[#081d38]" />
             )}
           </button>
 
+          {/* Exact Figma Light Frosted Notifications Popover (1131:116682 EN / 1143:10101 AR) */}
           {bellOpen && (
-            <div className="absolute end-0 mt-2 w-[310px] rounded-[16px] bg-[#0b2349]/95 backdrop-blur-md border border-white/15 shadow-2xl p-3 z-50 text-white">
-              <div className="flex items-center justify-between pb-2 mb-2 border-b border-white/10">
-                <span className="text-[13px] font-bold">
+            <div
+              className="absolute end-0 mt-2.5 w-[340px] max-w-[calc(100vw-24px)] rounded-[16px] backdrop-blur-[16px] border border-white/95 shadow-[0px_18px_42px_rgba(10,31,61,0.24)] overflow-hidden z-50 text-[#061426]"
+              style={{
+                backgroundImage:
+                  "linear-gradient(167deg, rgba(255,255,255,0.92) 0%, rgba(242,246,252,0.94) 100%)",
+              }}
+            >
+              <div className="flex items-center justify-between px-[16px] py-[12px] border-b border-[#d0d9e6]/70">
+                <span className="text-[16px] font-bold leading-[24px] text-[#061426]">
                   {t("Notifications", "الإشعارات")}
                 </span>
-                <span className="text-[11px] font-semibold text-[#8cc7ff]">
-                  {unreadCount} {t("unread", "غير مقروء")}
-                </span>
+                <button
+                  type="button"
+                  onClick={handleMarkAllRead}
+                  className="text-[13px] font-bold text-[#0050c4] hover:text-[#003b94] px-2 py-1 rounded-[6px] hover:bg-[#0050c4]/8 transition-colors cursor-pointer"
+                >
+                  {t("Mark all read", "تحديد الكل كمقروء")}
+                </button>
               </div>
-              <div className="space-y-2 max-h-[280px] overflow-y-auto">
-                {notifications.length === 0 ? (
-                  <p className="text-[12px] text-[#94aac8] py-4 text-center">
+              <div className="divide-y divide-[#d0d9e6]/60 max-h-[300px] overflow-y-auto">
+                {localNotifs.length === 0 ? (
+                  <p className="text-[13px] text-[#4e5e75] py-6 text-center font-medium">
                     {t("All caught up!", "لا توجد إشعارات جديدة.")}
                   </p>
                 ) : (
-                  notifications.map((n) => (
+                  localNotifs.map((n) => (
                     <button
                       key={n.id}
                       type="button"
                       onClick={() => {
+                        setLocalNotifs((prev) =>
+                          prev.map((x) => (x.id === n.id ? { ...x, unread: false } : x))
+                        );
                         setBellOpen(false);
                         onNotificationClick?.(n);
                       }}
-                      className="w-full text-start p-2.5 rounded-[10px] bg-white/5 hover:bg-white/10 border border-white/10 transition-colors cursor-pointer"
+                      className={`w-full text-start px-[16px] py-[12px] flex items-start gap-[12px] transition-colors cursor-pointer ${
+                        n.unread
+                          ? "bg-white/80 hover:bg-white"
+                          : "bg-white/40 hover:bg-white/75"
+                      }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[12.5px] font-bold text-white">
+                      <div className="flex-1 min-w-0">
+                        <p className="text-[14px] font-bold leading-[20px] text-[#061426]">
                           {lang === "ar" ? n.titleAr : n.titleEn}
-                        </span>
-                        {n.unread && (
-                          <span className="w-[6px] h-[6px] rounded-full bg-[#3f9beb] shrink-0" />
-                        )}
+                        </p>
+                        <p className="text-[13px] font-medium leading-[18px] text-[#182436] mt-0.5">
+                          {lang === "ar" ? n.bodyAr : n.bodyEn}
+                        </p>
+                        <p className="text-[12px] font-semibold leading-[16px] text-[#4e5e75] mt-1">
+                          {lang === "ar" ? n.timeAr : n.timeEn}
+                        </p>
                       </div>
-                      <p className="text-[11.5px] text-[#c9d6e8] mt-0.5 leading-snug">
-                        {lang === "ar" ? n.bodyAr : n.bodyEn}
-                      </p>
-                      <span className="text-[10.5px] text-[#8094b0] mt-1 block">
-                        {lang === "ar" ? n.timeAr : n.timeEn}
-                      </span>
+                      {n.unread && (
+                        <span className="w-[8px] h-[8px] rounded-full bg-[#2f6bff] shrink-0 mt-1.5" />
+                      )}
                     </button>
                   ))
                 )}
