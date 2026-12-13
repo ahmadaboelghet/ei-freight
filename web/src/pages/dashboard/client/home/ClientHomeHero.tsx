@@ -75,7 +75,7 @@ function StageFolderCard({
     <button
       type="button"
       onClick={onClick}
-      className={`group relative w-full max-w-[212px] h-[170px] text-start cursor-pointer transition-transform duration-200 ease-out hover:-translate-y-1.5 focus:outline-none rounded-[20px] ${
+      className={`group relative w-full max-w-[212px] h-[142px] sm:h-[156px] lg:h-[170px] text-start cursor-pointer transition-transform duration-200 ease-out hover:-translate-y-1.5 focus:outline-none rounded-[18px] sm:rounded-[20px] ${
         selected ? palette.ring : ""
       }`}
     >
@@ -153,21 +153,21 @@ function StageFolderCard({
 
       {/* Frosted Glass Front Pocket */}
       <div
-        className={`absolute inset-x-[4.7px] top-[65.4px] bottom-[4.7px] rounded-[17.3px] backdrop-blur-[5px] border border-white/75 ${palette.pocketShadow}`}
+        className={`absolute inset-x-[4.7px] top-[53px] sm:top-[60px] lg:top-[65.4px] bottom-[4.7px] rounded-[14px] sm:rounded-[17.3px] backdrop-blur-[5px] border border-white/75 ${palette.pocketShadow}`}
         style={{ backgroundImage: palette.pocketBg }}
       />
 
       {/* Folder Typography */}
-      <div className="absolute inset-x-[18px] top-[76px] bottom-[10px] flex flex-col justify-between pointer-events-none">
+      <div className="absolute inset-x-[14px] sm:inset-x-[18px] top-[62px] sm:top-[70px] lg:top-[76px] bottom-[8px] sm:bottom-[10px] flex flex-col justify-between pointer-events-none">
         <div>
-          <p className="text-[14px] font-bold leading-[19px] text-[#142033]">
+          <p className="text-[12px] sm:text-[13px] lg:text-[14px] font-bold leading-[16px] lg:leading-[19px] text-[#142033]">
             {title}
           </p>
-          <p className="text-[26px] font-extrabold leading-[31px] tracking-[-0.39px] text-[#142033] mt-[1px]">
+          <p className="text-[21px] sm:text-[24px] lg:text-[26px] font-extrabold leading-[26px] lg:leading-[31px] tracking-[-0.35px] text-[#142033] mt-[1px]">
             {count}
           </p>
         </div>
-        <div className="text-[11px] font-semibold leading-[12.6px] text-[#2c3a50]">
+        <div className="text-[9.5px] sm:text-[10.5px] lg:text-[11px] font-semibold leading-[11px] lg:leading-[12.6px] text-[#2c3a50]">
           <p className="truncate">{subtitleLine1}</p>
           <p className="truncate">{subtitleLine2}</p>
         </div>
@@ -330,8 +330,52 @@ export function ClientHomeHero({
             <div className="flex-1 h-px bg-white/35" />
           </div>
 
-          {/* 3 Glowing Contact Circles */}
-          <div className="w-full flex items-start justify-between px-[10px] max-w-[340px]">
+          {/* Contact Channels: White Pills on Mobile (390px, Figma 1160:59200), Glowing Circles on md+ */}
+          <div className="md:hidden w-full flex flex-col gap-[8px]">
+            <div className="grid grid-cols-2 gap-[8px] w-full">
+              {contactChannels.slice(0, 2).map((ch) => (
+                <a
+                  key={ch.id}
+                  href={ch.href}
+                  target={ch.id === "whatsapp" ? "_blank" : undefined}
+                  rel={ch.id === "whatsapp" ? "noreferrer" : undefined}
+                  className="h-[48px] px-[12px] rounded-full bg-white border border-[#d0d9e6] flex items-center justify-center gap-[10px] shadow-sm active:scale-95 transition-transform"
+                >
+                  <span
+                    className={`w-[32px] h-[32px] rounded-full ${ch.bg} flex items-center justify-center shrink-0`}
+                  >
+                    <img src={ch.icon} alt="" width={18} height={18} className="w-[18px] h-[18px]" />
+                  </span>
+                  <span className="text-[14px] font-bold text-[#061426] whitespace-nowrap">
+                    {ch.label}
+                  </span>
+                </a>
+              ))}
+            </div>
+            {contactChannels[2] && (
+              <a
+                href={contactChannels[2].href}
+                className="h-[48px] w-full px-[16px] rounded-full bg-white border border-[#d0d9e6] flex items-center justify-center gap-[10px] shadow-sm active:scale-95 transition-transform"
+              >
+                <span
+                  className={`w-[32px] h-[32px] rounded-full ${contactChannels[2].bg} flex items-center justify-center shrink-0`}
+                >
+                  <img
+                    src={contactChannels[2].icon}
+                    alt=""
+                    width={18}
+                    height={18}
+                    className="w-[18px] h-[18px]"
+                  />
+                </span>
+                <span className="text-[14px] font-bold text-[#061426] whitespace-nowrap">
+                  {contactChannels[2].label}
+                </span>
+              </a>
+            )}
+          </div>
+
+          <div className="hidden md:flex w-full items-start justify-between px-[10px] max-w-[340px]">
             {contactChannels.map((ch) => (
               <a
                 key={ch.id}

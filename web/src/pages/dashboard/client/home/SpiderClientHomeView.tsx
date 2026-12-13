@@ -172,10 +172,10 @@ export function SpiderClientHomeView({
               </p>
             </div>
 
-            {/* View Switcher (hidden when completely empty per Figma 1131:115069) + View All */}
+            {/* View Switcher (hidden on mobile < lg & when completely empty per Figma 1160:59225) + View All */}
             <div className="flex items-center gap-[12px]">
               {requestCards.length > 0 && (
-              <div className="flex items-center gap-[10px]">
+              <div className="hidden lg:flex items-center gap-[10px]">
                 <span className="text-[12px] font-semibold text-[#4e5e75]">
                   {t("View", "العرض")}
                 </span>

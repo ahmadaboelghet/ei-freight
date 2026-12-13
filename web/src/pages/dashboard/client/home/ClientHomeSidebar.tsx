@@ -149,7 +149,9 @@ export function ClientHomeSidebar({
         onViewAllNotifications={onViewAllNotifications}
       />
 
-      {/* 2. MONTHLY ALLOWANCE CARD */}
+      {/* 2 & 3. ALLOWANCE + SAVINGS (2-up side-by-side on Tablet 768px, stacked on Mobile 390px & Desktop 256px rail) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 gap-[16px] w-full">
+        {/* 2. MONTHLY ALLOWANCE CARD */}
       <div
         className="w-full rounded-[20px] p-[20px] backdrop-blur-[12px] border border-white/95 shadow-[1px_2px_4px_rgba(10,31,61,0.05),3px_10px_26px_rgba(10,31,61,0.1)] flex flex-col gap-[8px]"
         style={{
@@ -215,6 +217,7 @@ export function ClientHomeSidebar({
             "سعر الشحن فقط. لا يشمل رسوم التفريغ ولا يتم تحويل العملات."
           )}
         </p>
+      </div>
       </div>
     </aside>
   );
