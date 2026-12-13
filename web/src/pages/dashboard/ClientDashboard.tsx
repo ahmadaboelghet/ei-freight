@@ -242,10 +242,14 @@ export function ClientDashboard() {
       )}
 
       {/* ─────────────────────────────────────────────────────────────
-          TAB 2B: عروض لك (Spider Offers for you — Figma Node 4026:51043)
+          TAB 2B: عروض لك (Spider Offers for you — Figma 4026:50687 / 4026:51043)
       ───────────────────────────────────────────────────────────── */}
       {activeTab === "offers" && (
-        <SpiderOffersForYouView onEditPreferences={() => setTab("account")} />
+        <SpiderOffersForYouView
+          onEditPreferences={() =>
+            setSearchParams({ tab: "account", editPrefs: "1" })
+          }
+        />
       )}
 
       {/* ─────────────────────────────────────────────────────────────
@@ -407,7 +411,7 @@ export function ClientDashboard() {
       )}
 
       {/* ─────────────────────────────────────────────────────────────
-          TAB 4: الحساب (Spider Client Account — Figma Node 4026:51602)
+          TAB 4: الحساب (Spider Client Account — Figma 4026:51363 View / 4026:51602 Edit)
       ───────────────────────────────────────────────────────────── */}
       {activeTab === "account" && (
         <SpiderClientAccountView
@@ -416,6 +420,7 @@ export function ClientDashboard() {
           businessEmail={user?.email || "omar.farouk@example.com"}
           country={t("Egypt", "مصر")}
           isEmailVerified
+          initialEditPreferences={searchParams.get("editPrefs") === "1"}
         />
       )}
     </>

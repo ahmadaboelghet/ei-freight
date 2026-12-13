@@ -60,6 +60,7 @@ const CURATED_OFFERS: CuratedOffer[] = [
     id: "offer-ningbo-portsaid",
     badgeTypeEn: "Space on hand",
     badgeTypeAr: "مساحة متاحة",
+    isNew: true,
     mode: "sea",
     modeLabelEn: "Sea · FCL",
     modeLabelAr: "بحري · FCL",
@@ -291,7 +292,8 @@ export function SpiderOffersForYouView({
   const [sortOpen, setSortOpen] = useState(false);
   const sortRef = useRef<HTMLDivElement>(null);
 
-  // Pre-seed Card 1 (`offer-ningbo-portsaid`) with interest sent to match Figma 4026:51043
+  // Default state (Figma 4026:50687): all cards start with `I'm interested` / `Not relevant`;
+  // clicking `I'm interested` transitions the card into `Interest sent` (Figma 4026:51043).
   const [interestedIds, setInterestedIds] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem(INTEREST_STORAGE_KEY);
@@ -299,7 +301,7 @@ export function SpiderOffersForYouView({
     } catch {
       // ignore
     }
-    return ["offer-ningbo-portsaid"];
+    return [];
   });
 
   const [dismissedIds, setDismissedIds] = useState<string[]>(() => {
@@ -612,7 +614,7 @@ export function SpiderOffersForYouView({
                       </span>
                     </span>
 
-                    {offer.isNew && (
+                    {offer.isNew && !isInterested && (
                       <span className="inline-flex items-center gap-[8px] px-[12px] py-[4px] rounded-full bg-[#e8f1ff]">
                         <span className="w-[6px] h-[6px] bg-[#1d4f91] shrink-0" />
                         <span className="text-[12px] font-bold leading-[20px] text-[#1d4f91]">
