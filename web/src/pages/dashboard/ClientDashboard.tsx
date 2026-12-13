@@ -10,7 +10,7 @@
  *              - Backed by live Firebase Firestore subscriptions & fallback seed data
  */
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, Suspense, lazy } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 import { useLanguage } from "../../contexts/LanguageContext";
@@ -20,19 +20,38 @@ import {
   INITIAL_SEEDED_RFQS,
 } from "../../services/rfqService";
 import { RfqRecord } from "../../types/domain";
-import { ClientRfqDetailWorkspace } from "./client/ClientRfqDetailWorkspace";
 import { SpiderClientHomeView } from "./client/home/SpiderClientHomeView";
-import { SpiderMyRequestsView } from "./client/my-requests/SpiderMyRequestsView";
-import { SpiderRequestDetailView } from "./client/request-detail/SpiderRequestDetailView";
-import { SpiderClientAccountView } from "./client/account/SpiderClientAccountView";
-import { SpiderOffersForYouView } from "./client/offers/SpiderOffersForYouView";
+import { ClientHomeToastKind } from "./client/home/ClientHomeStateOverlays";
 import {
   ClientHomeLoadingSkeleton,
   ClientRequestDetailSkeleton,
 } from "./client/shared/ClientSystemStates";
-import { ClientHomeToastKind } from "./client/home/ClientHomeStateOverlays";
-import { SpiderNewRequestPopup } from "./client/new-request/SpiderNewRequestPopup";
-import { CreateShipmentForm } from "../../components/forms/CreateShipmentForm";
+
+const SpiderMyRequestsView = lazy(() =>
+  import("./client/my-requests/SpiderMyRequestsView").then((m) => ({
+    default: m.SpiderMyRequestsView,
+  }))
+);
+const SpiderRequestDetailView = lazy(() =>
+  import("./client/request-detail/SpiderRequestDetailView").then((m) => ({
+    default: m.SpiderRequestDetailView,
+  }))
+);
+const SpiderClientAccountView = lazy(() =>
+  import("./client/account/SpiderClientAccountView").then((m) => ({
+    default: m.SpiderClientAccountView,
+  }))
+);
+const SpiderOffersForYouView = lazy(() =>
+  import("./client/offers/SpiderOffersForYouView").then((m) => ({
+    default: m.SpiderOffersForYouView,
+  }))
+);
+const SpiderNewRequestPopup = lazy(() =>
+  import("./client/new-request/SpiderNewRequestPopup").then((m) => ({
+    default: m.SpiderNewRequestPopup,
+  }))
+);
 import {
   IconShip,
   IconPlane,
@@ -220,12 +239,14 @@ export function ClientDashboard() {
         loading && isRealAccount ? (
           <ClientRequestDetailSkeleton />
         ) : (
-          <SpiderRequestDetailView
-            rfqId={selectedRfqId}
-            liveRfq={selectedRfq}
-            onBack={closeRfqDetail}
-            onAwardQuote={handleAwardQuote}
-          />
+          <Suspense fallback={<ClientRequestDetailSkeleton />}>
+            <SpiderRequestDetailView
+              rfqId={selectedRfqId}
+              liveRfq={selectedRfq}
+              onBack={closeRfqDetail}
+              onAwardQuote={handleAwardQuote}
+            />
+          </Suspense>
         )
       ) : (
         <>
@@ -267,23 +288,27 @@ export function ClientDashboard() {
         (loading && isRealAccount ? (
           <ClientHomeLoadingSkeleton />
         ) : (
-          <SpiderMyRequestsView
-            liveRfqs={clientRfqs}
-            isDemoMode={!isRealAccount}
-            onOpenRfq={openRfqDetail}
-            onNewRequest={() => setShowCreateRfqModal(true)}
-          />
+          <Suspense fallback={<ClientHomeLoadingSkeleton />}>
+            <SpiderMyRequestsView
+              liveRfqs={clientRfqs}
+              isDemoMode={!isRealAccount}
+              onOpenRfq={openRfqDetail}
+              onNewRequest={() => setShowCreateRfqModal(true)}
+            />
+          </Suspense>
         ))}
 
       {/* ─────────────────────────────────────────────────────────────
           TAB 2B: عروض لك (Spider Offers for you — Figma 4026:50687 / 4026:51043)
       ───────────────────────────────────────────────────────────── */}
       {activeTab === "offers" && (
-        <SpiderOffersForYouView
-          onEditPreferences={() =>
-            setSearchParams({ tab: "account", editPrefs: "1" })
-          }
-        />
+        <Suspense fallback={<ClientHomeLoadingSkeleton />}>
+          <SpiderOffersForYouView
+            onEditPreferences={() =>
+              setSearchParams({ tab: "account", editPrefs: "1" })
+            }
+          />
+        </Suspense>
       )}
 
       {/* ─────────────────────────────────────────────────────────────
@@ -448,23 +473,25 @@ export function ClientDashboard() {
           TAB 4: الحساب (Spider Client Account — Figma 4026:51363 View / 4026:51602 Edit)
       ───────────────────────────────────────────────────────────── */}
       {activeTab === "account" && (
-        <SpiderClientAccountView
-          userId={user?.uid}
-          isDemoMode={!isRealAccount}
-          companyName={
-            user?.companyName ||
-            (isRealAccount ? user?.displayName || user?.email || "My Account" : "Atlas Homeware")
-          }
-          primaryContact={
-            user?.displayName || (isRealAccount ? user?.email || "—" : "Omar Farouk")
-          }
-          businessEmail={
-            user?.email || (isRealAccount ? "—" : "omar.farouk@example.com")
-          }
-          country={user?.country || t("Egypt", "مصر")}
-          isEmailVerified
-          initialEditPreferences={searchParams.get("editPrefs") === "1"}
-        />
+        <Suspense fallback={<ClientHomeLoadingSkeleton />}>
+          <SpiderClientAccountView
+            userId={user?.uid}
+            isDemoMode={!isRealAccount}
+            companyName={
+              user?.companyName ||
+              (isRealAccount ? user?.displayName || user?.email || "My Account" : "Atlas Homeware")
+            }
+            primaryContact={
+              user?.displayName || (isRealAccount ? user?.email || "—" : "Omar Farouk")
+            }
+            businessEmail={
+              user?.email || (isRealAccount ? "—" : "omar.farouk@example.com")
+            }
+            country={user?.country || t("Egypt", "مصر")}
+            isEmailVerified
+            initialEditPreferences={searchParams.get("editPrefs") === "1"}
+          />
+        </Suspense>
       )}
     </>
   )}
@@ -620,18 +647,22 @@ export function ClientDashboard() {
       {/* ─────────────────────────────────────────────────────────────
           SPIDER NEW FREIGHT REQUEST POPUP (Figma Section 1248:64424)
       ───────────────────────────────────────────────────────────── */}
-      <SpiderNewRequestPopup
-        open={showCreateRfqModal}
-        onClose={() => setShowCreateRfqModal(false)}
-        onSubmitted={() => {
-          setShowCreateRfqModal(false);
-          setHomeToastKind("request_submitted");
-        }}
-        onDraftSaved={() => {
-          setShowCreateRfqModal(false);
-          setHomeToastKind("draft_saved");
-        }}
-      />
+      {showCreateRfqModal && (
+        <Suspense fallback={null}>
+          <SpiderNewRequestPopup
+            open={showCreateRfqModal}
+            onClose={() => setShowCreateRfqModal(false)}
+            onSubmitted={() => {
+              setShowCreateRfqModal(false);
+              setHomeToastKind("request_submitted");
+            }}
+            onDraftSaved={() => {
+              setShowCreateRfqModal(false);
+              setHomeToastKind("draft_saved");
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
