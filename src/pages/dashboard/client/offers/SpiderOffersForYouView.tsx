@@ -15,6 +15,7 @@
 
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import { useLanguage } from "../../../../contexts/LanguageContext";
+import { respondToCuratedOfferApi } from "../../../../services/clientBackendService";
 
 // ── Types & Seed Data ────────────────────────────────────────────────────────
 
@@ -355,9 +356,19 @@ export function SpiderOffersForYouView({
   };
 
   const handleMarkInterested = (offerId: string) => {
+    const offer = CURATED_OFFERS.find((o) => o.id === offerId);
     if (!interestedIds.includes(offerId)) {
       persistInterest([...interestedIds, offerId]);
     }
+    void respondToCuratedOfferApi({
+      offerId,
+      action: "interested",
+      routeSummary: offer
+        ? `${offer.originEn} -> ${offer.destinationEn}`
+        : undefined,
+      priceDisplay: offer?.priceDisplay,
+    }).catch((err) => console.warn("[Offers] Cloud interest sync failed:", err));
+
     showToast(
       t(
         "Your interest has been sent to our brokerage team.",
@@ -370,6 +381,11 @@ export function SpiderOffersForYouView({
     if (!dismissedIds.includes(offerId)) {
       persistDismissed([...dismissedIds, offerId]);
     }
+    void respondToCuratedOfferApi({
+      offerId,
+      action: "dismissed",
+    }).catch((err) => console.warn("[Offers] Cloud dismiss sync failed:", err));
+
     showToast(
       t("Offer hidden from your feed.", "تم إخفاء العرض من قائمتك."),
       offerId
@@ -378,6 +394,10 @@ export function SpiderOffersForYouView({
 
   const handleUndoDismiss = (offerId: string) => {
     persistDismissed(dismissedIds.filter((id) => id !== offerId));
+    void respondToCuratedOfferApi({
+      offerId,
+      action: "restore",
+    }).catch((err) => console.warn("[Offers] Cloud restore sync failed:", err));
     setToast(null);
   };
 

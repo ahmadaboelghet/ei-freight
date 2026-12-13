@@ -14,6 +14,12 @@
 
 import React, { useMemo, useState } from "react";
 import { useLanguage } from "../../../../contexts/LanguageContext";
+import {
+  cancelClientRequestApi,
+  declineAllOffersApi,
+  requestOfferClarificationApi,
+  selectClientOfferApi,
+} from "../../../../services/clientBackendService";
 import { RfqRecord } from "../../../../types/domain";
 import {
   buildRequestDetailData,
@@ -249,9 +255,12 @@ export function SpiderRequestDetailView({
   const handleConfirmOffer = async (offer: CompareOfferModel) => {
     setSubmittingOffer(true);
     try {
-      if (onAwardQuote && liveRfq) {
-        await onAwardQuote(liveRfq.id, offer.id);
-      }
+      const targetRfqId = liveRfq?.id || rfqId;
+      await selectClientOfferApi(targetRfqId, offer.id).catch(async () => {
+        if (onAwardQuote && liveRfq) {
+          await onAwardQuote(liveRfq.id, offer.id);
+        }
+      });
       setSelectedOfferId(offer.id);
       setLifecycle("approved");
       setConfirmOffer(null);
@@ -872,9 +881,15 @@ export function SpiderRequestDetailView({
       <RequestClarificationDialog
         open={clarificationOpen}
         onClose={() => setClarificationOpen(false)}
-        onSubmit={() => {
+        onSubmit={(note) => {
           setClarificationOpen(false);
           setLifecycle("clarification_required");
+          void requestOfferClarificationApi(
+            liveRfq?.id || rfqId,
+            note || "Client requested clarification"
+          ).catch((err) =>
+            console.warn("[RequestDetail] Clarification sync failed:", err)
+          );
           triggerToast(
             t("Clarification sent", "تم إرسال طلب التوضيح"),
             t(
@@ -893,6 +908,9 @@ export function SpiderRequestDetailView({
         onConfirm={() => {
           setDeclineAllOpen(false);
           setLifecycle("all_declined");
+          void declineAllOffersApi(liveRfq?.id || rfqId, "other").catch((err) =>
+            console.warn("[RequestDetail] Decline all sync failed:", err)
+          );
           triggerToast(
             t("All offers declined", "تم رفض جميع العروض"),
             t(
@@ -910,6 +928,9 @@ export function SpiderRequestDetailView({
         onConfirm={() => {
           setCancelOpen(false);
           setLifecycle("cancelled");
+          void cancelClientRequestApi(liveRfq?.id || rfqId).catch((err) =>
+            console.warn("[RequestDetail] Cancel sync failed:", err)
+          );
           triggerToast(
             t("Request cancelled", "تم إلغاء الطلب"),
             t(
