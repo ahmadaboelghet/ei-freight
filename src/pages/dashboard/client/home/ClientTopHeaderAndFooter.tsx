@@ -61,6 +61,7 @@ export function SpiderClientTopHeader({
   const navItems = [
     { id: "dashboard", en: "Home", ar: "الرئيسية" },
     { id: "requests", en: "My orders", ar: "طلباتي" },
+    { id: "offers", en: "Offers for you", ar: "عروض لك" },
     { id: "analytics", en: "Insights", ar: "الإحصائيات" },
     { id: "account", en: "Account", ar: "الحساب" },
   ];
