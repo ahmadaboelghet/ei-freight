@@ -14,6 +14,10 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { useLanguage } from "../../../../contexts/LanguageContext";
 import { SpiderButtonSpinner } from "../shared/ClientSystemStates";
+import {
+  saveClientShippingPreferencesApi,
+  uploadAndAttachCompanyDocumentApi,
+} from "../../../../services/clientBackendService";
 
 // ── Types & Constants ────────────────────────────────────────────────────────
 
@@ -593,9 +597,18 @@ export function SpiderClientAccountView({
     });
   };
 
-  const handleSavePreferences = () => {
+  const handleSavePreferences = async () => {
     setSavingPrefs(true);
-    window.setTimeout(() => {
+    try {
+      await saveClientShippingPreferencesApi({
+        direction: draftPrefs.direction,
+        preferredModes: draftPrefs.modes,
+        importOriginCountries: draftPrefs.importCountries,
+        exportDestinationCountries: draftPrefs.exportCountries,
+      });
+    } catch (err) {
+      console.warn("[Account] Cloud sync skipped/failed, saving locally:", err);
+    } finally {
       try {
         localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(draftPrefs));
       } catch {
@@ -607,7 +620,7 @@ export function SpiderClientAccountView({
       showToast(
         t("Shipping preferences saved.", "تم حفظ تفضيلات الشحن بنجاح.")
       );
-    }, 350);
+    }
   };
 
   const handleCancelPreferences = () => {
@@ -618,7 +631,7 @@ export function SpiderClientAccountView({
 
   const hasPendingFiles = Boolean(pendingSignedAgreement || pendingSupportingDoc);
 
-  const handleUploadDocuments = () => {
+  const handleUploadDocuments = async () => {
     if (!hasPendingFiles) {
       showToast(
         t(
@@ -629,22 +642,37 @@ export function SpiderClientAccountView({
       return;
     }
     setUploadingDocs(true);
-    window.setTimeout(() => {
+    try {
+      let signedMeta = uploadedDocs.signedAgreement;
+      let supportingMeta = uploadedDocs.supportingDocument;
+
+      if (pendingSignedAgreement) {
+        const res = await uploadAndAttachCompanyDocumentApi(
+          "signed_agreement",
+          pendingSignedAgreement
+        );
+        signedMeta = {
+          name: res.fileName,
+          sizeLabel: formatFileSize(res.fileSizeBytes),
+          uploadedAt: res.uploadedAtIso,
+        };
+      }
+
+      if (pendingSupportingDoc) {
+        const res = await uploadAndAttachCompanyDocumentApi(
+          "other_document",
+          pendingSupportingDoc
+        );
+        supportingMeta = {
+          name: res.fileName,
+          sizeLabel: formatFileSize(res.fileSizeBytes),
+          uploadedAt: res.uploadedAtIso,
+        };
+      }
+
       const nextDocs: StoredDocuments = {
-        signedAgreement: pendingSignedAgreement
-          ? {
-              name: pendingSignedAgreement.name,
-              sizeLabel: formatFileSize(pendingSignedAgreement.size),
-              uploadedAt: new Date().toISOString(),
-            }
-          : uploadedDocs.signedAgreement,
-        supportingDocument: pendingSupportingDoc
-          ? {
-              name: pendingSupportingDoc.name,
-              sizeLabel: formatFileSize(pendingSupportingDoc.size),
-              uploadedAt: new Date().toISOString(),
-            }
-          : uploadedDocs.supportingDocument,
+        signedAgreement: signedMeta,
+        supportingDocument: supportingMeta,
       };
       try {
         localStorage.setItem(DOCS_STORAGE_KEY, JSON.stringify(nextDocs));
@@ -654,14 +682,23 @@ export function SpiderClientAccountView({
       setUploadedDocs(nextDocs);
       setPendingSignedAgreement(null);
       setPendingSupportingDoc(null);
-      setUploadingDocs(false);
       showToast(
         t(
           "Company documents uploaded successfully.",
           "تم رفع مستندات الشركة بنجاح."
         )
       );
-    }, 450);
+    } catch (err) {
+      console.error("[Account] Document upload error:", err);
+      showToast(
+        t(
+          "Upload failed. Please check your connection and try again.",
+          "تعذر رفع المستندات. يرجى التحقق من الاتصال والمحاولة مجددًا."
+        )
+      );
+    } finally {
+      setUploadingDocs(false);
+    }
   };
 
   const directionOptions: { id: ShippingDirection; label: string }[] = [

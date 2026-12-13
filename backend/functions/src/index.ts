@@ -27,6 +27,19 @@ export {
 export { createShipmentCallable as createShipment } from "./controllers/shipment.controller";
 
 // ─────────────────────────────────────────────────────────────
+// CLIENT LIFECYCLE FUNCTIONS (Offers, Clarifications, Account Docs, Notifications)
+// ─────────────────────────────────────────────────────────────
+export {
+  selectClientOfferCallable as selectClientOffer,
+  requestOfferClarificationCallable as requestOfferClarification,
+  declineAllOffersCallable as declineAllOffers,
+  cancelClientRequestCallable as cancelClientRequest,
+  respondToCuratedOfferCallable as respondToCuratedOffer,
+  attachCompanyDocumentCallable as attachCompanyDocument,
+  markNotificationsReadCallable as markNotificationsRead,
+} from "./controllers/clientLifecycle.controller";
+
+// ─────────────────────────────────────────────────────────────
 // PLACEHOLDER EXPORTS (to be implemented in Step 2+)
 // ─────────────────────────────────────────────────────────────
 // export { submitShipment }        from "./controllers/shipment.controller";

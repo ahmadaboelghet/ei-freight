@@ -51,6 +51,11 @@ service cloud.firestore {
       );
 
       allow delete: if isAdminOrStaff();
+
+      // Client responses to curated "Offers for you" feed
+      match /curatedOfferResponses/{offerId} {
+        allow read, write: if isOwner(userId) || isAdminOrStaff();
+      }
     }
 
     // ─────────────────────────────────────────────────────────
@@ -79,6 +84,12 @@ service cloud.firestore {
         allow create, update: if isApprovedAccount();
         allow delete: if isAdminOrStaff();
       }
+
+      match /clarifications/{clarificationId} {
+        allow read: if isApprovedAccount();
+        allow create: if isApprovedAccount();
+        allow update, delete: if isAdminOrStaff();
+      }
     }
 
     match /shipments/{shipmentId} {
@@ -90,6 +101,25 @@ service cloud.firestore {
         allow read: if isApprovedAccount();
         allow create, update: if isApprovedAccount();
         allow delete: if isAdminOrStaff();
+      }
+
+      match /clarifications/{clarificationId} {
+        allow read: if isApprovedAccount();
+        allow create: if isApprovedAccount();
+        allow update, delete: if isAdminOrStaff();
+      }
+    }
+
+    // ─────────────────────────────────────────────────────────
+    // CURATED OFFERS ("Offers for you" / "عروض لك")
+    // ─────────────────────────────────────────────────────────
+    match /curatedOffers/{offerId} {
+      allow read: if isApprovedAccount();
+      allow write: if isAdminOrStaff();
+
+      match /interests/{clientUid} {
+        allow read: if isOwner(clientUid) || isAdminOrStaff();
+        allow write: if isOwner(clientUid) || isAdminOrStaff();
       }
     }
 
