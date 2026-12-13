@@ -22,6 +22,7 @@ import {
 import { RfqRecord } from "../../types/domain";
 import { ClientRfqDetailWorkspace } from "./client/ClientRfqDetailWorkspace";
 import { SpiderClientHomeView } from "./client/home/SpiderClientHomeView";
+import { SpiderMyRequestsView } from "./client/my-requests/SpiderMyRequestsView";
 import { ClientHomeToastKind } from "./client/home/ClientHomeStateOverlays";
 import { SpiderNewRequestPopup } from "./client/new-request/SpiderNewRequestPopup";
 import { CreateShipmentForm } from "../../components/forms/CreateShipmentForm";
@@ -170,7 +171,8 @@ export function ClientDashboard() {
     }
   };
 
-  const isHomeCanvas = !selectedRfq && activeTab === "dashboard";
+  const isHomeCanvas =
+    !selectedRfq && (activeTab === "dashboard" || activeTab === "requests");
 
   return (
     <div
@@ -219,119 +221,14 @@ export function ClientDashboard() {
           )}
 
       {/* ─────────────────────────────────────────────────────────────
-          TAB 2: طلباتي (My Requests)
+          TAB 2: طلباتي (Spider My Requests — Figma Section 1149:6412)
       ───────────────────────────────────────────────────────────── */}
       {activeTab === "requests" && (
-        <div className="space-y-6">
-          {/* Top Title & Action Button */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                {t("My Shipment Requests", "طلبات الشحن الخاصة بي")}
-              </h1>
-              <p className="text-xs text-slate-500 mt-1 font-medium">
-                {t(
-                  `${filteredRequests.length} requests available in workspace`,
-                  `${filteredRequests.length} طلبات متاحة في مساحة العمل`
-                )}
-              </p>
-            </div>
-
-            <button
-              onClick={() => setShowCreateRfqModal(true)}
-              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-sm transition flex items-center justify-center gap-2 cursor-pointer active:scale-95"
-            >
-              <span>+</span>
-              <span>{t("Create Quotation Request", "إنشاء طلب عرض سعر")}</span>
-            </button>
-          </div>
-
-          {/* Search Bar & Transport Filter */}
-          <div className="flex flex-col sm:flex-row gap-3">
-            <select
-              value={requestModeFilter}
-              onChange={(e) => setRequestModeFilter(e.target.value)}
-              className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 shadow-2xs focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="all">{t("All Modes", "كل الوسائل")}</option>
-              <option value="sea">{t("Ocean Freight", "شحن بحري")}</option>
-              <option value="air">{t("Air Cargo", "شحن جوي")}</option>
-              <option value="road">{t("Road Freight", "نقل بري")}</option>
-            </select>
-
-            <div className="relative flex-1">
-              <span className="absolute inset-y-0 start-3.5 flex items-center pointer-events-none text-slate-400">
-                <IconSearch size={16} />
-              </span>
-              <input
-                type="text"
-                value={requestSearchQuery}
-                onChange={(e) => setRequestSearchQuery(e.target.value)}
-                placeholder={t(
-                  "Search by request ID, route, or cargo...",
-                  "ابحث برقم الطلب أو المسار أو البضاعة..."
-                )}
-                className="w-full ps-10 pe-4 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-900 placeholder:text-slate-400 shadow-2xs focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-              />
-            </div>
-          </div>
-
-          {/* Requests List */}
-          <div className="space-y-3">
-            {filteredRequests.map((rfq) => {
-              const isDeclined = rfq.id === "RFQ-1048";
-              return (
-                <div
-                  key={rfq.id}
-                  className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-2xs hover:border-slate-300 transition-all flex flex-col md:flex-row items-start md:items-center justify-between gap-4"
-                >
-                  {/* Action on Left in RTL */}
-                  <div className="flex items-center gap-3 shrink-0 order-2 md:order-1">
-                    <button
-                      onClick={() => openRfqDetail(rfq.id)}
-                      className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs shadow-2xs transition flex items-center gap-1.5"
-                    >
-                      <span>{t("Open", "فتح")}</span>
-                      <ArrowIcon size={14} />
-                    </button>
-
-                    {isDeclined ? (
-                      <span className="px-2.5 py-1 rounded-md bg-slate-100 text-slate-600 text-xs font-semibold border border-slate-200">
-                        All offers declined
-                      </span>
-                    ) : (
-                      <span className="px-2.5 py-1 rounded-md bg-sky-50 text-sky-700 text-xs font-bold border border-sky-200">
-                        Matching
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Details on Right in RTL */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 flex-1 order-1 md:order-2">
-                    <div className="space-y-1">
-                      <div className="text-sm font-bold text-slate-900">
-                        {rfq.route || `${rfq.origin} ➔ ${rfq.destination}`}
-                      </div>
-                      <div className="text-xs text-slate-500">
-                        {rfq.cargo} {rfq.weight ? `· ${rfq.weight}` : ""}
-                      </div>
-                    </div>
-
-                    <div className="text-left rtl:text-right space-y-0.5 sm:min-w-[180px]">
-                      <div className="flex items-center gap-2">
-                        <span className="font-extrabold text-sm text-slate-900">{rfq.id}</span>
-                        <span className="text-xs text-slate-600">{renderModeBadge(rfq.mode)}</span>
-                      </div>
-                      <div className="text-xs text-slate-400">
-                        Atlas Homeware · {rfq.created || t("Today", "اليوم")}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        <SpiderMyRequestsView
+          liveRfqs={clientRfqs}
+          onOpenRfq={openRfqDetail}
+          onNewRequest={() => setShowCreateRfqModal(true)}
+        />
       )}
 
       {/* ─────────────────────────────────────────────────────────────

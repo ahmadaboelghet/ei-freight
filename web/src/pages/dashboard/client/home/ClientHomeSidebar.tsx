@@ -30,6 +30,95 @@ const STAGE_RAIL: Record<ClientStage, string> = {
   history: "border-s-[#64748b]",
 };
 
+export interface LiveUpdatesPanelProps {
+  notifications: ClientLiveNotification[];
+  onNotificationClick: (notif: ClientLiveNotification) => void;
+  onViewAllNotifications: () => void;
+}
+
+export function LiveUpdatesPanel({
+  notifications,
+  onNotificationClick,
+  onViewAllNotifications,
+}: LiveUpdatesPanelProps) {
+  const { isArabic, t } = useLanguage();
+  return (
+    <div
+      className="w-full rounded-[20px] border border-[#8cc7ff]/45 overflow-hidden pt-[16px] pb-[14px] flex flex-col gap-[10px] shadow-[0px_0px_18px_rgba(13,140,97,0.18),0px_14px_30px_rgba(6,20,38,0.28)]"
+      style={{
+        backgroundImage:
+          "linear-gradient(123.18deg, rgb(11,42,81) 14.28%, rgb(6,20,38) 85.71%)",
+      }}
+      aria-live="polite"
+    >
+      {/* Header */}
+      <div className="px-[16px] pb-[8px] flex items-center gap-[8px]">
+        <img
+          src={clientHomeAsset("live-dot.svg")}
+          alt=""
+          width={14}
+          height={14}
+          className="w-[14px] h-[14px] shrink-0 motion-safe:animate-pulse"
+        />
+        <p className="flex-1 text-[14px] font-bold leading-[20px] text-white">
+          {t("Live updates", "التحديثات المباشرة")}
+        </p>
+        <span className="text-[11px] font-semibold leading-[16px] text-[#8cc7ff] whitespace-nowrap">
+          {t("Auto-updating", "تحديث تلقائي")}
+        </span>
+      </div>
+
+      {/* Feed (Latest 4 items) */}
+      <div className="px-[10px] flex flex-col gap-[8px]">
+        {notifications.slice(0, 4).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => onNotificationClick(item)}
+            className={`w-full text-start bg-white hover:bg-[#f8fbff] border-s-4 ${STAGE_RAIL[item.stage]} rounded-[12px] px-[14px] py-[11px] shadow-[0px_2px_6px_rgba(0,0,0,0.12)] flex items-start gap-[10px] transition-transform duration-150 hover:-translate-y-0.5 cursor-pointer`}
+          >
+            <div className="flex-1 min-w-0">
+              <p className="text-[13.5px] font-bold leading-[20px] text-[#061426]">
+                {isArabic ? item.titleAr : item.titleEn}
+              </p>
+              <p className="text-[12.5px] font-medium leading-[17.5px] text-[#182436] mt-0.5">
+                {isArabic ? item.bodyAr : item.bodyEn}
+              </p>
+              <p className="text-[11.5px] font-semibold leading-[16px] text-[#4e5e75] mt-0.5">
+                {isArabic ? item.timeAr : item.timeEn}
+              </p>
+            </div>
+            {item.unread && (
+              <img
+                src={clientHomeAsset(
+                  item.stage === "quotation"
+                    ? "unread-marker.svg"
+                    : "unread-marker1.svg"
+                )}
+                alt=""
+                width={8}
+                height={8}
+                className="w-[8px] h-[8px] shrink-0 mt-1"
+              />
+            )}
+          </button>
+        ))}
+      </div>
+
+      {/* Footer */}
+      <div className="px-[16px] pt-[6px]">
+        <button
+          type="button"
+          onClick={onViewAllNotifications}
+          className="text-[12px] font-bold leading-[18px] text-[#8cc7ff] hover:text-white transition-colors cursor-pointer"
+        >
+          {t("View all notifications »", "عرض كل الإشعارات «")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function ClientHomeSidebar({
   notifications,
   onNotificationClick,
@@ -38,7 +127,7 @@ export function ClientHomeSidebar({
   monthlyLimit,
   validSavingsLabel,
 }: ClientHomeSidebarProps) {
-  const { isArabic, t } = useLanguage();
+  const { t } = useLanguage();
   const safeLimit = Math.max(1, monthlyLimit);
   const safeRemaining = Math.max(0, Math.min(safeLimit, remainingRequests));
   // Exact Figma states: 0/2 -> 0% empty bar, 1/2 -> 74%, 2/2 -> 100% full bar
@@ -54,79 +143,11 @@ export function ClientHomeSidebar({
   return (
     <aside className="w-full xl:w-[256px] shrink-0 flex flex-col gap-[16px]">
       {/* 1. LIVE UPDATES PANEL (Dark Navy Frosted Feed) */}
-      <div
-        className="w-full rounded-[20px] border border-[#8cc7ff]/45 overflow-hidden pt-[16px] pb-[14px] flex flex-col gap-[10px] shadow-[0px_0px_18px_rgba(13,140,97,0.18),0px_14px_30px_rgba(6,20,38,0.28)]"
-        style={{
-          backgroundImage:
-            "linear-gradient(123.18deg, rgb(11,42,81) 14.28%, rgb(6,20,38) 85.71%)",
-        }}
-        aria-live="polite"
-      >
-        {/* Header */}
-        <div className="px-[16px] pb-[8px] flex items-center gap-[8px]">
-          <img
-            src={clientHomeAsset("live-dot.svg")}
-            alt=""
-            width={14}
-            height={14}
-            className="w-[14px] h-[14px] shrink-0 motion-safe:animate-pulse"
-          />
-          <p className="flex-1 text-[14px] font-bold leading-[20px] text-white">
-            {t("Live updates", "التحديثات المباشرة")}
-          </p>
-          <span className="text-[11px] font-semibold leading-[16px] text-[#8cc7ff] whitespace-nowrap">
-            {t("Auto-updating", "تحديث تلقائي")}
-          </span>
-        </div>
-
-        {/* Feed (Latest 4 items) */}
-        <div className="px-[10px] flex flex-col gap-[8px]">
-          {notifications.slice(0, 4).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onNotificationClick(item)}
-              className={`w-full text-start bg-white hover:bg-[#f8fbff] border-s-4 ${STAGE_RAIL[item.stage]} rounded-[12px] px-[14px] py-[11px] shadow-[0px_2px_6px_rgba(0,0,0,0.12)] flex items-start gap-[10px] transition-transform duration-150 hover:-translate-y-0.5 cursor-pointer`}
-            >
-              <div className="flex-1 min-w-0">
-                <p className="text-[13.5px] font-bold leading-[20px] text-[#061426]">
-                  {isArabic ? item.titleAr : item.titleEn}
-                </p>
-                <p className="text-[12.5px] font-medium leading-[17.5px] text-[#182436] mt-0.5">
-                  {isArabic ? item.bodyAr : item.bodyEn}
-                </p>
-                <p className="text-[11.5px] font-semibold leading-[16px] text-[#4e5e75] mt-0.5">
-                  {isArabic ? item.timeAr : item.timeEn}
-                </p>
-              </div>
-              {item.unread && (
-                <img
-                  src={clientHomeAsset(
-                    item.stage === "quotation"
-                      ? "unread-marker.svg"
-                      : "unread-marker1.svg"
-                  )}
-                  alt=""
-                  width={8}
-                  height={8}
-                  className="w-[8px] h-[8px] shrink-0 mt-1"
-                />
-              )}
-            </button>
-          ))}
-        </div>
-
-        {/* Footer */}
-        <div className="px-[16px] pt-[6px]">
-          <button
-            type="button"
-            onClick={onViewAllNotifications}
-            className="text-[12px] font-bold leading-[18px] text-[#8cc7ff] hover:text-white transition-colors cursor-pointer"
-          >
-            {t("View all notifications »", "عرض كل الإشعارات «")}
-          </button>
-        </div>
-      </div>
+      <LiveUpdatesPanel
+        notifications={notifications}
+        onNotificationClick={onNotificationClick}
+        onViewAllNotifications={onViewAllNotifications}
+      />
 
       {/* 2. MONTHLY ALLOWANCE CARD */}
       <div
