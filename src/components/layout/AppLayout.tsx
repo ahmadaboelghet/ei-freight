@@ -37,10 +37,7 @@ import {
   SpiderClientFooter,
   SpiderClientTopHeader,
 } from "../../pages/dashboard/client/home/ClientTopHeaderAndFooter";
-import {
-  clientHomeAsset,
-  INITIAL_CLIENT_LIVE_NOTIFICATIONS,
-} from "../../pages/dashboard/client/home/clientHome.types";
+import { INITIAL_CLIENT_LIVE_NOTIFICATIONS } from "../../pages/dashboard/client/home/clientHome.types";
 
 interface AppLayoutProps {
   children: ReactNode;
@@ -152,25 +149,13 @@ export function AppLayout({ children }: AppLayoutProps) {
       <div
         dir={lang === "ar" ? "rtl" : "ltr"}
         data-lang={lang}
-        className="spider-landing min-h-screen w-full relative flex flex-col pt-[64px] bg-[#e8edf4] text-[#061426]"
+        className="spider-landing spider-client-fast-glass min-h-screen w-full relative flex flex-col pt-[64px] text-[#061426]"
+        style={{
+          backgroundColor: "#e8edf4",
+          backgroundImage:
+            "radial-gradient(circle at 12% 8%, rgba(63, 155, 235, 0.14) 0%, rgba(232, 237, 244, 0) 42%), radial-gradient(circle at 88% 18%, rgba(255, 255, 255, 0.72) 0%, rgba(232, 237, 244, 0) 48%), linear-gradient(180deg, #eef3f9 0%, #e6ecf4 55%, #dfe7f2 100%)",
+        }}
       >
-        {/* Exact Figma Client Home Frosted Canvas Background */}
-        <div aria-hidden="true" className="fixed inset-0 pointer-events-none z-0">
-          <div className="absolute inset-0 bg-[#e8edf4]" />
-          <img
-            src={clientHomeAsset("client-home-default-en1440.webp")}
-            alt=""
-            className="absolute inset-0 w-full h-full object-cover"
-          />
-          <div
-            className="absolute inset-0"
-            style={{
-              backgroundImage:
-                "linear-gradient(90deg, rgba(238,242,247,0.7) 0%, rgba(238,242,247,0.7) 100%), linear-gradient(128.15deg, rgba(255,255,255,0.25) 0%, rgba(255,255,255,0) 50%, rgba(232,237,244,0.15) 83.33%), linear-gradient(90deg, rgba(255,255,255,0.62) 0%, rgba(255,255,255,0.62) 100%)",
-            }}
-          />
-        </div>
-
         <SpiderClientTopHeader
           unreadCount={isRealAccount ? 0 : 2}
           notifications={isRealAccount ? [] : INITIAL_CLIENT_LIVE_NOTIFICATIONS}
