@@ -88,15 +88,27 @@ export function ClientDashboard() {
   const [allRfqs, setAllRfqs] = useState<RfqRecord[]>(() =>
     firebaseUser ? [] : INITIAL_SEEDED_RFQS
   );
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => Boolean(firebaseUser));
 
   useEffect(() => {
-    const unsub = subscribeToRfqs((data) => {
-      setAllRfqs(data);
+    // Demo mode: instant 0ms local showcase data (no Firestore round-trip)
+    if (!firebaseUser || !user?.uid) {
+      setAllRfqs(INITIAL_SEEDED_RFQS);
       setLoading(false);
-    });
+      return;
+    }
+
+    setLoading(true);
+    const unsub = subscribeToRfqs(
+      (data) => {
+        setAllRfqs(data);
+        setLoading(false);
+      },
+      undefined,
+      user.uid
+    );
     return unsub;
-  }, []);
+  }, [firebaseUser, user?.uid]);
 
   // Filter RFQs for current Client:
   // - Real Firebase accounts see ONLY their own Firestore RFQs (starts clean at 0)

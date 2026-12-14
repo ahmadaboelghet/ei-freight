@@ -4,7 +4,7 @@
  *              Providers, Countries, and Locations in the EI Freight Platform.
  */
 
-import { collection, onSnapshot } from "firebase/firestore";
+import { collection, onSnapshot, query, where, limit } from "firebase/firestore";
 import { db } from "../../config/firebase";
 import { RfqRecord } from "../../types/domain";
 import { seedFirestoreIfEmpty, INITIAL_SEEDED_RFQS } from "./seed";
@@ -21,12 +21,42 @@ import {
 
 /**
  * Real-time listener for RFQ documents.
+ * When `clientUid` is passed, queries ONLY that client's RFQs (fast indexed read,
+ * zero seeding overhead, and returns `[]` cleanly for brand-new accounts).
  */
 export function subscribeToRfqs(
   onUpdate: (rfqs: RfqRecord[]) => void,
-  onError?: (err: Error) => void
+  onError?: (err: Error) => void,
+  clientUid?: string
 ): () => void {
-  // Trigger seeding check in background
+  if (clientUid) {
+    const q = query(
+      collection(db, "rfqs"),
+      where("client", "==", clientUid),
+      limit(50)
+    );
+    return onSnapshot(
+      q,
+      (snapshot) => {
+        const data: RfqRecord[] = [];
+        snapshot.forEach((d) => {
+          data.push(d.data() as RfqRecord);
+        });
+        data.sort(
+          (a, b) =>
+            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        );
+        onUpdate(data);
+      },
+      (err) => {
+        console.warn("[EI Freight Firestore] client subscribeToRfqs error:", err);
+        if (onError) onError(err);
+        onUpdate([]);
+      }
+    );
+  }
+
+  // Admin / Operations / Demo fallback: full collection
   seedFirestoreIfEmpty();
 
   return onSnapshot(
