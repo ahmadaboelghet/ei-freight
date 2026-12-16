@@ -404,14 +404,15 @@ export function ProviderDashboard() {
     );
   }
 
+  // Full-bleed Figma Glass Company Profile / Capabilities (P6)
+  if (currentTab === "capabilities") {
+    return <ProviderCapabilitiesTab companyName={providerCompany} />;
+  }
+
   return (
     <div className="max-w-[1440px] mx-auto px-4 sm:px-[32px] py-6 space-y-6">
       {currentTab === "analytics" && (
         <ProviderAnalyticsTab rfqs={displayRfqs} />
-      )}
-
-      {currentTab === "capabilities" && (
-        <ProviderCapabilitiesTab companyName={providerCompany} />
       )}
     </div>
   );
