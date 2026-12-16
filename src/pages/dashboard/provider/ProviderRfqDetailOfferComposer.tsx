@@ -19,6 +19,7 @@ import {
   ProviderAdditionalCharge,
 } from "./types";
 import { providerRfqAsset } from "./providerRfqAssets";
+import { ProviderRfqSummaryModal } from "./ProviderRfqSummaryModal";
 
 const CURRENCIES = ["USD", "EUR", "EGP", "AED", "SAR"] as const;
 
@@ -296,6 +297,7 @@ export function ProviderRfqDetailOfferComposer({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [copySuccess, setCopySuccess] = useState(false);
+  const [showSummaryModal, setShowSummaryModal] = useState(false);
 
   // Re-sync when switching RFQs
   useEffect(() => {
@@ -445,36 +447,8 @@ export function ProviderRfqDetailOfferComposer({
   }, [rfq, arrivalPort]);
 
   // ── Actions ──
-  const handleCopySummary = async () => {
-    const equipmentText = containerRows
-      .map((c) => `${c.quantity} × ${c.label}`)
-      .join(" · ");
-    const summaryText = isArabic
-      ? [
-          `رقم الطلب: ${rfq.id}`,
-          `المسار: ${rfq.origin} ← ${rfq.destination}`,
-          `شرط التسليم: ${rfq.incoterm || "FOB"}`,
-          `المعدات: ${equipmentText}`,
-          `البضاعة: ${rfq.cargo} | الوزن: ${rfq.weight}`,
-        ].join("\n")
-      : [
-          `RFQ: ${rfq.id}`,
-          `Route: ${rfq.origin} -> ${rfq.destination}`,
-          `Incoterm: ${rfq.incoterm || "FOB"}`,
-          `Equipment: ${equipmentText}`,
-          `Cargo: ${rfq.cargo} | Gross weight: ${rfq.weight}`,
-        ].join("\n");
-
-    try {
-      await navigator.clipboard.writeText(summaryText);
-    } catch {
-      // Ignore clipboard errors
-    }
-    setCopySuccess(true);
-    showToast(
-      t("Request summary copied to clipboard.", "تم نسخ ملخص الطلب.")
-    );
-    window.setTimeout(() => setCopySuccess(false), 2200);
+  const handleCopySummary = () => {
+    setShowSummaryModal(true);
   };
 
   const handleSaveDraft = () => {
@@ -2634,6 +2608,14 @@ export function ProviderRfqDetailOfferComposer({
           </section>
         </div>
       </div>
+
+      {showSummaryModal && (
+        <ProviderRfqSummaryModal
+          rfq={rfq}
+          containerRows={containerRows}
+          onClose={() => setShowSummaryModal(false)}
+        />
+      )}
     </div>
   );
 }
