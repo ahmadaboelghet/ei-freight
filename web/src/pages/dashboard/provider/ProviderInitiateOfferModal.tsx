@@ -65,13 +65,13 @@ export function ProviderInitiateOfferModal({
     {
       id: "spot_rate",
       titleEn: "Spot Rate",
-      titleAr: "سعر فوري (Spot Rate)",
+      titleAr: "سعر فوري",
       descEn: "Share freight rates that are available right now.",
-      descAr: "شارك أسعار الشحن المتاحة لديك الآن.",
+      descAr: "شارك أسعار الشحن المتاحة حاليًا.",
       infoEn: "Rate per container, kg or truck",
-      infoAr: "السعر لكل حاوية أو كجم أو شاحنة",
+      infoAr: "سعر لكل حاوية أو كجم أو شاحنة",
       ctaEn: "Start a spot rate",
-      ctaAr: "ابدأ بسعر فوري",
+      ctaAr: "بدء سعر فوري",
       icon: providerDeskAsset("icon-pricing.svg"),
       tileBg: "linear-gradient(135deg, rgb(64, 82, 115) 14%, rgb(15, 31, 64) 86%)",
       primary: true,
@@ -79,11 +79,11 @@ export function ProviderInitiateOfferModal({
     {
       id: "space_on_hand",
       titleEn: "Space on Hand",
-      titleAr: "مساحة متاحة (Space on Hand)",
+      titleAr: "مساحة متاحة",
       descEn: "Offer capacity you have available on a sailing or route.",
-      descAr: "اعرض السعة المتوفرة لديك على رحلة أو خط محدد.",
+      descAr: "اعرض السعة المتوفرة لديك على رحلة أو مسار.",
       infoEn: "Capacity, departure date and price",
-      infoAr: "السعة، موعد المغادرة والسعر",
+      infoAr: "السعة وتاريخ المغادرة والسعر",
       ctaEn: "Offer space",
       ctaAr: "عرض مساحة",
       icon: providerDeskAsset("icon-container-tile.svg"),
@@ -92,13 +92,13 @@ export function ProviderInitiateOfferModal({
     {
       id: "cancelled_booking",
       titleEn: "Cancelled Booking",
-      titleAr: "حجز ملغى (Cancelled Booking)",
+      titleAr: "حجز ملغى",
       descEn: "Offer released booking space at a discounted rate.",
-      descAr: "اعرض مساحة حجز مُفرج عنها بسعر مخفّض.",
+      descAr: "اعرض مساحة حجز متاحة بسعر مخفّض.",
       infoEn: "This is not a shipment cancellation",
-      infoAr: "هذا ليس إلغاءً لشحنة قائمة",
+      infoAr: "هذا ليس إلغاءً لشحنة",
       ctaEn: "Offer booking space",
-      ctaAr: "عرض مساحة حجز",
+      ctaAr: "عرض مساحة الحجز",
       icon: providerDeskAsset("icon-calendar-tile.svg"),
       tileBg: "linear-gradient(135deg, rgb(64, 82, 115) 14%, rgb(15, 31, 64) 86%)",
     },
@@ -107,9 +107,9 @@ export function ProviderInitiateOfferModal({
       titleEn: "Available Price List",
       titleAr: "قائمة أسعار متاحة",
       descEn: "Upload a rate sheet or enter your current rates.",
-      descAr: "ارفع ملف تسعير أو أدخل أسعارك الحالية.",
-      infoEn: "Port-to-port tariffs & validity",
-      infoAr: "تعريفات من ميناء لميناء وصلاحيتها",
+      descAr: "ارفع جدول أسعار أو أدخل أسعارك الحالية.",
+      infoEn: "",
+      infoAr: "",
       ctaEn: "Add a price list",
       ctaAr: "إضافة قائمة أسعار",
       icon: providerDeskAsset("icon-documents-tile.svg"),
@@ -170,12 +170,12 @@ export function ProviderInitiateOfferModal({
                 ? isArabic
                   ? `${activeMeta?.titleAr}`
                   : `Initiate offer · ${activeMeta?.titleEn}`
-                : t("Initiate offer", "بدء عرض جديد")}
+                : t("Initiate offer", "بدء عرض")}
             </h2>
             <p className="text-[13px] font-medium text-[#4e5e75] mt-0.5">
               {t(
                 "What would you like to offer? Spider reviews every offer before any client sees it.",
-                "ماذا ترغب في عرضه؟ تراجع Spider كل عرض قبل ظهوره لأي عميل."
+                "ماذا تريد أن تعرض؟ تراجع Spider كل عرض قبل أن يراه أي عميل."
               )}
             </p>
           </div>
@@ -230,10 +230,12 @@ export function ProviderInitiateOfferModal({
                     </p>
                   </div>
 
-                  <div className="bg-white/80 border border-[#d9e3f0] rounded-[12px] px-[12px] py-[10px]">
-                    <p className="text-[12.5px] font-semibold text-[#061426]">
-                      {isArabic ? card.infoAr : card.infoEn}
-                    </p>
+                  <div className="bg-white/80 border border-[#d9e3f0] rounded-[12px] px-[12px] py-[10px] min-h-[45px] flex items-center">
+                    {(isArabic ? card.infoAr : card.infoEn) ? (
+                      <p className="text-[12.5px] font-semibold text-[#061426]">
+                        {isArabic ? card.infoAr : card.infoEn}
+                      </p>
+                    ) : null}
                   </div>
 
                   <div className="flex-1" />
