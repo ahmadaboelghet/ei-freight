@@ -8,14 +8,17 @@
  *              - Shared Live updates right panel (#061529)
  */
 
-import React from "react";
+import React, { useState } from "react";
 import { useLanguage } from "../../../contexts/LanguageContext";
+import { ProactiveOfferRecord } from "../../../types/domain";
 import { ProviderMatchedRfq } from "./types";
 import { ProviderLiveUpdatesPanel } from "./ProviderGlassShell";
 
 interface ProviderQuotationsTabProps {
   rfqs: ProviderMatchedRfq[];
+  proactiveOffers?: ProactiveOfferRecord[];
   onOpenQuote: (rfq: ProviderMatchedRfq) => void;
+  onWithdrawProactiveOffer?: (offerId: string) => Promise<void> | void;
   onNavigateTab?: (tabId: string) => void;
 }
 
@@ -62,14 +65,84 @@ function getOutcomeMeta(
   }
 }
 
+function getProactiveStatusMeta(
+  status: ProactiveOfferRecord["status"],
+  t: (en: string, ar: string) => string
+) {
+  switch (status) {
+    case "approved":
+    case "published":
+      return {
+        label:
+          status === "published"
+            ? t("PUBLISHED", "منشور")
+            : t("APPROVED", "معتمد"),
+        bg: "bg-[#e8f7ee]",
+        marker: "bg-[#1f9d55]",
+        text: "text-[#13734d]",
+      };
+    case "rejected":
+      return {
+        label: t("REJECTED", "مرفوض"),
+        bg: "bg-[#fdeceb]",
+        marker: "bg-[#b42318]",
+        text: "text-[#b42318]",
+      };
+    case "withdrawn":
+      return {
+        label: t("WITHDRAWN", "مسحوب"),
+        bg: "bg-[#e8edf4]",
+        marker: "bg-[#64748b]",
+        text: "text-[#33445c]",
+      };
+    default:
+      return {
+        label: t("PENDING REVIEW", "قيد مراجعة الإدارة"),
+        bg: "bg-[#fff4dc]",
+        marker: "bg-[#8a5a00]",
+        text: "text-[#8a5a00]",
+      };
+  }
+}
+
+function getProactiveTypeLabel(
+  offerType: ProactiveOfferRecord["offerType"],
+  t: (en: string, ar: string) => string
+) {
+  switch (offerType) {
+    case "space_on_hand":
+      return t("Space on Hand", "مساحة متاحة");
+    case "cancelled_booking":
+      return t("Cancelled Booking", "حجز ملغى");
+    case "price_list":
+      return t("Available Price List", "قائمة أسعار متاحة");
+    default:
+      return t("Spot Rate", "سعر فوري");
+  }
+}
+
 export function ProviderQuotationsTab({
   rfqs,
+  proactiveOffers = [],
   onOpenQuote,
+  onWithdrawProactiveOffer,
   onNavigateTab,
 }: ProviderQuotationsTabProps) {
   const { t, isArabic, lang } = useLanguage();
+  const [activeSubTab, setActiveSubTab] = useState<"rfq" | "proactive">("rfq");
+  const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
 
   const quotedRfqs = rfqs.filter((r) => r.hasSubmitted);
+
+  const handleWithdrawProactive = async (offerId: string) => {
+    if (!onWithdrawProactiveOffer) return;
+    setWithdrawingId(offerId);
+    try {
+      await onWithdrawProactiveOffer(offerId);
+    } finally {
+      setWithdrawingId(null);
+    }
+  };
 
   const formatSubmittedDate = (iso?: string) => {
     if (!iso) return t("29 Oct 2026", "29 أكتوبر 2026");
@@ -87,24 +160,212 @@ export function ProviderQuotationsTab({
       className="max-w-[1440px] mx-auto px-4 sm:px-[32px] py-[24px] flex flex-col gap-[20px]"
       dir={isArabic ? "rtl" : "ltr"}
     >
-      {/* Page Header */}
-      <div>
-        <h1 className="text-[24px] sm:text-[28px] font-extrabold leading-[36px] tracking-[-0.28px] text-[#061426]">
-          {t("My quotations", "عروض الأسعار")}
-        </h1>
-        <p className="text-[13px] font-medium leading-[18px] text-[#4e5e75] mt-1">
-          {t(
-            "Independent Offers are tracked once with their current outcome and revision count.",
-            "يتم تتبع كل عرض مستقل مرة واحدة مع نتيجته الحالية وعدد مراجعاته."
-          )}
-        </p>
+      {/* Page Header + Sub-Tab Switcher */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h1 className="text-[24px] sm:text-[28px] font-extrabold leading-[36px] tracking-[-0.28px] text-[#061426]">
+            {t("My quotations", "عروض الأسعار")}
+          </h1>
+          <p className="text-[13px] font-medium leading-[18px] text-[#4e5e75] mt-1">
+            {t(
+              "Track submitted RFQ offers and proactive commercial offers with live outcomes.",
+              "تتبّع عروض طلبات الأسعار والعروض الاستباقية مع نتائجها وحالتها المباشرة."
+            )}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-[10px] bg-white/75 border border-[#d0d9e6] p-1">
+            <button
+              type="button"
+              onClick={() => setActiveSubTab("rfq")}
+              className={`h-[32px] px-3.5 rounded-[7px] text-[12.5px] font-bold transition-colors cursor-pointer ${
+                activeSubTab === "rfq"
+                  ? "bg-[#061529] text-white"
+                  : "text-[#4e5e75] hover:text-[#061426]"
+              }`}
+            >
+              {t("RFQ Quotations", "عروض الطلبات")} ({quotedRfqs.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSubTab("proactive")}
+              className={`h-[32px] px-3.5 rounded-[7px] text-[12.5px] font-bold transition-colors cursor-pointer ${
+                activeSubTab === "proactive"
+                  ? "bg-[#061529] text-white"
+                  : "text-[#4e5e75] hover:text-[#061426]"
+              }`}
+            >
+              {t("Proactive Offers", "العروض الاستباقية")} ({proactiveOffers.length})
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigateTab?.("initiate-offer")}
+            className="h-[40px] px-4 rounded-[9px] bg-[#f1a037] hover:bg-[#e59225] text-[#061529] text-[13px] font-bold transition-colors cursor-pointer"
+          >
+            + {t("Initiate offer", "طرح عرض استباقي")}
+          </button>
+        </div>
       </div>
 
       {/* 2-Column Body: Glass Table + Live Updates */}
       <div className="flex flex-col xl:flex-row items-start gap-[20px]">
         {/* LEFT COLUMN */}
         <div className="flex-1 min-w-0 w-full">
-          {quotedRfqs.length > 0 ? (
+          {activeSubTab === "proactive" ? (
+            proactiveOffers.length > 0 ? (
+              <div
+                className="rounded-[14px] backdrop-blur-[10px] border border-white/95 shadow-[2px_8px_22px_rgba(10,31,61,0.08)] overflow-hidden"
+                style={{
+                  backgroundImage:
+                    "linear-gradient(160deg, rgba(255,255,255,0.55) 0%, rgba(255,255,255,0) 50%), linear-gradient(90deg, rgba(255,255,255,0.68) 0%, rgba(255,255,255,0.68) 100%)",
+                }}
+              >
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-start border-collapse">
+                    <thead>
+                      <tr className="bg-[#f2f5fa]/65 border-b border-[#d0d9e6] text-[12px] font-semibold text-[#182436]">
+                        <th className="py-[12px] px-[16px] text-start w-[170px]">
+                          {t("Offer Code", "كود العرض")}
+                        </th>
+                        <th className="py-[12px] px-[16px] text-start">
+                          {t("Type & Route", "النوع والمسار")}
+                        </th>
+                        <th className="py-[12px] px-[16px] text-start w-[190px]">
+                          {t("Status", "الحالة")}
+                        </th>
+                        <th className="py-[12px] px-[16px] text-start w-[140px]">
+                          {t("Submitted on", "تاريخ الإرسال")}
+                        </th>
+                        <th className="py-[12px] px-[16px] text-end w-[120px]" />
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#d0d9e6]">
+                      {proactiveOffers.map((po) => {
+                        const st = getProactiveStatusMeta(po.status, t);
+                        const routeText =
+                          po.offerType === "price_list"
+                            ? po.priceListName || t("Price List", "قائمة أسعار")
+                            : `${(po.portOfLoading || po.originCountry || "—").split("(")[0].trim()} → ${(po.portOfDischarge || po.destinationCountry || "—").split("(")[0].trim()}`;
+                        return (
+                          <tr key={po.id} className="hover:bg-white/55 transition-colors">
+                            <td className="py-[14px] px-[16px] align-middle">
+                              <span className="font-mono text-[13.5px] font-bold text-[#0050c4]" dir="ltr">
+                                {po.offerCode}
+                              </span>
+                            </td>
+                            <td className="py-[14px] px-[16px] align-middle">
+                              <p className="text-[13.5px] font-bold text-[#061426]">
+                                {routeText}
+                              </p>
+                              <p className="text-[12px] font-medium text-[#4e5e75] mt-0.5">
+                                {getProactiveTypeLabel(po.offerType, t)} ·{" "}
+                                {po.mode === "air"
+                                  ? t("Air", "جوي")
+                                  : po.mode === "road"
+                                  ? t("Road", "بري")
+                                  : `${t("Sea", "بحري")} ${po.shipmentType || "FCL"}`}
+                              </p>
+                            </td>
+                            <td className="py-[14px] px-[16px] align-middle">
+                              <span
+                                className={`inline-flex items-center gap-[6px] px-[10px] py-[3px] rounded-full text-[10.5px] font-bold uppercase ${st.bg} ${st.text}`}
+                              >
+                                <span className={`w-[5px] h-[5px] ${st.marker}`} />
+                                {st.label}
+                              </span>
+                            </td>
+                            <td className="py-[14px] px-[16px] align-middle text-[13px] font-medium text-[#2c3a50]">
+                              {formatSubmittedDate(po.createdAt)}
+                            </td>
+                            <td className="py-[14px] px-[16px] align-middle text-end">
+                              {po.status === "pending_admin_review" && onWithdrawProactiveOffer && (
+                                <button
+                                  type="button"
+                                  disabled={withdrawingId === po.id}
+                                  onClick={() => handleWithdrawProactive(po.id)}
+                                  className="h-[32px] px-3 rounded-[8px] bg-white border border-[#e4b4b0] hover:bg-rose-50 text-[12px] font-bold text-[#b42318] cursor-pointer disabled:opacity-60"
+                                >
+                                  {withdrawingId === po.id
+                                    ? t("...", "...")
+                                    : t("Withdraw", "سحب")}
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile cards */}
+                <div className="md:hidden divide-y divide-[#d0d9e6]">
+                  {proactiveOffers.map((po) => {
+                    const st = getProactiveStatusMeta(po.status, t);
+                    const routeText =
+                      po.offerType === "price_list"
+                        ? po.priceListName || t("Price List", "قائمة أسعار")
+                        : `${(po.portOfLoading || po.originCountry || "—").split("(")[0].trim()} → ${(po.portOfDischarge || po.destinationCountry || "—").split("(")[0].trim()}`;
+                    return (
+                      <div key={po.id} className="p-4 flex flex-col gap-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[13.5px] font-bold text-[#0050c4]" dir="ltr">
+                            {po.offerCode}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-[6px] px-[10px] py-[3px] rounded-full text-[10.5px] font-bold uppercase ${st.bg} ${st.text}`}
+                          >
+                            <span className={`w-[5px] h-[5px] ${st.marker}`} />
+                            {st.label}
+                          </span>
+                        </div>
+                        <p className="text-[13px] font-bold text-[#061426]">{routeText}</p>
+                        <div className="flex items-center justify-between pt-1">
+                          <span className="text-[12px] font-medium text-[#4e5e75]">
+                            {getProactiveTypeLabel(po.offerType, t)} · {formatSubmittedDate(po.createdAt)}
+                          </span>
+                          {po.status === "pending_admin_review" && onWithdrawProactiveOffer && (
+                            <button
+                              type="button"
+                              disabled={withdrawingId === po.id}
+                              onClick={() => handleWithdrawProactive(po.id)}
+                              className="h-[30px] px-3 rounded-[8px] bg-white border border-[#e4b4b0] text-[12px] font-bold text-[#b42318] cursor-pointer"
+                            >
+                              {t("Withdraw", "سحب")}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div className="bg-white/85 backdrop-blur-[10px] rounded-[18px] border border-white/95 shadow-[2px_8px_22px_rgba(10,31,61,0.08)] py-16 px-6 flex flex-col items-center justify-center text-center gap-3">
+                <div className="w-[44px] h-[44px] rounded-[12px] bg-[#eef2f7] flex items-center justify-center text-[#64748b] text-lg">
+                  ✦
+                </div>
+                <p className="text-[15px] font-bold text-[#061426]">
+                  {t("No proactive offers submitted yet", "لم تطرح أي عروض استباقية بعد")}
+                </p>
+                <p className="text-[13px] font-medium text-[#4e5e75] max-w-md">
+                  {t(
+                    "Share available container space, spot rates, cancelled bookings, or seasonal price lists for Admin review.",
+                    "شارك المساحات المتاحة أو الأسعار الفورية أو الحجوزات الملغاة أو قوائم الأسعار الموسمية لمراجعة الإدارة."
+                  )}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab?.("initiate-offer")}
+                  className="h-[40px] px-5 rounded-[8px] bg-[#f1a037] hover:bg-[#e59225] text-[#061529] text-[13.5px] font-bold transition-colors cursor-pointer mt-1"
+                >
+                  {t("Initiate an offer", "طرح عرض جديد")}
+                </button>
+              </div>
+            )
+          ) : quotedRfqs.length > 0 ? (
             <div
               className="rounded-[14px] backdrop-blur-[10px] border border-white/95 shadow-[2px_8px_22px_rgba(10,31,61,0.08)] overflow-hidden"
               style={{

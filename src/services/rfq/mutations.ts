@@ -7,6 +7,7 @@
 import {
   collection,
   doc,
+  addDoc,
   getDoc,
   setDoc,
   updateDoc,
@@ -18,6 +19,8 @@ import { db } from "../../config/firebase";
 import {
   RfqRecord,
   RfqQuote,
+  RfqTracking,
+  ProactiveOfferRecord,
   LifecycleStage,
   ShipmentStatus,
   UserStatus,
@@ -96,6 +99,92 @@ export async function submitCarrierQuote(rfqId: string, quote: RfqQuote): Promis
     });
   } catch (err) {
     console.error("[submitCarrierQuote error]", err);
+    throw err;
+  }
+}
+
+/**
+ * Step: Carrier withdraws a previously submitted quote from an open RFQ.
+ * Marks the quote status as "withdrawn" so audit history is preserved while
+ * excluding it from active commercial evaluation.
+ */
+export async function withdrawCarrierQuote(rfqId: string, quoteId: string): Promise<void> {
+  try {
+    const ref = doc(db, "rfqs", rfqId);
+    const rfqSnap = await getDoc(ref);
+    if (!rfqSnap.exists()) return;
+    const currentRfq = rfqSnap.data() as RfqRecord;
+    const existingQuotes = currentRfq?.quotes || [];
+    const updatedQuotes = existingQuotes.map((q: RfqQuote) =>
+      q.id === quoteId
+        ? { ...q, status: "withdrawn" as const, sentToClient: false }
+        : q
+    );
+
+    await updateDoc(ref, {
+      quotes: stripUndefinedDeep(updatedQuotes),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    console.error("[withdrawCarrierQuote error]", err);
+    throw err;
+  }
+}
+
+/**
+ * Step: Awarded carrier updates shipment execution dates (ATD / ETA) & B/L release status.
+ */
+export async function updateShipmentTracking(
+  rfqId: string,
+  tracking: RfqTracking
+): Promise<void> {
+  try {
+    const ref = doc(db, "rfqs", rfqId);
+    await updateDoc(ref, {
+      tracking: stripUndefinedDeep({
+        ...tracking,
+        updatedAt: new Date().toISOString(),
+      }),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    console.error("[updateShipmentTracking error]", err);
+    throw err;
+  }
+}
+
+/**
+ * Step: Carrier submits a proactive offer (Space on Hand, Cancelled Booking,
+ * Spot Rate, or Price List) for Admin commercial review.
+ * Strips all undefined fields so Firestore accepts the document cleanly.
+ */
+export async function submitProactiveOffer(
+  payload: Omit<ProactiveOfferRecord, "id">
+): Promise<string> {
+  try {
+    const docRef = await addDoc(collection(db, "provider_offers"), {
+      ...stripUndefinedDeep(payload),
+      updatedAt: serverTimestamp(),
+    });
+    return docRef.id;
+  } catch (err) {
+    console.error("[submitProactiveOffer error]", err);
+    throw err;
+  }
+}
+
+/**
+ * Step: Carrier withdraws a proactive offer before publication.
+ */
+export async function withdrawProactiveOffer(offerId: string): Promise<void> {
+  try {
+    const ref = doc(db, "provider_offers", offerId);
+    await updateDoc(ref, {
+      status: "withdrawn",
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    console.error("[withdrawProactiveOffer error]", err);
     throw err;
   }
 }

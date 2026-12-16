@@ -6,7 +6,7 @@
 
 import { collection, onSnapshot, query, where, limit } from "firebase/firestore";
 import { db } from "../../config/firebase";
-import { RfqRecord } from "../../types/domain";
+import { RfqRecord, ProactiveOfferRecord } from "../../types/domain";
 import { seedFirestoreIfEmpty, INITIAL_SEEDED_RFQS } from "./seed";
 import {
   ClientProfile,
@@ -180,6 +180,50 @@ export function subscribeToLocations(callback: (locations: MasterLocation[]) => 
   } catch (err) {
     console.warn("[subscribeToLocations] Init error, using defaults:", err);
     callback(DEFAULT_LOCATIONS);
+    return () => {};
+  }
+}
+
+/**
+ * Real-time listener for a provider's proactive offers (provider_offers collection).
+ */
+export function subscribeToProviderProactiveOffers(
+  providerId: string,
+  onUpdate: (offers: ProactiveOfferRecord[]) => void
+): () => void {
+  if (!providerId) {
+    onUpdate([]);
+    return () => {};
+  }
+  try {
+    const q = query(
+      collection(db, "provider_offers"),
+      where("providerId", "==", providerId),
+      limit(50)
+    );
+    return onSnapshot(
+      q,
+      (snapshot) => {
+        const list: ProactiveOfferRecord[] = [];
+        snapshot.forEach((d) => {
+          const raw = d.data() as Omit<ProactiveOfferRecord, "id">;
+          list.push({ ...raw, id: d.id });
+        });
+        list.sort(
+          (a, b) =>
+            new Date(b.createdAt || 0).getTime() -
+            new Date(a.createdAt || 0).getTime()
+        );
+        onUpdate(list);
+      },
+      (err) => {
+        console.warn("[subscribeToProviderProactiveOffers] Firestore error:", err);
+        onUpdate([]);
+      }
+    );
+  } catch (err) {
+    console.warn("[subscribeToProviderProactiveOffers] Init error:", err);
+    onUpdate([]);
     return () => {};
   }
 }

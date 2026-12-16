@@ -16,9 +16,22 @@ import React, { useState, useEffect, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 import { useLanguage } from "../../contexts/LanguageContext";
-import { subscribeToRfqs } from "../../services/rfq/subscriptions";
-import { submitCarrierQuote } from "../../services/rfq/mutations";
-import { RfqRecord, RfqQuote } from "../../types/domain";
+import {
+  subscribeToRfqs,
+  subscribeToProviderProactiveOffers,
+} from "../../services/rfq/subscriptions";
+import {
+  submitCarrierQuote,
+  withdrawCarrierQuote,
+  updateShipmentTracking,
+  withdrawProactiveOffer,
+} from "../../services/rfq/mutations";
+import {
+  RfqRecord,
+  RfqQuote,
+  RfqTracking,
+  ProactiveOfferRecord,
+} from "../../types/domain";
 import {
   ProviderMatchedRfq,
   ProviderQuoteDetail,
@@ -57,6 +70,14 @@ export function ProviderDashboard() {
   const activeRfqIdParam = searchParams.get("rfqId");
 
   const [rawRfqs, setRawRfqs] = useState<RfqRecord[]>([]);
+  const [proactiveOffers, setProactiveOffers] = useState<ProactiveOfferRecord[]>([]);
+
+  const providerCompany = user?.companyName || "SilkRoute Forwarding";
+  const isSilkRoute = providerCompany.toLowerCase().includes("silkroute");
+  const isBlueWave = providerCompany.toLowerCase().includes("bluewave");
+  const currentProviderId =
+    user?.uid ||
+    (isSilkRoute ? "provider-silkroute" : "provider-bluewave");
 
   // Subscribe to real-time RFQs
   useEffect(() => {
@@ -66,36 +87,64 @@ export function ProviderDashboard() {
     return () => unsub();
   }, []);
 
-  const providerCompany = user?.companyName || "SilkRoute Forwarding";
-  const isSilkRoute = providerCompany.toLowerCase().includes("silkroute");
-  const currentProviderId = isSilkRoute
-    ? "provider-silkroute"
-    : user?.uid || "provider-bluewave";
+  // Subscribe to real-time Proactive Offers submitted by this provider
+  useEffect(() => {
+    const unsub = subscribeToProviderProactiveOffers(
+      currentProviderId,
+      (data) => {
+        setProactiveOffers(data);
+      }
+    );
+    return () => unsub();
+  }, [currentProviderId]);
 
   // Transform raw Firestore RFQs into ProviderMatchedRfq items
+  // Business rule: Providers ONLY see RFQs dispatched to them after Admin Review
+  // (never un-dispatched drafts or admin_review client requests).
   const matchedRfqs: ProviderMatchedRfq[] = useMemo(() => {
+    const hiddenPreDispatchStatuses = new Set([
+      "draft",
+      "submitted",
+      "admin_review",
+      "clarification_required",
+      "cancelled",
+    ]);
+
     return rawRfqs
       .filter((r) => {
-        return (
-          !r.dispatchedProviders ||
-          r.dispatchedProviders.length === 0 ||
-          r.dispatchedProviders.includes(currentProviderId) ||
-          r.dispatchedProviders.includes("provider-silkroute") ||
-          r.dispatchedProviders.includes("provider-bluewave") ||
-          r.id === "RFQ-1048" ||
-          r.id === "RFQ-1056"
+        if (
+          r.stage === "request" ||
+          hiddenPreDispatchStatuses.has(r.status)
+        ) {
+          return false;
+        }
+        const dispatched = r.dispatchedProviders || [];
+        const hasOwnQuote = (r.quotes || []).some(
+          (q) =>
+            q.providerId === currentProviderId ||
+            (isSilkRoute && q.providerId === "provider-silkroute") ||
+            (isBlueWave && q.providerId === "provider-bluewave")
         );
+        const isDispatchedToMe =
+          dispatched.includes(currentProviderId) ||
+          (isSilkRoute && dispatched.includes("provider-silkroute")) ||
+          (isBlueWave && dispatched.includes("provider-bluewave"));
+
+        return isDispatchedToMe || hasOwnQuote;
       })
       .map((r) => {
         const providerQuotes = (r.quotes || []).filter(
           (q) =>
-            q.providerCompany.toLowerCase() === providerCompany.toLowerCase() ||
-            q.providerId === currentProviderId ||
-            (isSilkRoute && q.providerId === "provider-silkroute") ||
-            (!isSilkRoute && q.providerId === "provider-bluewave")
+            q.status !== "withdrawn" &&
+            (q.providerId === currentProviderId ||
+              q.providerCompany.toLowerCase() === providerCompany.toLowerCase() ||
+              (isSilkRoute && q.providerId === "provider-silkroute") ||
+              (isBlueWave && q.providerId === "provider-bluewave"))
         );
 
-        const existingQuote = providerQuotes[0];
+        const existingQuote =
+          providerQuotes.find((q) => q.status === "selected") ||
+          providerQuotes[0];
         const mapQuote = (q: RfqQuote): ProviderQuoteDetail => ({
           id: q.id,
           freightRate: q.freightRate,
@@ -120,7 +169,16 @@ export function ProviderDashboard() {
           validUntil: q.validUntil,
           carrierNotes: q.carrierNotes,
           submittedAt: q.submittedAt,
-          status: q.status,
+          status:
+            r.selectedQuoteId === q.id
+              ? "selected"
+              : q.status,
+          offerVersion: q.offerVersion,
+          submittedAgainstVersion: q.submittedAgainstVersion,
+          reconfirmedVersion: q.reconfirmedVersion,
+          reconfirmedAt: q.reconfirmedAt,
+          revisionStatus: q.revisionStatus,
+          history: q.history,
         });
 
         const modeLabel =
@@ -164,6 +222,76 @@ export function ProviderDashboard() {
           url: att.storageReference,
         }));
 
+        const fcEndsAt = r.finalCall?.endsAt || r.finalCall?.finalCallEndsAt;
+        const msRemaining = fcEndsAt
+          ? new Date(fcEndsAt).getTime() - Date.now()
+          : null;
+        const isFcClosed =
+          r.finalCall?.status === "closed" ||
+          (msRemaining !== null && msRemaining <= 0) ||
+          r.stage === "history" ||
+          r.status === "completed" ||
+          r.status === "expired";
+        const computedDeadlineDays =
+          msRemaining !== null
+            ? Math.max(0, Math.ceil(msRemaining / (1000 * 60 * 60 * 24)))
+            : isFcClosed
+            ? 0
+            : 2;
+
+        // Build anonymized best-offer summary for Final Call strictly from admin visibleFields
+        const activeQuotesAll = (r.quotes || []).filter(
+          (q) => q.status !== "withdrawn"
+        );
+        const lowestQuote =
+          activeQuotesAll.length > 0
+            ? [...activeQuotesAll].sort((a, b) => a.totalPrice - b.totalPrice)[0]
+            : undefined;
+        let bestOfferSummary: string | undefined;
+        if (r.finalCall?.active && lowestQuote) {
+          const vf = r.finalCall.visibleFields || ["price", "transit"];
+          const parts: string[] = [];
+          if (vf.some((f) => f.toLowerCase().includes("price") || f.toLowerCase().includes("rate"))) {
+            parts.push(
+              `${lowestQuote.currency || "USD"} ${lowestQuote.totalPrice.toLocaleString()}`
+            );
+          }
+          if (vf.some((f) => f.toLowerCase().includes("transit"))) {
+            parts.push(
+              t(
+                `Transit ${lowestQuote.transitDays} days`,
+                `مدة النقل ${lowestQuote.transitDays} يومًا`
+              )
+            );
+          }
+          if (
+            vf.some((f) => f.toLowerCase().includes("line") || f.toLowerCase().includes("carrier")) &&
+            lowestQuote.shippingLine
+          ) {
+            parts.push(lowestQuote.shippingLine);
+          }
+          if (parts.length > 0) {
+            bestOfferSummary = parts.join(" · ");
+          }
+        }
+
+        const fcLockLabel = fcEndsAt
+          ? t(
+              `Final Call — pricing locks ${new Date(fcEndsAt).toLocaleString("en-GB", {
+                day: "numeric",
+                month: "short",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}`,
+              `الجولة النهائية — يُغلق التسعير ${new Date(fcEndsAt).toLocaleString("ar-EG", {
+                day: "numeric",
+                month: "short",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}`
+            )
+          : undefined;
+
         return {
           id: r.id,
           mode: r.mode,
@@ -197,14 +325,29 @@ export function ProviderDashboard() {
           routingPreference: routingPrefLabel,
           servicePreference: servicePrefLabel,
           documents: docs.length > 0 ? docs : undefined,
-          deadlineDays: 2,
+          deadlineDays: computedDeadlineDays,
+          finalCallClosed: isFcClosed,
+          finalCallLockLabel: fcLockLabel,
+          finalCall: r.finalCall
+            ? {
+                active: r.finalCall.active,
+                status: isFcClosed ? "closed" : r.finalCall.status || "active",
+                endsAt: fcEndsAt,
+                visibleFields: r.finalCall.visibleFields,
+                note: r.finalCall.note,
+                bestOfferSummary,
+              }
+            : undefined,
+          versionNumber: r.versionNumber,
+          amendment: r.amendment,
+          tracking: r.tracking,
           hasSubmitted: providerQuotes.length > 0,
           mySubmittedPrice: existingQuote?.totalPrice,
           quote: existingQuote ? mapQuote(existingQuote) : undefined,
           myQuotes: providerQuotes.map(mapQuote),
         };
       });
-  }, [rawRfqs, providerCompany, currentProviderId, isSilkRoute, t]);
+  }, [rawRfqs, providerCompany, currentProviderId, isSilkRoute, isBlueWave, t]);
 
   // Showcase fallback items when no Firestore RFQs exist yet (includes RFQ-1056 from Figma)
   const displayRfqs: ProviderMatchedRfq[] = useMemo(() => {
@@ -395,8 +538,14 @@ export function ProviderDashboard() {
       })),
       validUntil: quoteData.validUntil,
       carrierNotes: quoteData.carrierNotes,
-      status: "active",
+      status: quoteData.status === "selected" ? "selected" : "active",
       submittedAt: new Date().toISOString(),
+      offerVersion: quoteData.offerVersion,
+      submittedAgainstVersion: quoteData.submittedAgainstVersion,
+      reconfirmedVersion: quoteData.reconfirmedVersion,
+      reconfirmedAt: quoteData.reconfirmedAt,
+      revisionStatus: quoteData.revisionStatus,
+      history: quoteData.history,
     };
 
     try {
@@ -418,6 +567,49 @@ export function ProviderDashboard() {
     );
   }
 
+  async function handleWithdrawQuote(rfqId: string, quoteId: string) {
+    try {
+      await withdrawCarrierQuote(rfqId, quoteId);
+    } catch (err) {
+      console.warn("Firestore quote withdrawal fallback:", err);
+    }
+
+    setRawRfqs((prev) =>
+      prev.map((r) => {
+        if (r.id !== rfqId) return r;
+        const quotes = (r.quotes || []).map((q) =>
+          q.id === quoteId
+            ? { ...q, status: "withdrawn" as const, sentToClient: false }
+            : q
+        );
+        return { ...r, quotes };
+      })
+    );
+  }
+
+  async function handleUpdateTracking(rfqId: string, tracking: RfqTracking) {
+    try {
+      await updateShipmentTracking(rfqId, tracking);
+    } catch (err) {
+      console.warn("Firestore tracking update fallback:", err);
+    }
+
+    setRawRfqs((prev) =>
+      prev.map((r) => (r.id === rfqId ? { ...r, tracking } : r))
+    );
+  }
+
+  async function handleWithdrawProactiveOffer(offerId: string) {
+    try {
+      await withdrawProactiveOffer(offerId);
+    } catch (err) {
+      console.warn("Firestore proactive offer withdrawal fallback:", err);
+    }
+    setProactiveOffers((prev) =>
+      prev.map((o) => (o.id === offerId ? { ...o, status: "withdrawn" } : o))
+    );
+  }
+
   // Full-bleed Figma Glass RFQ Detail + Offer Composer screen
   if (activeComposerRfq) {
     return (
@@ -427,6 +619,8 @@ export function ProviderDashboard() {
         onBack={() => handleNavigateTab("requests")}
         onSelectRfq={handleOpenRfqComposer}
         onSubmitQuote={handleSubmitQuote}
+        onWithdrawQuote={handleWithdrawQuote}
+        onUpdateTracking={handleUpdateTracking}
         onNavigateQuotes={() => handleNavigateTab("quotes")}
       />
     );
@@ -460,7 +654,9 @@ export function ProviderDashboard() {
     return (
       <ProviderQuotationsTab
         rfqs={displayRfqs}
+        proactiveOffers={proactiveOffers}
         onOpenQuote={handleOpenRfqComposer}
+        onWithdrawProactiveOffer={handleWithdrawProactiveOffer}
         onNavigateTab={handleNavigateTab}
       />
     );

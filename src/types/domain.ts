@@ -86,8 +86,86 @@ export interface RfqQuote {
   carrierNotes?: string;
   rating?: number;
   sentToClient?: boolean;
-  status: "active" | "selected" | "declined";
+  status: "active" | "selected" | "declined" | "withdrawn";
   submittedAt: string;
+  offerVersion?: number;
+  submittedAgainstVersion?: number;
+  reconfirmedVersion?: number;
+  reconfirmedAt?: string;
+  revisionStatus?: "pending_reconfirmation" | "reconfirmed" | "updated";
+  history?: Array<{
+    version: number;
+    price: number;
+    currency: string;
+    arrivalPort: string;
+    transitDays: number;
+    metaEn: string;
+    metaAr: string;
+    isCurrent?: boolean;
+  }>;
+}
+
+export interface RfqFinalCall {
+  active: boolean;
+  status?: "active" | "closed";
+  countdownMinutes?: number;
+  endsAt?: string;
+  finalCallEndsAt?: string;
+  visibleFields?: string[];
+  note?: string;
+  startedAt?: string;
+}
+
+export interface RfqAmendment {
+  publishedAtEn: string;
+  publishedAtAr: string;
+  changedFields: Array<{
+    fieldEn: string;
+    fieldAr: string;
+    previousEn: string;
+    previousAr: string;
+    updatedEn: string;
+    updatedAr: string;
+    type?: "modified" | "added";
+  }>;
+}
+
+export interface RfqTracking {
+  status: "scheduled" | "departed" | "arrived";
+  atdOrEtd: string;
+  plannedEtd?: string;
+  etaOrAta: string;
+  blStatus: "released" | "pending";
+  blDate?: string;
+  updatedAt?: string;
+}
+
+export interface ProactiveOfferRecord {
+  id: string;
+  offerCode: string;
+  offerType: "space_on_hand" | "cancelled_booking" | "spot_rate" | "price_list";
+  providerId: string;
+  providerCompany: string;
+  mode: ShipmentMode;
+  shipmentType?: string;
+  originCountry?: string;
+  portOfLoading?: string;
+  destinationCountry?: string;
+  portOfDischarge?: string;
+  vesselName?: string;
+  soNumber?: string;
+  rateLines?: Array<{
+    id: string;
+    equipment: string;
+    currency: string;
+    rate: string;
+    notes?: string;
+  }>;
+  priceListMode?: string;
+  priceListName?: string;
+  status: "pending_admin_review" | "approved" | "published" | "rejected" | "withdrawn";
+  adminNote?: string;
+  createdAt: string;
 }
 
 export interface DimensionSet {
@@ -260,6 +338,10 @@ export interface RfqRecord {
   completedAt?: string;
   copiedFrom?: string | null;
   shipment?: CanonicalShipmentData;
+  versionNumber?: number;
+  amendment?: RfqAmendment;
+  finalCall?: RfqFinalCall;
+  tracking?: RfqTracking;
 }
 
 // ─────────────────────────────────────────────────────────────

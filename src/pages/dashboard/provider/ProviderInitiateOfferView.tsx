@@ -10,9 +10,8 @@
  *              - Submitted · awaiting review confirmation view
  */
 
-import React, { useRef, useState } from "react";
-import { addDoc, collection, serverTimestamp } from "firebase/firestore";
-import { db } from "../../../config/firebase";
+import React, { useEffect, useRef, useState } from "react";
+import { submitProactiveOffer } from "../../../services/rfq/mutations";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { useAuth } from "../../../contexts/AuthContext";
 import { providerInitiateAsset } from "./providerRfqAssets";
@@ -313,6 +312,36 @@ export function ProviderInitiateOfferView({
     routeLabel: string;
   } | null>(null);
 
+  const isAccountLocked =
+    user?.status === "pending_approval" ||
+    user?.status === "suspended" ||
+    user?.status === "blocked";
+
+  const draftStorageKey = `spider_proactive_offer_draft_${user?.uid || "demo"}_${offerType}`;
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(draftStorageKey);
+      if (!saved) return;
+      const parsed = JSON.parse(saved);
+      if (parsed.freightMode) setFreightMode(parsed.freightMode);
+      if (parsed.shipmentType) setShipmentType(parsed.shipmentType);
+      if (parsed.originCountry) setOriginCountry(parsed.originCountry);
+      if (parsed.portOfLoading) setPortOfLoading(parsed.portOfLoading);
+      if (parsed.destinationCountry) setDestinationCountry(parsed.destinationCountry);
+      if (parsed.portOfDischarge) setPortOfDischarge(parsed.portOfDischarge);
+      if (parsed.vesselName !== undefined) setVesselName(parsed.vesselName);
+      if (parsed.soNumber !== undefined) setSoNumber(parsed.soNumber);
+      if (parsed.priceListName) setPriceListName(parsed.priceListName);
+      if (parsed.priceListNotes !== undefined) setPriceListNotes(parsed.priceListNotes);
+      if (Array.isArray(parsed.rateLines) && parsed.rateLines.length > 0) {
+        setRateLines(parsed.rateLines);
+      }
+    } catch {
+      // Ignore invalid local draft
+    }
+  }, [draftStorageKey]);
+
   const tabs: Array<{
     id: ProactiveOfferType;
     en: string;
@@ -394,11 +423,33 @@ export function ProviderInitiateOfferView({
   };
 
   const handleSaveDraft = () => {
+    try {
+      localStorage.setItem(
+        draftStorageKey,
+        JSON.stringify({
+          freightMode,
+          shipmentType,
+          originCountry,
+          portOfLoading,
+          destinationCountry,
+          portOfDischarge,
+          vesselName,
+          soNumber,
+          rateLines,
+          priceListName,
+          priceListNotes,
+          savedAt: new Date().toISOString(),
+        })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
     setDraftSavedToast(true);
     setTimeout(() => setDraftSavedToast(false), 3000);
   };
 
   const handleSubmit = async () => {
+    if (isAccountLocked) return;
     setSoError(null);
     if (
       (offerType === "space_on_hand" || offerType === "cancelled_booking") &&
@@ -417,7 +468,7 @@ export function ProviderInitiateOfferView({
     const offerCode = `OFR-2026-${String(Math.floor(100 + Math.random() * 899)).padStart(4, "0")}`;
 
     try {
-      await addDoc(collection(db, "provider_offers"), {
+      await submitProactiveOffer({
         offerCode,
         offerType,
         providerId: user?.uid || "provider-silkroute",
@@ -433,13 +484,25 @@ export function ProviderInitiateOfferView({
           offerType === "space_on_hand" || offerType === "cancelled_booking"
             ? soNumber.trim()
             : undefined,
-        rateLines: offerType === "spot_rate" ? rateLines : undefined,
+        rateLines:
+          offerType === "spot_rate"
+            ? rateLines.map((rl) => ({
+                id: rl.id,
+                equipment: `${rl.quantity} × ${rl.containerType}`,
+                currency: rl.currency,
+                rate: rl.rate,
+              }))
+            : undefined,
         priceListMode: offerType === "price_list" ? priceListMode : undefined,
         priceListName: offerType === "price_list" ? priceListName : undefined,
         status: "pending_admin_review",
         createdAt: new Date().toISOString(),
-        updatedAt: serverTimestamp(),
       });
+      try {
+        localStorage.removeItem(draftStorageKey);
+      } catch {
+        // Ignore storage errors
+      }
     } catch {
       // Demo / offline fallback still confirms cleanly
     } finally {
@@ -1645,6 +1708,29 @@ export function ProviderInitiateOfferView({
             </div>
           )}
 
+          {/* ── Account Gate Banner (when pending verification / suspended / blocked) ── */}
+          {isAccountLocked && (
+            <div className="bg-[#fffbeb] border border-[#f59e0b]/50 rounded-[14px] px-[18px] py-[14px] flex items-start gap-3">
+              <span className="text-amber-600 text-lg leading-none">⚠</span>
+              <div>
+                <p className="text-[14px] font-bold text-[#061426]">
+                  {t("Offer submission locked", "إرسال العروض مقفول مؤقتًا")}
+                </p>
+                <p className="text-[13px] font-medium text-[#4e5e75] mt-0.5">
+                  {user?.status === "suspended" || user?.status === "blocked"
+                    ? t(
+                        "Your provider account is currently restricted. You can still save drafts locally.",
+                        "حساب مقدم الخدمة مقيد حاليًا. يمكنك حفظ المسودة محليًا فقط."
+                      )
+                    : t(
+                        "Your provider account is pending admin verification. You can save drafts now and submit once approved.",
+                        "حسابك قيد مراجعة الإدارة. يمكنك حفظ المسودة الآن والإرسال فور اعتماد الحساب."
+                      )}
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* ── Form Actions ── */}
           <div className="flex flex-wrap items-center justify-end gap-[12px] w-full pt-[4px]">
             {draftSavedToast && (
@@ -1668,9 +1754,9 @@ export function ProviderInitiateOfferView({
             </button>
             <button
               type="button"
-              disabled={submitting}
+              disabled={submitting || isAccountLocked}
               onClick={handleSubmit}
-              className="h-[40px] px-[24px] rounded-[8px] bg-[#f59e0b] hover:bg-[#d97706] disabled:opacity-60 text-[#061529] font-bold text-[14px] cursor-pointer transition-colors"
+              className="h-[40px] px-[24px] rounded-[8px] bg-[#f59e0b] hover:bg-[#d97706] disabled:opacity-50 disabled:cursor-not-allowed text-[#061529] font-bold text-[14px] cursor-pointer transition-colors"
             >
               {submitting
                 ? t("Submitting…", "جاري الإرسال…")
