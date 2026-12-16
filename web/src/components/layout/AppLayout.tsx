@@ -45,6 +45,10 @@ import {
   ClientWorkspaceProvider,
   useClientWorkspace,
 } from "../../contexts/ClientWorkspaceContext";
+import {
+  useRoleNotifications,
+  formatNotificationRelativeTime,
+} from "../../services/notificationService";
 
 function ClientShellChrome({
   lang,
@@ -106,6 +110,17 @@ export function AppLayout({ children }: AppLayoutProps) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [showRoleSwitcher, setShowRoleSwitcher] = useState(false);
+  const [showAdminBell, setShowAdminBell] = useState(false);
+
+  const {
+    notifications: adminNotifications,
+    unreadCount: adminUnreadCount,
+    markOneRead: markAdminNotifRead,
+    markAllRead: markAllAdminNotifsRead,
+  } = useRoleNotifications({
+    uid: user?.uid,
+    role: user?.role === "admin" || user?.role === "staff" ? user.role : undefined,
+  });
 
   const role = user?.role;
   const internalRole = user?.internalRole;
@@ -357,18 +372,88 @@ export function AppLayout({ children }: AppLayoutProps) {
               <span>{lang === "ar" ? "English" : "العربية"}</span>
             </button>
 
-            {/* Notification Bell with Pulse Badge */}
+            {/* Notification Bell with Live Firestore Unread Count & Dropdown */}
             <div className="relative">
               <button
                 type="button"
+                onClick={() => setShowAdminBell((prev) => !prev)}
                 className="w-9 h-9 rounded-xl border border-slate-200 hover:bg-slate-50 hover:border-slate-300 flex items-center justify-center text-slate-600 relative transition cursor-pointer active:scale-95"
                 title={t("Notifications", "الإشعارات")}
               >
                 <span>🔔</span>
-                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-white font-bold text-[10px] flex items-center justify-center shadow-xs animate-pulse">
-                  1
-                </span>
+                {adminUnreadCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-rose-500 text-white font-bold text-[10px] flex items-center justify-center shadow-xs animate-pulse">
+                    {adminUnreadCount > 9 ? "9+" : adminUnreadCount}
+                  </span>
+                )}
               </button>
+
+              {showAdminBell && (
+                <div className="absolute right-0 rtl:right-auto rtl:left-0 mt-2 w-80 bg-white/95 backdrop-blur-md rounded-2xl border border-slate-200 shadow-2xl overflow-hidden z-40">
+                  <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-slate-900">
+                      {t("Operations & Admin Alerts", "تنبيهات الإدارة والتشغيل")}
+                    </span>
+                    {adminUnreadCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={markAllAdminNotifsRead}
+                        className="text-[11px] font-bold text-blue-600 hover:underline cursor-pointer"
+                      >
+                        {t("Mark all read", "تحديد الكل كمقروء")}
+                      </button>
+                    )}
+                  </div>
+                  <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                    {adminNotifications.length > 0 ? (
+                      adminNotifications.slice(0, 12).map((n) => {
+                        const rel = formatNotificationRelativeTime(n.createdAtMs);
+                        return (
+                          <button
+                            key={n.id}
+                            type="button"
+                            onClick={() => {
+                              markAdminNotifRead(n.id);
+                              setShowAdminBell(false);
+                              navigate(
+                                n.type.includes("kyc")
+                                  ? "/dashboard?tab=registrations"
+                                  : "/dashboard?tab=pipeline"
+                              );
+                            }}
+                            className={clsx(
+                              "w-full text-left rtl:text-right px-4 py-3 hover:bg-slate-50 transition flex items-start gap-2.5 cursor-pointer",
+                              !n.read && "bg-blue-50/40"
+                            )}
+                          >
+                            <span
+                              className={clsx(
+                                "mt-1.5 w-2 h-2 rounded-full shrink-0",
+                                !n.read ? "bg-blue-600" : "bg-transparent"
+                              )}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-bold text-slate-900">
+                                {lang === "ar" ? n.titleAr : n.title}
+                              </p>
+                              <p className="text-[11.5px] text-slate-600 mt-0.5">
+                                {lang === "ar" ? n.bodyAr : n.body}
+                              </p>
+                              <p className="text-[10.5px] font-semibold text-slate-400 mt-1">
+                                {lang === "ar" ? rel.ar : rel.en}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })
+                    ) : (
+                      <div className="px-4 py-6 text-center text-xs text-slate-500">
+                        {t("No notifications yet.", "لا توجد إشعارات حتى الآن.")}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Quick Demo Switcher Dropdown Button */}

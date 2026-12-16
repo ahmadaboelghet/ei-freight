@@ -15,6 +15,10 @@ import { db } from "../../../../config/firebase";
 import { AppUser, RfqQuote, RfqRecord } from "../../../../types/domain";
 import { markNotificationsReadApi } from "../../../../services/clientBackendService";
 import {
+  markNotificationReadInFirestore,
+  markAllNotificationsReadInFirestore,
+} from "../../../../services/notificationService";
+import {
   ClientHomeRequestCardModel,
   ClientLiveNotification,
   ClientStage,
@@ -589,7 +593,7 @@ export function useClientNotifications(
         const docs: { item: ClientLiveNotification; sortMs: number }[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data() as Record<string, unknown>;
-          const created = d.createdAt;
+          const created = d.createdAt || d.createdAtIso;
           let sortMs = 0;
           if (
             created &&
@@ -598,6 +602,9 @@ export function useClientNotifications(
             typeof (created as { toMillis: () => number }).toMillis === "function"
           ) {
             sortMs = (created as { toMillis: () => number }).toMillis();
+          } else if (typeof created === "string") {
+            const parsed = new Date(created).getTime();
+            sortMs = Number.isFinite(parsed) ? parsed : 0;
           }
           const rel = formatRelativeTime(created);
           docs.push({
@@ -633,21 +640,22 @@ export function useClientNotifications(
         prev.map((n) => (n.id === notificationId ? { ...n, unread: false } : n))
       );
       if (!isDemoMode && uid) {
-        void markNotificationsReadApi({ notificationId }).catch((err) =>
-          console.warn("[useClientNotifications] markOneRead failed:", err)
-        );
+        void markNotificationReadInFirestore(notificationId);
+        void markNotificationsReadApi({ notificationId }).catch(() => {});
       }
     },
     [isDemoMode, uid]
   );
 
   const markAllRead = useCallback(() => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
-    if (!isDemoMode && uid) {
-      void markNotificationsReadApi({ markAll: true }).catch((err) =>
-        console.warn("[useClientNotifications] markAllRead failed:", err)
-      );
-    }
+    setNotifications((prev) => {
+      const unreadIds = prev.filter((n) => n.unread).map((n) => n.id);
+      if (!isDemoMode && uid && unreadIds.length > 0) {
+        void markAllNotificationsReadInFirestore(unreadIds);
+        void markNotificationsReadApi({ markAll: true }).catch(() => {});
+      }
+      return prev.map((n) => ({ ...n, unread: false }));
+    });
   }, [isDemoMode, uid]);
 
   const unreadCount = notifications.filter((n) => n.unread).length;

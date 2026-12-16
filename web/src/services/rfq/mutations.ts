@@ -27,6 +27,10 @@ import {
   CanonicalShipmentData,
 } from "../../types/domain";
 import { MasterCountry, MasterLocation, DEFAULT_COUNTRIES, DEFAULT_LOCATIONS } from "../masterData";
+import {
+  createNotification,
+  createAdminNotification,
+} from "../notificationService";
 
 /**
  * Recursively removes `undefined` keys from plain objects & arrays before
@@ -73,6 +77,22 @@ export async function dispatchRfq(rfqId: string, providerIds: string[]): Promise
       dispatchedProviders: providerIds,
       updatedAt: serverTimestamp(),
     });
+
+    // Notify every dispatched provider
+    await Promise.allSettled(
+      providerIds.map((pid) =>
+        createNotification({
+          recipientUid: pid,
+          recipientRole: "provider",
+          type: "rfq_dispatched",
+          entityId: rfqId,
+          title: "New RFQ invitation",
+          titleAr: "دعوة طلب سعر جديد",
+          body: `Freight request ${rfqId} has been matched and dispatched to you for pricing.`,
+          bodyAr: `تم توجيه طلب الشحن ${rfqId} إليك لتقديم عرض السعر.`,
+        })
+      )
+    );
   } catch (err) {
     console.error("[dispatchRfq error]", err);
     throw err;
@@ -97,6 +117,25 @@ export async function submitCarrierQuote(rfqId: string, quote: RfqQuote): Promis
       status: "quotes_received" as ShipmentStatus,
       updatedAt: serverTimestamp(),
     });
+
+    const isReconfirm = quote.revisionStatus === "reconfirmed";
+    const isUpdated = quote.revisionStatus === "updated";
+    void createAdminNotification({
+      type: "provider_quote_submitted",
+      entityId: rfqId,
+      title: isReconfirm
+        ? "Provider reconfirmed offer"
+        : isUpdated
+        ? "Provider updated offer"
+        : "New provider quotation received",
+      titleAr: isReconfirm
+        ? "مقدم الخدمة أعاد تأكيد العرض"
+        : isUpdated
+        ? "مقدم الخدمة حدّث العرض"
+        : "وصل عرض سعر جديد من مقدم خدمة",
+      body: `${quote.providerCompany} submitted ${quote.currency || "USD"} ${quote.totalPrice.toLocaleString()} on ${rfqId}.`,
+      bodyAr: `قدّم ${quote.providerCompany} عرضًا بقيمة ${quote.currency || "USD"} ${quote.totalPrice.toLocaleString()} على الطلب ${rfqId}.`,
+    });
   } catch (err) {
     console.error("[submitCarrierQuote error]", err);
     throw err;
@@ -115,6 +154,7 @@ export async function withdrawCarrierQuote(rfqId: string, quoteId: string): Prom
     if (!rfqSnap.exists()) return;
     const currentRfq = rfqSnap.data() as RfqRecord;
     const existingQuotes = currentRfq?.quotes || [];
+    const targetQuote = existingQuotes.find((q: RfqQuote) => q.id === quoteId);
     const updatedQuotes = existingQuotes.map((q: RfqQuote) =>
       q.id === quoteId
         ? { ...q, status: "withdrawn" as const, sentToClient: false }
@@ -124,6 +164,15 @@ export async function withdrawCarrierQuote(rfqId: string, quoteId: string): Prom
     await updateDoc(ref, {
       quotes: stripUndefinedDeep(updatedQuotes),
       updatedAt: serverTimestamp(),
+    });
+
+    void createAdminNotification({
+      type: "provider_quote_withdrawn",
+      entityId: rfqId,
+      title: "Provider withdrew an offer",
+      titleAr: "قام مقدم الخدمة بسحب عرض سعر",
+      body: `${targetQuote?.providerCompany || "A provider"} withdrew quote ${quoteId} on ${rfqId}.`,
+      bodyAr: `سحب ${targetQuote?.providerCompany || "مقدم خدمة"} العرض ${quoteId} من الطلب ${rfqId}.`,
     });
   } catch (err) {
     console.error("[withdrawCarrierQuote error]", err);
@@ -140,12 +189,45 @@ export async function updateShipmentTracking(
 ): Promise<void> {
   try {
     const ref = doc(db, "rfqs", rfqId);
+    const rfqSnap = await getDoc(ref);
+    const currentRfq = rfqSnap.exists() ? (rfqSnap.data() as RfqRecord) : undefined;
+
     await updateDoc(ref, {
       tracking: stripUndefinedDeep({
         ...tracking,
         updatedAt: new Date().toISOString(),
       }),
       updatedAt: serverTimestamp(),
+    });
+
+    const blNoteEn =
+      tracking.blStatus === "released"
+        ? `B/L released${tracking.blDate ? ` (${tracking.blDate})` : ""}`
+        : `Status: ${tracking.status.toUpperCase()} · ETA ${tracking.etaOrAta}`;
+    const blNoteAr =
+      tracking.blStatus === "released"
+        ? `صدرت بوليصة الشحن${tracking.blDate ? ` (${tracking.blDate})` : ""}`
+        : `الحالة: ${tracking.status === "arrived" ? "وصلت" : tracking.status === "scheduled" ? "مجدولة" : "غادرت"} · ETA ${tracking.etaOrAta}`;
+
+    if (currentRfq?.client) {
+      void createNotification({
+        recipientUid: currentRfq.client,
+        recipientRole: "client",
+        type: "shipment_execution_update",
+        entityId: rfqId,
+        title: "Shipment tracking updated",
+        titleAr: "تحديث تتبّع الشحنة",
+        body: `${rfqId}: ${blNoteEn}.`,
+        bodyAr: `${rfqId}: ${blNoteAr}.`,
+      });
+    }
+    void createAdminNotification({
+      type: "shipment_execution_update",
+      entityId: rfqId,
+      title: "Carrier updated shipment tracking",
+      titleAr: "حدّث الناقل بيانات تتبع الشحنة",
+      body: `${rfqId}: ${blNoteEn}.`,
+      bodyAr: `${rfqId}: ${blNoteAr}.`,
     });
   } catch (err) {
     console.error("[updateShipmentTracking error]", err);
@@ -165,6 +247,14 @@ export async function submitProactiveOffer(
     const docRef = await addDoc(collection(db, "provider_offers"), {
       ...stripUndefinedDeep(payload),
       updatedAt: serverTimestamp(),
+    });
+    void createAdminNotification({
+      type: "proactive_offer_submitted",
+      entityId: payload.offerCode,
+      title: "New proactive offer for review",
+      titleAr: "عرض استباقي جديد بانتظار المراجعة",
+      body: `${payload.providerCompany} submitted ${payload.offerCode} (${payload.offerType.replace(/_/g, " ")}).`,
+      bodyAr: `أرسل ${payload.providerCompany} العرض الاستباقي ${payload.offerCode} لمراجعة الإدارة.`,
     });
     return docRef.id;
   } catch (err) {
@@ -218,6 +308,41 @@ export async function sendOffersToClient(
       offersSentToClient: true,
       updatedAt: serverTimestamp(),
     });
+
+    if (currentRfq?.client) {
+      void createNotification({
+        recipientUid: currentRfq.client,
+        recipientRole: "client",
+        type: "quotation_offers_received",
+        entityId: rfqId,
+        title: "New quotations ready for review",
+        titleAr: "عروض أسعار جديدة جاهزة للمراجعة",
+        body: `${selectedQuoteIds.length} approved quotation(s) are ready to compare for ${rfqId}.`,
+        bodyAr: `تتوفر ${selectedQuoteIds.length} عروض أسعار معتمدة للمقارنة على الطلب ${rfqId}.`,
+      });
+    }
+
+    const advancedProviders = Array.from(
+      new Set(
+        existingQuotes
+          .filter((q) => selectedQuoteIds.includes(q.id) && q.providerId && q.providerId !== "internal")
+          .map((q) => q.providerId)
+      )
+    );
+    await Promise.allSettled(
+      advancedProviders.map((pid) =>
+        createNotification({
+          recipientUid: pid,
+          recipientRole: "provider",
+          type: "quote_advanced",
+          entityId: rfqId,
+          title: "Your quote advanced to client review",
+          titleAr: "تقدّم عرض السعر لمراجعة العميل",
+          body: `Your quotation for ${rfqId} was shortlisted and sent to the client.`,
+          bodyAr: `تم ترشيح عرضك للطلب ${rfqId} وإرساله للعميل للمراجعة.`,
+        })
+      )
+    );
   } catch (err) {
     console.error("[sendOffersToClient error]", err);
     throw err;
@@ -235,12 +360,43 @@ export async function awardQuote(rfqId: string, quoteId: string): Promise<void> 
     const currentRfq = rfqSnap.exists() ? (rfqSnap.data() as RfqRecord) : undefined;
     const quote = currentRfq?.quotes.find((q: RfqQuote) => q.id === quoteId);
 
+    const updatedQuotes = (currentRfq?.quotes || []).map((q: RfqQuote) =>
+      q.id === quoteId
+        ? { ...q, status: "selected" as const }
+        : q.status === "withdrawn"
+        ? q
+        : { ...q, status: "declined" as const }
+    );
+
     await updateDoc(ref, {
+      quotes: stripUndefinedDeep(updatedQuotes),
       selectedQuoteId: quoteId,
-      selectedQuote: quote || null,
+      selectedQuote: quote ? stripUndefinedDeep({ ...quote, status: "selected" as const }) : null,
       stage: "approved" as LifecycleStage,
       status: "selected" as ShipmentStatus,
       updatedAt: serverTimestamp(),
+    });
+
+    if (quote?.providerId && quote.providerId !== "internal") {
+      void createNotification({
+        recipientUid: quote.providerId,
+        recipientRole: "provider",
+        type: "offer_selected",
+        entityId: rfqId,
+        title: "Your offer was selected!",
+        titleAr: "تم اختيار عرضك!",
+        body: `Your offer for ${rfqId} has been awarded. You can now update shipment dates and B/L status.`,
+        bodyAr: `تمت ترسية الطلب ${rfqId} على عرضك. يمكنك الآن تحديث تواريخ الشحنة وحالة البوليصة.`,
+      });
+    }
+
+    void createAdminNotification({
+      type: "client_awarded_quote",
+      entityId: rfqId,
+      title: "Client awarded a quotation",
+      titleAr: "قام العميل بترسية عرض سعر",
+      body: `${currentRfq?.clientCompany || "Client"} awarded ${quote?.providerCompany || quoteId} on ${rfqId}.`,
+      bodyAr: `اختار ${currentRfq?.clientCompany || "العميل"} عرض ${quote?.providerCompany || quoteId} للطلب ${rfqId}.`,
     });
   } catch (err) {
     console.error("[awardQuote error]", err);
@@ -254,11 +410,39 @@ export async function awardQuote(rfqId: string, quoteId: string): Promise<void> 
 export async function startExecution(rfqId: string): Promise<void> {
   try {
     const ref = doc(db, "rfqs", rfqId);
+    const rfqSnap = await getDoc(ref);
+    const currentRfq = rfqSnap.exists() ? (rfqSnap.data() as RfqRecord) : undefined;
+
     await updateDoc(ref, {
       stage: "in_progress" as LifecycleStage,
       status: "in_progress" as ShipmentStatus,
       updatedAt: serverTimestamp(),
     });
+
+    if (currentRfq?.client) {
+      void createNotification({
+        recipientUid: currentRfq.client,
+        recipientRole: "client",
+        type: "shipment_execution_started",
+        entityId: rfqId,
+        title: "Shipment execution started",
+        titleAr: "بدأ تنفيذ الشحنة",
+        body: `Operations have started execution for shipment ${rfqId}.`,
+        bodyAr: `بدأ فريق التشغيل تنفيذ الشحنة ${rfqId}.`,
+      });
+    }
+    if (currentRfq?.selectedQuote?.providerId && currentRfq.selectedQuote.providerId !== "internal") {
+      void createNotification({
+        recipientUid: currentRfq.selectedQuote.providerId,
+        recipientRole: "provider",
+        type: "shipment_execution_started",
+        entityId: rfqId,
+        title: "Shipment moved to execution",
+        titleAr: "انتقلت الشحنة لمرحلة التنفيذ",
+        body: `Shipment ${rfqId} is now in execution. Keep ATD/ETA and B/L status updated.`,
+        bodyAr: `الشحنة ${rfqId} الآن قيد التنفيذ. يرجى تحديث تواريخ المغادرة والوصول وحالة البوليصة.`,
+      });
+    }
   } catch (err) {
     console.error("[startExecution error]", err);
     throw err;
@@ -271,12 +455,40 @@ export async function startExecution(rfqId: string): Promise<void> {
 export async function completeShipment(rfqId: string): Promise<void> {
   try {
     const ref = doc(db, "rfqs", rfqId);
+    const rfqSnap = await getDoc(ref);
+    const currentRfq = rfqSnap.exists() ? (rfqSnap.data() as RfqRecord) : undefined;
+
     await updateDoc(ref, {
       stage: "history" as LifecycleStage,
       status: "completed" as ShipmentStatus,
       completedAt: new Date().toISOString(),
       updatedAt: serverTimestamp(),
     });
+
+    if (currentRfq?.client) {
+      void createNotification({
+        recipientUid: currentRfq.client,
+        recipientRole: "client",
+        type: "shipment_completed",
+        entityId: rfqId,
+        title: "Shipment completed",
+        titleAr: "اكتملت الشحنة",
+        body: `Shipment ${rfqId} has been marked completed and archived in your History.`,
+        bodyAr: `تم إتمام الشحنة ${rfqId} وأرشفتها في سجل الشحنات.`,
+      });
+    }
+    if (currentRfq?.selectedQuote?.providerId && currentRfq.selectedQuote.providerId !== "internal") {
+      void createNotification({
+        recipientUid: currentRfq.selectedQuote.providerId,
+        recipientRole: "provider",
+        type: "shipment_completed",
+        entityId: rfqId,
+        title: "Shipment completed",
+        titleAr: "اكتملت الشحنة",
+        body: `Shipment ${rfqId} has been completed and closed.`,
+        bodyAr: `تم إتمام وإغلاق الشحنة ${rfqId} بنجاح.`,
+      });
+    }
   } catch (err) {
     console.error("[completeShipment error]", err);
     throw err;
@@ -370,6 +582,33 @@ export async function updateAccountKycStatus(
         { merge: true }
       );
     }
+
+    const statusEn =
+      newStatus === "approved"
+        ? "approved — full platform access is now active"
+        : newStatus === "suspended"
+        ? "temporarily suspended"
+        : newStatus === "blocked"
+        ? "restricted by administration"
+        : `updated to ${newStatus}`;
+    const statusAr =
+      newStatus === "approved"
+        ? "معتمد — جميع صلاحيات المنصة مفعّلة الآن"
+        : newStatus === "suspended"
+        ? "موقوف مؤقتًا"
+        : newStatus === "blocked"
+        ? "محظور من قبل الإدارة"
+        : `تم تحديثها إلى ${newStatus}`;
+
+    void createNotification({
+      recipientUid: accountId,
+      recipientRole: collectionName === "providers" ? "provider" : "client",
+      type: "account_kyc_updated",
+      title: "Account verification updated",
+      titleAr: "تحديث حالة توثيق الحساب",
+      body: `Your account status is now ${statusEn}.`,
+      bodyAr: `أصبحت حالة حسابك الآن: ${statusAr}.`,
+    });
   } catch (err) {
     console.error("[updateAccountKycStatus error]", err);
     throw err;
@@ -461,6 +700,8 @@ export async function startFinalCall(
 ): Promise<void> {
   try {
     const ref = doc(db, "rfqs", rfqId);
+    const rfqSnap = await getDoc(ref);
+    const currentRfq = rfqSnap.exists() ? (rfqSnap.data() as RfqRecord) : undefined;
     const endsAt = new Date(Date.now() + countdownMinutes * 60000).toISOString();
     await updateDoc(ref, {
       finalCall: {
@@ -475,6 +716,29 @@ export async function startFinalCall(
       },
       updatedAt: serverTimestamp(),
     });
+
+    const providerTargets = Array.from(
+      new Set([
+        ...(currentRfq?.dispatchedProviders || []),
+        ...(currentRfq?.quotes || [])
+          .filter((q) => q.providerId && q.providerId !== "internal")
+          .map((q) => q.providerId),
+      ])
+    );
+    await Promise.allSettled(
+      providerTargets.map((pid) =>
+        createNotification({
+          recipientUid: pid,
+          recipientRole: "provider",
+          type: "final_call_started",
+          entityId: rfqId,
+          title: `Final Call opened on ${rfqId}`,
+          titleAr: `بدأت الجولة النهائية على ${rfqId}`,
+          body: `Submit or revise your best rate within ${countdownMinutes} min before pricing locks.`,
+          bodyAr: `أرسل أو عدّل أفضل عرض خلال ${countdownMinutes} دقيقة قبل إغلاق التسعير.`,
+        })
+      )
+    );
   } catch (err) {
     console.error("[startFinalCall error]", err);
     throw err;
@@ -712,6 +976,15 @@ export async function createClientRfq(
       ...stripUndefinedDeep(rfqRecord),
       createdAtServer: serverTimestamp(),
       updatedAtServer: serverTimestamp(),
+    });
+
+    void createAdminNotification({
+      type: "client_rfq_submitted",
+      entityId: newId,
+      title: "New freight request submitted",
+      titleAr: "تم تقديم طلب شحن جديد",
+      body: `${clientCompany} submitted ${newId} (${originLabel} → ${destinationLabel}).`,
+      bodyAr: `قدّم ${clientCompany} الطلب ${newId} (${originLabel} → ${destinationLabel}).`,
     });
 
     // Mirror monthly usage increment on both /users/{uid} (real Firebase accounts) and /clients/{uid} (legacy/demo)
