@@ -25,6 +25,35 @@ import {
 } from "../../types/domain";
 import { MasterCountry, MasterLocation, DEFAULT_COUNTRIES, DEFAULT_LOCATIONS } from "../masterData";
 
+/**
+ * Recursively removes `undefined` keys from plain objects & arrays before
+ * writing to Firestore (Firestore rejects any `undefined` field value), while
+ * preserving Firestore FieldValue sentinels (e.g. `serverTimestamp()`, `increment()`).
+ */
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  if (typeof v !== "object" || v === null) return false;
+  const proto = Object.getPrototypeOf(v);
+  return proto === Object.prototype || proto === null;
+}
+
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => item !== undefined)
+      .map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (isPlainObject(value)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (v !== undefined && !(typeof v === "number" && Number.isNaN(v))) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
 // ─────────────────────────────────────────────────────────────
 // MUTATIONS (LIVE FIRESTORE WRITE OPERATIONS)
 // ─────────────────────────────────────────────────────────────
@@ -60,7 +89,7 @@ export async function submitCarrierQuote(rfqId: string, quote: RfqQuote): Promis
     const updatedQuotes = [...existingQuotes.filter((q: RfqQuote) => q.id !== quote.id), quote];
 
     await updateDoc(ref, {
-      quotes: updatedQuotes,
+      quotes: stripUndefinedDeep(updatedQuotes),
       stage: "offer" as LifecycleStage,
       status: "quotes_received" as ShipmentStatus,
       updatedAt: serverTimestamp(),
@@ -197,7 +226,7 @@ export async function createAssistedRfq(rfq: Partial<RfqRecord>): Promise<string
     };
 
     await setDoc(doc(db, "rfqs", id), {
-      ...newRecord,
+      ...stripUndefinedDeep(newRecord),
       updatedAt: serverTimestamp(),
     });
 
@@ -291,7 +320,7 @@ export async function addInternalOffer(
     const updatedQuotes = [...existingQuotes, newInternalQuote];
 
     await updateDoc(ref, {
-      quotes: updatedQuotes,
+      quotes: stripUndefinedDeep(updatedQuotes),
       stage: "offer" as LifecycleStage,
       status: "quotes_received" as ShipmentStatus,
       updatedAt: serverTimestamp(),
@@ -561,7 +590,7 @@ export async function createClientRfq(
 
     const ref = doc(db, "rfqs", newId);
     await setDoc(ref, {
-      ...rfqRecord,
+      ...stripUndefinedDeep(rfqRecord),
       createdAtServer: serverTimestamp(),
       updatedAtServer: serverTimestamp(),
     });
