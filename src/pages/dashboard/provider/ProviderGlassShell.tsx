@@ -12,6 +12,25 @@ import { useAuth } from "../../../contexts/AuthContext";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { DEMO_ACCOUNTS } from "../../auth/LoginPage";
 import { providerRfqAsset, providerDeskAsset } from "./providerRfqAssets";
+import {
+  useRoleNotifications,
+  formatNotificationRelativeTime,
+  PlatformNotification,
+} from "../../../services/notificationService";
+
+function getProviderNotifStyle(type: string) {
+  const lower = (type || "").toLowerCase();
+  if (lower.includes("selected") || lower.includes("approved") || lower.includes("completed")) {
+    return { rail: "border-s-[#1f9d55]", dotColor: "bg-[#1f9d55]" };
+  }
+  if (lower.includes("final_call") || lower.includes("amend")) {
+    return { rail: "border-s-[#e07a45]", dotColor: "bg-[#e07a45]" };
+  }
+  if (lower.includes("dispatch") || lower.includes("rfq")) {
+    return { rail: "border-s-[#6f5bd3]", dotColor: "bg-[#6f5bd3]" };
+  }
+  return { rail: "border-s-[#0062e6]", dotColor: "bg-[#0062e6]" };
+}
 
 interface ProviderGlassTopHeaderProps {
   matchedRfqCount?: number;
@@ -38,6 +57,29 @@ export function ProviderGlassTopHeader({
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const bellRef = useRef<HTMLDivElement>(null);
+
+  const {
+    notifications: providerNotifications,
+    unreadCount: providerUnreadCount,
+    markOneRead: markProviderNotifRead,
+    markAllRead: markAllProviderNotifsRead,
+  } = useRoleNotifications({
+    uid: user?.uid,
+    role: "provider",
+    companyName: user?.companyName,
+  });
+
+  const handleOpenNotification = (n: PlatformNotification) => {
+    markProviderNotifRead(n.id);
+    setBellOpen(false);
+    if (n.entityId && (n.entityId.startsWith("RFQ-") || n.entityId.startsWith("REQ-"))) {
+      navigate(`/dashboard?tab=rfq-detail&rfqId=${encodeURIComponent(n.entityId)}`);
+    } else if (n.type.includes("kyc") || n.type.includes("account")) {
+      navigate("/dashboard?tab=capabilities");
+    } else {
+      navigate("/dashboard?tab=requests");
+    }
+  };
 
   useEffect(() => {
     const onOutside = (e: MouseEvent) => {
@@ -185,37 +227,83 @@ export function ProviderGlassTopHeader({
               height={20}
               className="w-[20px] h-[20px]"
             />
+            {providerUnreadCount > 0 && (
+              <span className="absolute -top-0.5 -end-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#f59e0b] text-[#061529] text-[10px] font-extrabold flex items-center justify-center shadow-xs">
+                {providerUnreadCount > 9 ? "9+" : providerUnreadCount}
+              </span>
+            )}
           </button>
 
           {bellOpen && (
-            <div className="absolute end-0 mt-2 w-[310px] rounded-[16px] bg-white border border-[#d0d9e6] shadow-[0_18px_42px_rgba(6,21,41,0.22)] overflow-hidden z-50 text-[#061426]">
-              <div className="px-4 py-3 border-b border-[#e8edf4] flex items-center justify-between">
-                <span className="text-[13px] font-bold">
-                  {t("Provider alerts", "تنبيهات مقدم الخدمة")}
-                </span>
-                <span className="text-[11px] font-semibold text-[#0050c4] bg-[#e8f1ff] px-2 py-0.5 rounded-full">
-                  {t("Final Call active", "الجولة النهائية نشطة")}
-                </span>
+            <div className="absolute end-0 mt-2 w-[330px] rounded-[16px] bg-white border border-[#d0d9e6] shadow-[0_18px_42px_rgba(6,21,41,0.22)] overflow-hidden z-50 text-[#061426]">
+              <div className="px-4 py-3 border-b border-[#e8edf4] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-[13px] font-bold">
+                    {t("Notifications", "الإشعارات")}
+                  </span>
+                  {providerUnreadCount > 0 && (
+                    <span className="text-[10.5px] font-bold text-[#0050c4] bg-[#e8f1ff] px-2 py-0.5 rounded-full">
+                      {providerUnreadCount} {t("new", "جديد")}
+                    </span>
+                  )}
+                </div>
+                {providerUnreadCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={markAllProviderNotifsRead}
+                    className="text-[11.5px] font-bold text-[#0050c4] hover:underline cursor-pointer"
+                  >
+                    {t("Mark all read", "تحديد الكل كمقروء")}
+                  </button>
+                )}
               </div>
-              <div className="divide-y divide-[#eef2f7]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBellOpen(false);
-                    navigate("/dashboard?tab=requests");
-                  }}
-                  className="w-full text-start px-4 py-3 hover:bg-[#f4f8ff] transition-colors cursor-pointer"
-                >
-                  <p className="text-[13px] font-bold text-[#061426]">
-                    {t("Final Call opened on RFQ-1056", "بدأت الجولة النهائية على RFQ-1056")}
-                  </p>
-                  <p className="text-[12px] text-[#4e5e75] mt-0.5">
-                    {t(
-                      "Revise or submit your final rate before pricing locks.",
-                      "عدّل أو أرسل سعرك النهائي قبل إغلاق التسعير."
-                    )}
-                  </p>
-                </button>
+
+              <div className="max-h-[340px] overflow-y-auto divide-y divide-[#eef2f7]">
+                {providerNotifications.length > 0 ? (
+                  providerNotifications.slice(0, 12).map((n) => {
+                    const rel = formatNotificationRelativeTime(n.createdAtMs);
+                    const style = getProviderNotifStyle(n.type);
+                    return (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => handleOpenNotification(n)}
+                        className={`w-full text-start px-4 py-3 hover:bg-[#f4f8ff] transition-colors cursor-pointer flex items-start gap-2.5 ${
+                          !n.read ? "bg-[#f8fbff]" : ""
+                        }`}
+                      >
+                        <span
+                          className={`mt-1.5 w-[7px] h-[7px] rounded-full shrink-0 ${
+                            !n.read ? style.dotColor : "bg-transparent"
+                          }`}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[13px] font-bold text-[#061426] leading-snug">
+                            {lang === "ar" ? n.titleAr : n.title}
+                          </p>
+                          <p className="text-[12px] text-[#4e5e75] mt-0.5 leading-snug">
+                            {lang === "ar" ? n.bodyAr : n.body}
+                          </p>
+                          <p className="text-[11px] font-semibold text-[#64748b] mt-1">
+                            {lang === "ar" ? rel.ar : rel.en}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })
+                ) : (
+                  <div className="px-4 py-8 text-center">
+                    <p className="text-[13px] font-bold text-[#061426]">
+                      {t("All caught up", "لا توجد إشعارات جديدة")}
+                    </p>
+                    <p className="text-[12px] text-[#4e5e75] mt-1">
+                      {t(
+                        "New RFQ invitations, Final Calls, and awards appear here in real time.",
+                        "تظهر هنا دعوات الطلبات الجديدة والجولات النهائية والترسيات فورًا."
+                      )}
+                    </p>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -508,58 +596,30 @@ export function ProviderLiveUpdatesPanel({
 }: {
   onAction: () => void;
 }) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
+  const { user } = useAuth();
+  const navigate = useNavigate();
 
-  const liveUpdates = [
-    {
-      id: "lu-1",
-      rail: "border-s-[#6f5bd3]",
-      unread: true,
-      dotColor: "bg-[#6f5bd3]",
-      title: t("New RFQ invitation", "دعوة طلب سعر جديد"),
-      body: t(
-        "A new freight request RFQ-1063 is ready for your review.",
-        "طلب شحن جديد RFQ-1063 جاهز لمراجعتك."
-      ),
-      time: t("Just now", "الآن"),
-    },
-    {
-      id: "lu-2",
-      rail: "border-s-[#1f9d55]",
-      unread: true,
-      dotColor: "bg-[#1f9d55]",
-      title: t("Your offer was selected", "تم اختيار عرضك"),
-      body: t(
-        "Your offer for RFQ-1048 has been selected. You can follow the operation status from your account.",
-        "تم اختيار عرضك للطلب RFQ-1048. يمكنك متابعة حالة التشغيل من حسابك."
-      ),
-      time: t("1 h ago", "منذ ساعة"),
-    },
-    {
-      id: "lu-3",
-      rail: "border-s-[#e07a45]",
-      unread: false,
-      dotColor: "",
-      title: t("Quote advanced", "تقدّم عرض السعر"),
-      body: t(
-        "A quotation variant for RFQ-1056 advanced to client review.",
-        "تقدّم أحد خيارات عرضك للطلب RFQ-1056 إلى مراجعة العميل."
-      ),
-      time: t("Today, 09:40", "اليوم، 09:40"),
-    },
-    {
-      id: "lu-4",
-      rail: "border-s-[#64748b]",
-      unread: false,
-      dotColor: "",
-      title: t("Final call closed", "أُغلقت الدعوة النهائية"),
-      body: t(
-        "The final quote call for RFQ-1044 is closed.",
-        "أُغلقت الدعوة النهائية لتقديم العروض للطلب RFQ-1044."
-      ),
-      time: t("Yesterday", "أمس"),
-    },
-  ];
+  const { notifications, unreadCount, markOneRead, markAllRead } =
+    useRoleNotifications({
+      uid: user?.uid,
+      role: "provider",
+      companyName: user?.companyName,
+    });
+
+  const handleCardClick = (item: PlatformNotification) => {
+    markOneRead(item.id);
+    if (
+      item.entityId &&
+      (item.entityId.startsWith("RFQ-") || item.entityId.startsWith("REQ-"))
+    ) {
+      navigate(
+        `/dashboard?tab=rfq-detail&rfqId=${encodeURIComponent(item.entityId)}`
+      );
+      return;
+    }
+    onAction();
+  };
 
   return (
     <aside className="w-full xl:w-[276px] shrink-0 bg-[#061529] rounded-[18px] overflow-hidden shadow-[0_14px_34px_rgba(6,21,41,0.2)] flex flex-col">
@@ -577,46 +637,75 @@ export function ProviderLiveUpdatesPanel({
           </span>
         </div>
         <span className="text-[11px] font-medium text-[#94aac8]">
-          {t("Auto-updating", "تحديث تلقائي")}
+          {unreadCount > 0
+            ? `${unreadCount} ${t("unread", "غير مقروء")}`
+            : t("Auto-updating", "تحديث تلقائي")}
         </span>
       </div>
 
       <div aria-live="polite" className="p-[12px] flex flex-col gap-[8px]">
-        {liveUpdates.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={onAction}
-            className={`w-full text-start bg-white rounded-[12px] border-s-4 ${item.rail} px-[14px] py-[11px] shadow-[0_2px_6px_rgba(0,0,0,0.12)] hover:bg-[#f8fbff] transition-colors cursor-pointer`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[13.5px] font-bold text-[#061426] leading-[20px]">
-                {item.title}
-              </p>
-              {item.unread && item.dotColor && (
-                <span
-                  className={`w-[7px] h-[7px] rounded-full ${item.dotColor} shrink-0`}
-                />
+        {notifications.length > 0 ? (
+          notifications.slice(0, 6).map((item) => {
+            const style = getProviderNotifStyle(item.type);
+            const rel = formatNotificationRelativeTime(item.createdAtMs);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleCardClick(item)}
+                className={`w-full text-start bg-white rounded-[12px] border-s-4 ${style.rail} px-[14px] py-[11px] shadow-[0_2px_6px_rgba(0,0,0,0.12)] hover:bg-[#f8fbff] transition-colors cursor-pointer`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[13.5px] font-bold text-[#061426] leading-[20px]">
+                    {lang === "ar" ? item.titleAr : item.title}
+                  </p>
+                  {!item.read && (
+                    <span
+                      className={`w-[7px] h-[7px] rounded-full ${style.dotColor} shrink-0`}
+                    />
+                  )}
+                </div>
+                <p className="text-[12.5px] font-medium text-[#182436] leading-[17px] mt-0.5">
+                  {lang === "ar" ? item.bodyAr : item.body}
+                </p>
+                <p className="text-[11.5px] font-semibold text-[#4e5e75] mt-1">
+                  {lang === "ar" ? rel.ar : rel.en}
+                </p>
+              </button>
+            );
+          })
+        ) : (
+          <div className="rounded-[12px] bg-white/8 border border-white/10 px-[14px] py-[16px] text-center">
+            <p className="text-[13px] font-bold text-white">
+              {t("No live alerts yet", "لا توجد تحديثات بعد")}
+            </p>
+            <p className="text-[12px] text-[#94aac8] mt-1 leading-[17px]">
+              {t(
+                "Dispatched RFQs, Final Calls, and award decisions will stream here automatically.",
+                "ستظهر هنا تلقائيًا دعوات الطلبات الجديدة والجولات النهائية وقرارات الترسية."
               )}
-            </div>
-            <p className="text-[12.5px] font-medium text-[#182436] leading-[17px] mt-0.5">
-              {item.body}
             </p>
-            <p className="text-[11.5px] font-semibold text-[#4e5e75] mt-1">
-              {item.time}
-            </p>
-          </button>
-        ))}
+          </div>
+        )}
       </div>
 
-      <div className="px-[16px] pb-[14px] pt-[4px]">
+      <div className="px-[16px] pb-[14px] pt-[4px] flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={onAction}
           className="text-[12px] font-bold text-[#8cc7ff] hover:text-white transition-colors cursor-pointer"
         >
-          {t("View all notifications »", "عرض كل الإشعارات »")}
+          {t("Open matched RFQs »", "فتح الطلبات المطابقة »")}
         </button>
+        {unreadCount > 0 && (
+          <button
+            type="button"
+            onClick={markAllRead}
+            className="text-[11.5px] font-semibold text-[#94aac8] hover:text-white transition-colors cursor-pointer"
+          >
+            {t("Mark all read", "قراءة الكل")}
+          </button>
+        )}
       </div>
     </aside>
   );
