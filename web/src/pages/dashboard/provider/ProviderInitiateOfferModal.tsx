@@ -23,11 +23,13 @@ export type ProactiveOfferType =
 interface ProviderInitiateOfferModalProps {
   onClose: () => void;
   onSubmitted?: (title: string) => void;
+  onSelectOfferType?: (type: ProactiveOfferType) => void;
 }
 
 export function ProviderInitiateOfferModal({
   onClose,
   onSubmitted,
+  onSelectOfferType,
 }: ProviderInitiateOfferModalProps) {
   const { t, isArabic } = useLanguage();
   const { user } = useAuth();
@@ -238,7 +240,13 @@ export function ProviderInitiateOfferModal({
 
                   <button
                     type="button"
-                    onClick={() => setSelectedType(card.id)}
+                    onClick={() => {
+                      if (onSelectOfferType) {
+                        onSelectOfferType(card.id);
+                      } else {
+                        setSelectedType(card.id);
+                      }
+                    }}
                     className={`w-full h-[40px] rounded-[8px] text-[14px] font-bold transition-all cursor-pointer ${
                       card.primary
                         ? "bg-[#f1a037] hover:bg-[#e59225] text-[#061529] shadow-[0_2px_8px_rgba(241,160,55,0.28)]"

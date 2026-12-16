@@ -30,6 +30,10 @@ import { ProviderMatchedRfqsTab } from "./provider/ProviderMatchedRfqsTab";
 import { ProviderQuotationsTab } from "./provider/ProviderQuotationsTab";
 import { ProviderCapabilitiesTab } from "./provider/ProviderCapabilitiesTab";
 import { ProviderRfqDetailOfferComposer } from "./provider/ProviderRfqDetailOfferComposer";
+import {
+  ProviderInitiateOfferView,
+  ProactiveOfferType,
+} from "./provider/ProviderInitiateOfferView";
 
 function extractContainerSpecs(r: RfqRecord): ProviderRfqContainerSpec[] | undefined {
   const fclRows = r.shipment?.specific?.containers;
@@ -297,6 +301,16 @@ export function ProviderDashboard() {
   }, [currentTab, activeRfqIdParam, displayRfqs]);
 
   function handleNavigateTab(tabId: string) {
+    if (tabId.includes("&")) {
+      const [tab, rest] = tabId.split("&", 2);
+      const next: Record<string, string> = { tab };
+      for (const pair of rest.split("&")) {
+        const [k, v] = pair.split("=");
+        if (k && v) next[k] = v;
+      }
+      setSearchParams(next);
+      return;
+    }
     setSearchParams({ tab: tabId });
   }
 
@@ -407,6 +421,24 @@ export function ProviderDashboard() {
   // Full-bleed Figma Glass Company Profile / Capabilities (P6)
   if (currentTab === "capabilities") {
     return <ProviderCapabilitiesTab companyName={providerCompany} />;
+  }
+
+  // Full-bleed Figma Glass Initiate Offer (Cycle B)
+  if (currentTab === "initiate-offer") {
+    const offerTypeParam = searchParams.get("offerType") as ProactiveOfferType | null;
+    const validType: ProactiveOfferType =
+      offerTypeParam &&
+      ["spot_rate", "space_on_hand", "cancelled_booking", "price_list"].includes(
+        offerTypeParam
+      )
+        ? offerTypeParam
+        : "spot_rate";
+    return (
+      <ProviderInitiateOfferView
+        initialType={validType}
+        onBackToDesk={() => handleNavigateTab("opportunities")}
+      />
+    );
   }
 
   // Full-bleed Figma Glass Analytics / Performance (P2)
