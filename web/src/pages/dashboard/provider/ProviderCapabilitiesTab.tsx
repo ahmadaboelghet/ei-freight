@@ -11,9 +11,10 @@
  *              - Verification documents list (CR, Tax card, Company profile)
  */
 
-import React, { useState, useRef } from "react";
-import { doc, updateDoc, serverTimestamp } from "firebase/firestore";
-import { db } from "../../../config/firebase";
+import React, { useEffect, useState, useRef } from "react";
+import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore";
+import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
+import { db, storage } from "../../../config/firebase";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { useAuth } from "../../../contexts/AuthContext";
 import { providerRfqAsset } from "./providerRfqAssets";
@@ -79,7 +80,69 @@ export function ProviderCapabilitiesTab({
 
   // Pending Admin Approval state when capabilities change
   const [hasPendingChanges, setHasPendingChanges] = useState(false);
+  const [uploadingDocs, setUploadingDocs] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  // Hydrate saved capabilities & uploaded documents from Firestore on mount
+  useEffect(() => {
+    const uid = firebaseUser?.uid || user?.uid;
+    if (!uid) return;
+    let active = true;
+
+    const loadSavedCapabilities = async () => {
+      try {
+        const [userSnap, provSnap] = await Promise.all([
+          getDoc(doc(db, "users", uid)).catch(() => null),
+          getDoc(doc(db, "providers", uid)).catch(() => null),
+        ]);
+        if (!active) return;
+
+        const userData = userSnap?.exists()
+          ? (userSnap.data() as Record<string, any>)
+          : {};
+        const provData = provSnap?.exists()
+          ? (provSnap.data() as Record<string, any>)
+          : {};
+        const data = { ...userData, ...provData };
+        const caps = (data.capabilities as Record<string, any>) || data;
+
+        if (typeof caps.scopeImport === "boolean") setScopeImport(caps.scopeImport);
+        if (typeof caps.scopeExport === "boolean") setScopeExport(caps.scopeExport);
+        if (typeof caps.fclLiner === "boolean") setFclLiner(caps.fclLiner);
+        if (typeof caps.fclNvocc === "boolean") setFclNvocc(caps.fclNvocc);
+        if (typeof caps.classification === "string" && caps.classification) {
+          setClassification(caps.classification);
+        }
+        if (typeof caps.modeSea === "boolean") setModeSea(caps.modeSea);
+        if (typeof caps.modeAir === "boolean") setModeAir(caps.modeAir);
+        if (typeof caps.modeRoad === "boolean") setModeRoad(caps.modeRoad);
+        if (Array.isArray(caps.countries) && caps.countries.length > 0) {
+          setCountries(caps.countries);
+        } else if (Array.isArray(data.operatingCountries) && data.operatingCountries.length > 0) {
+          setCountries(data.operatingCountries);
+        }
+        if (Array.isArray(caps.originLocations) && caps.originLocations.length > 0) {
+          setOriginLocations(caps.originLocations);
+        }
+        if (Array.isArray(caps.destLocations) && caps.destLocations.length > 0) {
+          setDestLocations(caps.destLocations);
+        }
+        if (typeof data.capabilitiesPendingApproval === "boolean") {
+          setHasPendingChanges(data.capabilitiesPendingApproval);
+        }
+        if (Array.isArray(data.verificationDocs) && data.verificationDocs.length > 0) {
+          setVerificationDocs(data.verificationDocs as VerificationDoc[]);
+        }
+      } catch {
+        // Non-blocking fallback to defaults
+      }
+    };
+
+    void loadSavedCapabilities();
+    return () => {
+      active = false;
+    };
+  }, [firebaseUser?.uid, user?.uid]);
 
   // Geographically limited state (from user profile if set)
   const limitedCountries =
@@ -132,17 +195,65 @@ export function ProviderCapabilitiesTab({
 
   const persistCapabilityChange = async (patch: Record<string, unknown>) => {
     setHasPendingChanges(true);
-    if (firebaseUser) {
-      try {
-        await updateDoc(doc(db, "providers", firebaseUser.uid), {
-          ...patch,
+    const uid = firebaseUser?.uid || user?.uid;
+    if (!uid) return;
+
+    const nextModes: string[] = [];
+    const effSea = typeof patch.modeSea === "boolean" ? patch.modeSea : modeSea;
+    const effAir = typeof patch.modeAir === "boolean" ? patch.modeAir : modeAir;
+    const effRoad = typeof patch.modeRoad === "boolean" ? patch.modeRoad : modeRoad;
+    if (effSea) nextModes.push("sea");
+    if (effAir) nextModes.push("air");
+    if (effRoad) nextModes.push("road");
+
+    const capabilityPayload = {
+      scopeImport: typeof patch.scopeImport === "boolean" ? patch.scopeImport : scopeImport,
+      scopeExport: typeof patch.scopeExport === "boolean" ? patch.scopeExport : scopeExport,
+      fclLiner: typeof patch.fclLiner === "boolean" ? patch.fclLiner : fclLiner,
+      fclNvocc: typeof patch.fclNvocc === "boolean" ? patch.fclNvocc : fclNvocc,
+      classification:
+        typeof patch.classification === "string" ? patch.classification : classification,
+      modeSea: effSea,
+      modeAir: effAir,
+      modeRoad: effRoad,
+      countries: Array.isArray(patch.countries) ? patch.countries : countries,
+      originLocations: Array.isArray(patch.originLocations)
+        ? patch.originLocations
+        : originLocations,
+      destLocations: Array.isArray(patch.destLocations)
+        ? patch.destLocations
+        : destLocations,
+    };
+
+    // Persist to both `/users/{uid}` (real Firebase Auth profile) and `/providers/{uid}` (legacy/directory)
+    await Promise.allSettled([
+      setDoc(
+        doc(db, "users", uid),
+        {
+          capabilities: capabilityPayload,
+          supportedServices: nextModes,
+          operatingCountries: capabilityPayload.countries,
+          classification: capabilityPayload.classification,
           capabilitiesPendingApproval: true,
           updatedAt: serverTimestamp(),
-        });
-      } catch {
-        // Non-blocking fallback
-      }
-    }
+        },
+        { merge: true }
+      ),
+      setDoc(
+        doc(db, "providers", uid),
+        {
+          id: uid,
+          company: companyName || user?.companyName || "Service Provider",
+          name: user?.displayName || "Provider",
+          email: user?.email || "",
+          modes: nextModes.length > 0 ? nextModes : ["sea"],
+          ...capabilityPayload,
+          capabilitiesPendingApproval: true,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      ),
+    ]);
   };
 
   const handleToggleScope = (which: "import" | "export") => {
@@ -185,7 +296,7 @@ export function ProviderCapabilitiesTab({
     }
   };
 
-  const handleUploadSelectedDocuments = () => {
+  const handleUploadSelectedDocuments = async () => {
     if (!signedAgreementFile && !additionalDocFile) {
       showToast(
         t(
@@ -196,35 +307,94 @@ export function ProviderCapabilitiesTab({
       return;
     }
 
-    const added: VerificationDoc[] = [];
-    if (signedAgreementFile) {
-      added.push({
-        id: `doc-signed-${Date.now()}`,
-        titleEn: "Signed Agreement",
-        titleAr: "الاتفاقية الموقعة",
-        fileName: signedAgreementFile.name,
-        meta: `${(signedAgreementFile.size / (1024 * 1024)).toFixed(1)} MB`,
-      });
-    }
-    if (additionalDocFile) {
-      added.push({
-        id: `doc-add-${Date.now()}`,
-        titleEn: "Additional Company Document",
-        titleAr: "مستند شركة إضافي",
-        fileName: additionalDocFile.name,
-        meta: `${(additionalDocFile.size / (1024 * 1024)).toFixed(1)} MB`,
-      });
-    }
+    setUploadingDocs(true);
+    const uid = firebaseUser?.uid || user?.uid;
 
-    setVerificationDocs((prev) => [...added, ...prev]);
-    setSignedAgreementFile(null);
-    setAdditionalDocFile(null);
-    showToast(
-      t(
-        "Documents uploaded and queued for Admin verification.",
-        "تم رفع المستندات وإرسالها لمراجعة الإدارة."
-      )
-    );
+    const uploadOne = async (
+      file: File,
+      key: "signed_agreement" | "additional_document",
+      titleEn: string,
+      titleAr: string
+    ): Promise<VerificationDoc> => {
+      let url: string | undefined;
+      if (firebaseUser?.uid) {
+        try {
+          const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+          const storageRef = ref(
+            storage,
+            `users/${firebaseUser.uid}/provider_documents/${key}_${Date.now()}_${safeName}`
+          );
+          await uploadBytes(storageRef, file, {
+            contentType: file.type || "application/octet-stream",
+          });
+          url = await getDownloadURL(storageRef);
+        } catch (err) {
+          console.warn("[ProviderCapabilitiesTab] Storage upload fallback:", err);
+        }
+      }
+      const sizeMb = Math.max(0.1, file.size / (1024 * 1024)).toFixed(1);
+      return {
+        id: `doc-${key}-${Date.now()}`,
+        titleEn,
+        titleAr,
+        fileName: file.name,
+        meta: `${sizeMb} MB`,
+        ...(url ? { url } : {}),
+      };
+    };
+
+    try {
+      const added: VerificationDoc[] = [];
+      if (signedAgreementFile) {
+        added.push(
+          await uploadOne(
+            signedAgreementFile,
+            "signed_agreement",
+            "Signed Agreement",
+            "الاتفاقية الموقعة"
+          )
+        );
+      }
+      if (additionalDocFile) {
+        added.push(
+          await uploadOne(
+            additionalDocFile,
+            "additional_document",
+            "Additional Company Document",
+            "مستند شركة إضافي"
+          )
+        );
+      }
+
+      const nextDocs = [...added, ...verificationDocs];
+      setVerificationDocs(nextDocs);
+      setSignedAgreementFile(null);
+      setAdditionalDocFile(null);
+
+      if (uid) {
+        await Promise.allSettled([
+          setDoc(
+            doc(db, "users", uid),
+            { verificationDocs: nextDocs, updatedAt: serverTimestamp() },
+            { merge: true }
+          ),
+          setDoc(
+            doc(db, "providers", uid),
+            { verificationDocs: nextDocs, updatedAt: serverTimestamp() },
+            { merge: true }
+          ),
+        ]);
+      }
+
+      showToast(
+        t(
+          "Documents uploaded and queued for Admin verification.",
+          "تم رفع المستندات وإرسالها لمراجعة الإدارة."
+        )
+      );
+    } finally {
+      setUploadingDocs(false);
+    }
   };
 
   const cardStyle = {
@@ -534,8 +704,9 @@ export function ProviderCapabilitiesTab({
                       <button
                         type="button"
                         onClick={() => {
-                          setCountries((prev) => prev.filter((x) => x !== c));
-                          void persistCapabilityChange({});
+                          const next = countries.filter((x) => x !== c);
+                          setCountries(next);
+                          void persistCapabilityChange({ countries: next });
                         }}
                         aria-label={`Remove ${c}`}
                         className="hover:text-[#061426] font-bold cursor-pointer"
@@ -551,8 +722,9 @@ export function ProviderCapabilitiesTab({
                       e.preventDefault();
                       const val = newCountryInput.trim();
                       if (val && !countries.includes(val)) {
-                        setCountries((prev) => [...prev, val]);
-                        void persistCapabilityChange({});
+                        const next = [...countries, val];
+                        setCountries(next);
+                        void persistCapabilityChange({ countries: next });
                       }
                       setNewCountryInput("");
                       setAddingCountry(false);
@@ -596,10 +768,9 @@ export function ProviderCapabilitiesTab({
                     <button
                       type="button"
                       onClick={() => {
-                        setOriginLocations((prev) =>
-                          prev.filter((x) => x !== loc)
-                        );
-                        void persistCapabilityChange({});
+                        const next = originLocations.filter((x) => x !== loc);
+                        setOriginLocations(next);
+                        void persistCapabilityChange({ originLocations: next });
                       }}
                       className="hover:text-[#061426] font-bold cursor-pointer"
                     >
@@ -613,8 +784,9 @@ export function ProviderCapabilitiesTab({
                       e.preventDefault();
                       const val = newOriginInput.trim();
                       if (val && !originLocations.includes(val)) {
-                        setOriginLocations((prev) => [...prev, val]);
-                        void persistCapabilityChange({});
+                        const next = [...originLocations, val];
+                        setOriginLocations(next);
+                        void persistCapabilityChange({ originLocations: next });
                       }
                       setNewOriginInput("");
                       setAddingOrigin(false);
@@ -657,10 +829,9 @@ export function ProviderCapabilitiesTab({
                     <button
                       type="button"
                       onClick={() => {
-                        setDestLocations((prev) =>
-                          prev.filter((x) => x !== loc)
-                        );
-                        void persistCapabilityChange({});
+                        const next = destLocations.filter((x) => x !== loc);
+                        setDestLocations(next);
+                        void persistCapabilityChange({ destLocations: next });
                       }}
                       className="hover:text-[#061426] font-bold cursor-pointer"
                     >
@@ -674,8 +845,9 @@ export function ProviderCapabilitiesTab({
                       e.preventDefault();
                       const val = newDestInput.trim();
                       if (val && !destLocations.includes(val)) {
-                        setDestLocations((prev) => [...prev, val]);
-                        void persistCapabilityChange({});
+                        const next = [...destLocations, val];
+                        setDestLocations(next);
+                        void persistCapabilityChange({ destLocations: next });
                       }
                       setNewDestInput("");
                       setAddingDest(false);
@@ -815,12 +987,15 @@ export function ProviderCapabilitiesTab({
 
             <button
               type="button"
+              disabled={uploadingDocs}
               onClick={handleUploadSelectedDocuments}
-              className="self-start h-[38px] px-4 rounded-[8px] bg-white border border-[#d0d9e6] hover:border-[#061529] text-[13px] font-bold text-[#061426] flex items-center gap-2 shadow-2xs transition-colors cursor-pointer"
+              className="self-start h-[38px] px-4 rounded-[8px] bg-white border border-[#d0d9e6] hover:border-[#061529] disabled:opacity-60 text-[13px] font-bold text-[#061426] flex items-center gap-2 shadow-2xs transition-colors cursor-pointer"
             >
               <span>↥</span>
               <span>
-                {t("Upload selected documents", "رفع المستندات المحددة")}
+                {uploadingDocs
+                  ? t("Uploading…", "جاري الرفع…")
+                  : t("Upload selected documents", "رفع المستندات المحددة")}
               </span>
             </button>
           </section>

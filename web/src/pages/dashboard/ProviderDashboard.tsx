@@ -17,7 +17,7 @@ import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 import { useLanguage } from "../../contexts/LanguageContext";
 import {
-  subscribeToRfqs,
+  subscribeToProviderRfqs,
   subscribeToProviderProactiveOffers,
 } from "../../services/rfq/subscriptions";
 import {
@@ -118,13 +118,20 @@ export function ProviderDashboard() {
     user?.uid ||
     (isSilkRoute ? "provider-silkroute" : "provider-bluewave");
 
-  // Subscribe to real-time RFQs
+  const providerQueryIds = useMemo(() => {
+    const ids = [currentProviderId];
+    if (isSilkRoute) ids.push("provider-silkroute");
+    if (isBlueWave) ids.push("provider-bluewave");
+    return Array.from(new Set(ids.filter(Boolean)));
+  }, [currentProviderId, isSilkRoute, isBlueWave]);
+
+  // Subscribe ONLY to RFQs dispatched to this provider (indexed Firestore query, zero full-collection scan)
   useEffect(() => {
-    const unsub = subscribeToRfqs((data) => {
+    const unsub = subscribeToProviderRfqs(providerQueryIds, (data) => {
       setRawRfqs(data);
     });
     return () => unsub();
-  }, []);
+  }, [providerQueryIds]);
 
   // Subscribe to real-time Proactive Offers submitted by this provider
   useEffect(() => {

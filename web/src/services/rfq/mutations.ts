@@ -12,6 +12,7 @@ import {
   setDoc,
   updateDoc,
   getDocs,
+  runTransaction,
   serverTimestamp,
   increment,
 } from "firebase/firestore";
@@ -101,21 +102,27 @@ export async function dispatchRfq(rfqId: string, providerIds: string[]): Promise
 
 /**
  * Step: Carrier submits a quote on a dispatched RFQ.
+ * Uses an atomic Firestore transaction (`runTransaction`) to prevent lost updates
+ * when multiple carriers submit quotes concurrently on the same RFQ.
  */
 export async function submitCarrierQuote(rfqId: string, quote: RfqQuote): Promise<void> {
   try {
     const ref = doc(db, "rfqs", rfqId);
-    // ✅ FIX: Use getDoc to fetch single document instead of getDocs (N+1 read eliminated)
-    const rfqSnap = await getDoc(ref);
-    const currentRfq = rfqSnap.exists() ? (rfqSnap.data() as RfqRecord) : undefined;
-    const existingQuotes = currentRfq?.quotes || [];
-    const updatedQuotes = [...existingQuotes.filter((q: RfqQuote) => q.id !== quote.id), quote];
+    await runTransaction(db, async (tx) => {
+      const rfqSnap = await tx.get(ref);
+      if (!rfqSnap.exists()) {
+        throw new Error(`RFQ ${rfqId} does not exist`);
+      }
+      const currentRfq = rfqSnap.data() as RfqRecord;
+      const existingQuotes = currentRfq?.quotes || [];
+      const updatedQuotes = [...existingQuotes.filter((q: RfqQuote) => q.id !== quote.id), quote];
 
-    await updateDoc(ref, {
-      quotes: stripUndefinedDeep(updatedQuotes),
-      stage: "offer" as LifecycleStage,
-      status: "quotes_received" as ShipmentStatus,
-      updatedAt: serverTimestamp(),
+      tx.update(ref, {
+        quotes: stripUndefinedDeep(updatedQuotes),
+        stage: "offer" as LifecycleStage,
+        status: "quotes_received" as ShipmentStatus,
+        updatedAt: serverTimestamp(),
+      });
     });
 
     const isReconfirm = quote.revisionStatus === "reconfirmed";
@@ -144,26 +151,30 @@ export async function submitCarrierQuote(rfqId: string, quote: RfqQuote): Promis
 
 /**
  * Step: Carrier withdraws a previously submitted quote from an open RFQ.
- * Marks the quote status as "withdrawn" so audit history is preserved while
- * excluding it from active commercial evaluation.
+ * Uses an atomic Firestore transaction to preserve concurrent updates while
+ * marking the quote status as "withdrawn".
  */
 export async function withdrawCarrierQuote(rfqId: string, quoteId: string): Promise<void> {
   try {
     const ref = doc(db, "rfqs", rfqId);
-    const rfqSnap = await getDoc(ref);
-    if (!rfqSnap.exists()) return;
-    const currentRfq = rfqSnap.data() as RfqRecord;
-    const existingQuotes = currentRfq?.quotes || [];
-    const targetQuote = existingQuotes.find((q: RfqQuote) => q.id === quoteId);
-    const updatedQuotes = existingQuotes.map((q: RfqQuote) =>
-      q.id === quoteId
-        ? { ...q, status: "withdrawn" as const, sentToClient: false }
-        : q
-    );
+    let targetQuote: RfqQuote | undefined;
 
-    await updateDoc(ref, {
-      quotes: stripUndefinedDeep(updatedQuotes),
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const rfqSnap = await tx.get(ref);
+      if (!rfqSnap.exists()) return;
+      const currentRfq = rfqSnap.data() as RfqRecord;
+      const existingQuotes = currentRfq?.quotes || [];
+      targetQuote = existingQuotes.find((q: RfqQuote) => q.id === quoteId);
+      const updatedQuotes = existingQuotes.map((q: RfqQuote) =>
+        q.id === quoteId
+          ? { ...q, status: "withdrawn" as const, sentToClient: false }
+          : q
+      );
+
+      tx.update(ref, {
+        quotes: stripUndefinedDeep(updatedQuotes),
+        updatedAt: serverTimestamp(),
+      });
     });
 
     void createAdminNotification({
@@ -282,6 +293,7 @@ export async function withdrawProactiveOffer(offerId: string): Promise<void> {
 /**
  * Step: Admin reviews received carrier quotes, sets commercial markup / note,
  * and sends an approved batch of 1–3 offers to the client.
+ * Uses an atomic Firestore transaction to avoid losing concurrent quotes.
  */
 export async function sendOffersToClient(
   rfqId: string,
@@ -290,23 +302,29 @@ export async function sendOffersToClient(
 ): Promise<void> {
   try {
     const ref = doc(db, "rfqs", rfqId);
-    // ✅ FIX: Use getDoc to fetch single document instead of getDocs (N+1 read eliminated)
-    const rfqSnap = await getDoc(ref);
-    const currentRfq = rfqSnap.exists() ? (rfqSnap.data() as RfqRecord) : undefined;
-    const existingQuotes = currentRfq?.quotes || [];
+    let currentRfq: RfqRecord | undefined;
+    let existingQuotes: RfqQuote[] = [];
 
-    const updatedQuotes = existingQuotes.map((q: RfqQuote) => ({
-      ...q,
-      sentToClient: selectedQuoteIds.includes(q.id),
-    }));
+    await runTransaction(db, async (tx) => {
+      const rfqSnap = await tx.get(ref);
+      if (!rfqSnap.exists()) return;
+      currentRfq = rfqSnap.data() as RfqRecord;
+      existingQuotes = currentRfq?.quotes || [];
 
-    await updateDoc(ref, {
-      quotes: updatedQuotes,
-      stage: "quotation" as LifecycleStage,
-      status: "offers_sent" as ShipmentStatus,
-      adminNotes,
-      offersSentToClient: true,
-      updatedAt: serverTimestamp(),
+      const updatedQuotes = existingQuotes.map((q: RfqQuote) => ({
+        ...q,
+        sentToClient:
+          q.status !== "withdrawn" && selectedQuoteIds.includes(q.id),
+      }));
+
+      tx.update(ref, {
+        quotes: stripUndefinedDeep(updatedQuotes),
+        stage: "quotation" as LifecycleStage,
+        status: "offers_sent" as ShipmentStatus,
+        adminNotes,
+        offersSentToClient: true,
+        updatedAt: serverTimestamp(),
+      });
     });
 
     if (currentRfq?.client) {
@@ -351,30 +369,39 @@ export async function sendOffersToClient(
 
 /**
  * Step: Client selects and awards one of the received quotations.
+ * Atomic Firestore transaction ensures the winning quote isn't overwritten
+ * or awarded twice concurrently.
  */
 export async function awardQuote(rfqId: string, quoteId: string): Promise<void> {
   try {
     const ref = doc(db, "rfqs", rfqId);
-    // ✅ FIX: Use getDoc to fetch single document instead of getDocs (N+1 read eliminated)
-    const rfqSnap = await getDoc(ref);
-    const currentRfq = rfqSnap.exists() ? (rfqSnap.data() as RfqRecord) : undefined;
-    const quote = currentRfq?.quotes.find((q: RfqQuote) => q.id === quoteId);
+    let currentRfq: RfqRecord | undefined;
+    let quote: RfqQuote | undefined;
 
-    const updatedQuotes = (currentRfq?.quotes || []).map((q: RfqQuote) =>
-      q.id === quoteId
-        ? { ...q, status: "selected" as const }
-        : q.status === "withdrawn"
-        ? q
-        : { ...q, status: "declined" as const }
-    );
+    await runTransaction(db, async (tx) => {
+      const rfqSnap = await tx.get(ref);
+      if (!rfqSnap.exists()) return;
+      currentRfq = rfqSnap.data() as RfqRecord;
+      quote = currentRfq?.quotes.find((q: RfqQuote) => q.id === quoteId);
 
-    await updateDoc(ref, {
-      quotes: stripUndefinedDeep(updatedQuotes),
-      selectedQuoteId: quoteId,
-      selectedQuote: quote ? stripUndefinedDeep({ ...quote, status: "selected" as const }) : null,
-      stage: "approved" as LifecycleStage,
-      status: "selected" as ShipmentStatus,
-      updatedAt: serverTimestamp(),
+      const updatedQuotes = (currentRfq?.quotes || []).map((q: RfqQuote) =>
+        q.id === quoteId
+          ? { ...q, status: "selected" as const }
+          : q.status === "withdrawn"
+          ? q
+          : { ...q, status: "declined" as const }
+      );
+
+      tx.update(ref, {
+        quotes: stripUndefinedDeep(updatedQuotes),
+        selectedQuoteId: quoteId,
+        selectedQuote: quote
+          ? stripUndefinedDeep({ ...quote, status: "selected" as const })
+          : null,
+        stage: "approved" as LifecycleStage,
+        status: "selected" as ShipmentStatus,
+        updatedAt: serverTimestamp(),
+      });
     });
 
     if (quote?.providerId && quote.providerId !== "internal") {
@@ -651,10 +678,6 @@ export async function addInternalOffer(
 ): Promise<void> {
   try {
     const ref = doc(db, "rfqs", rfqId);
-    // ✅ FIX: Use getDoc to fetch single document instead of getDocs (N+1 read eliminated)
-    const rfqSnap = await getDoc(ref);
-    const currentRfq = rfqSnap.exists() ? (rfqSnap.data() as RfqRecord) : undefined;
-    const existingQuotes = currentRfq?.quotes || [];
 
     const newInternalQuote: RfqQuote = {
       id: `INT-${rfqId}-${Date.now()}`,
@@ -675,13 +698,19 @@ export async function addInternalOffer(
       submittedAt: new Date().toISOString(),
     };
 
-    const updatedQuotes = [...existingQuotes, newInternalQuote];
+    await runTransaction(db, async (tx) => {
+      const rfqSnap = await tx.get(ref);
+      if (!rfqSnap.exists()) return;
+      const currentRfq = rfqSnap.data() as RfqRecord;
+      const existingQuotes = currentRfq?.quotes || [];
+      const updatedQuotes = [...existingQuotes, newInternalQuote];
 
-    await updateDoc(ref, {
-      quotes: stripUndefinedDeep(updatedQuotes),
-      stage: "offer" as LifecycleStage,
-      status: "quotes_received" as ShipmentStatus,
-      updatedAt: serverTimestamp(),
+      tx.update(ref, {
+        quotes: stripUndefinedDeep(updatedQuotes),
+        stage: "offer" as LifecycleStage,
+        status: "quotes_received" as ShipmentStatus,
+        updatedAt: serverTimestamp(),
+      });
     });
   } catch (err) {
     console.error("[addInternalOffer error]", err);

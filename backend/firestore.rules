@@ -66,16 +66,108 @@ service cloud.firestore {
     }
 
     // ─────────────────────────────────────────────────────────
-    // RFQS / SHIPMENTS COLLECTION
+    // PROVIDERS & CLIENTS DIRECTORIES (Synced with /users/{uid})
+    // ─────────────────────────────────────────────────────────
+    match /providers/{providerId} {
+      allow read: if isOwner(providerId) || isAdminOrStaff();
+      allow create: if isAdminOrStaff() || (
+        isOwner(providerId) &&
+        !request.resource.data.keys().hasAny(['status', 'rating'])
+      );
+      allow update: if isAdminOrStaff() || (
+        isOwner(providerId) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'status',
+          'rating'
+        ])
+      );
+      allow delete: if isAdminOrStaff();
+    }
+
+    match /clients/{clientId} {
+      allow read: if isOwner(clientId) || isAdminOrStaff();
+      allow create: if isAdminOrStaff() || (
+        isOwner(clientId) &&
+        !request.resource.data.keys().hasAny(['status', 'limit', 'limitEnabled'])
+      );
+      allow update: if isAdminOrStaff() || (
+        isOwner(clientId) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'status',
+          'limit',
+          'limitEnabled'
+        ])
+      );
+      allow delete: if isAdminOrStaff();
+    }
+
+    // ─────────────────────────────────────────────────────────
+    // PROACTIVE PROVIDER OFFERS (Spot Rate, Space, Price Lists)
+    // ─────────────────────────────────────────────────────────
+    match /provider_offers/{offerId} {
+      allow read: if isAdminOrStaff() || (
+        isSignedIn() && resource.data.providerId == request.auth.uid
+      );
+      allow create: if isApprovedAccount() &&
+        request.resource.data.providerId == request.auth.uid &&
+        request.resource.data.status == 'pending_admin_review';
+      allow update: if isAdminOrStaff() || (
+        isApprovedAccount() &&
+        resource.data.providerId == request.auth.uid &&
+        request.resource.data.status == 'withdrawn'
+      );
+      allow delete: if isAdminOrStaff();
+    }
+
+    // ─────────────────────────────────────────────────────────
+    // RFQS / SHIPMENTS COLLECTION (Double-Blind & Tenant Isolated)
     // ─────────────────────────────────────────────────────────
     match /rfqs/{rfqId} {
-      allow read: if isApprovedAccount();
-      allow create, update: if isApprovedAccount();
+      function isRfqClient() {
+        return isSignedIn() && resource.data.client == request.auth.uid;
+      }
+      function isDispatchedProvider() {
+        return isSignedIn() &&
+          resource.data.dispatchedProviders is list &&
+          request.auth.uid in resource.data.dispatchedProviders;
+      }
+
+      allow read: if isAdminOrStaff() || isRfqClient() || isDispatchedProvider();
+
+      allow create: if isAdminOrStaff() || (
+        isApprovedAccount() &&
+        request.resource.data.client == request.auth.uid
+      );
+
+      allow update: if isAdminOrStaff() || (
+        isApprovedAccount() && isRfqClient() &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'client',
+          'dispatchedProviders',
+          'adminNotes',
+          'finalCall'
+        ])
+      ) || (
+        isApprovedAccount() && isDispatchedProvider() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'quotes',
+          'stage',
+          'status',
+          'tracking',
+          'updatedAt'
+        ])
+      );
+
       allow delete: if isAdminOrStaff();
 
       match /quotes/{quoteId} {
-        allow read: if isApprovedAccount();
-        allow create, update: if isApprovedAccount();
+        allow read: if isAdminOrStaff() ||
+          get(/databases/$(database)/documents/rfqs/$(rfqId)).data.client == request.auth.uid ||
+          resource.data.providerId == request.auth.uid;
+        allow create, update: if isAdminOrStaff() || (
+          isApprovedAccount() &&
+          request.resource.data.providerId == request.auth.uid
+        );
         allow delete: if isAdminOrStaff();
       }
 
@@ -124,18 +216,31 @@ service cloud.firestore {
     }
 
     // ─────────────────────────────────────────────────────────
-    // NOTIFICATIONS COLLECTION (Recipient Read/Mark-Read Only)
+    // NOTIFICATIONS COLLECTION (Recipient Read/Mark-Read & Validated Create)
     // ─────────────────────────────────────────────────────────
     match /notifications/{notificationId} {
       allow read: if isSignedIn() && (
         resource.data.recipientUid == request.auth.uid ||
+        (isAdminOrStaff() && resource.data.recipientUid == 'role:admin') ||
         isAdminOrStaff()
       );
+      allow create: if isApprovedAccount() &&
+        request.resource.data.recipientUid is string &&
+        request.resource.data.read == false &&
+        request.resource.data.title is string;
       allow update: if isSignedIn() && (
         resource.data.recipientUid == request.auth.uid ||
         isAdminOrStaff()
       ) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'readAt']);
-      allow create, delete: if false;
+      allow delete: if isAdminOrStaff();
+    }
+
+    // ─────────────────────────────────────────────────────────
+    // LOCATION & COUNTRY MASTER (Public Read, Admin Write)
+    // ─────────────────────────────────────────────────────────
+    match /countries/{countryId} {
+      allow read: if true;
+      allow write: if isAdminOrStaff();
     }
 
     // ─────────────────────────────────────────────────────────
