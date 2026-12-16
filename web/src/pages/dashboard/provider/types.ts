@@ -5,18 +5,41 @@
 
 import { ShipmentMode } from "../../../types/domain";
 
+export interface ProviderAdditionalCharge {
+  id: string;
+  label: string;
+  currency: string;
+  amount: number;
+}
+
 export interface ProviderQuoteDetail {
   id?: string;
   freightRate: number;
   originCharges: number;
   destCharges: number;
   totalPrice: number;
+  currency?: string;
   transitDays: number;
   routingType: "direct" | "transit";
+  serviceType?: "liner" | "nvocc";
+  shippingLine?: string;
+  departurePort?: string;
+  arrivalPort?: string;
+  vesselName?: string;
+  etd?: string;
+  freeTimeDays?: number;
+  dischargeTotalsByCurrency?: Record<string, number>;
+  additionalCharges?: ProviderAdditionalCharge[];
   validUntil: string;
   carrierNotes?: string;
   submittedAt?: string;
   status: "active" | "selected" | "declined";
+}
+
+export interface ProviderRfqContainerSpec {
+  id: string;
+  label: string;
+  quantity: number;
 }
 
 export interface ProviderMatchedRfq {
@@ -24,19 +47,38 @@ export interface ProviderMatchedRfq {
   mode: ShipmentMode;
   modeLabel: string;
   modeIcon: string;
+  shipmentType?: string;
+  operationType?: "import" | "export";
   route: string;
   origin: string;
   originCode?: string;
+  originCountry?: string;
+  alsoAcceptedOrigins?: string[];
   destination: string;
   destinationCode?: string;
+  destinationCountry?: string;
+  deliveryType?: "arrival" | "address";
+  incoterm?: string;
   cargo: string;
+  hsCode?: string;
   weight: string;
   weightKg: number;
+  overweight?: boolean;
+  dangerousGoods?: boolean;
+  temperatureControl?: string;
+  cargoReadyDate?: string;
+  createdAt?: string;
   containerType?: string;
+  containerSpecs?: ProviderRfqContainerSpec[];
+  routingPreference?: string;
+  servicePreference?: string;
+  documents?: Array<{ name: string; sizeLabel: string; url?: string }>;
   deadlineDays: number;
+  finalCallLockLabel?: string;
   hasSubmitted: boolean;
   mySubmittedPrice?: number;
   quote?: ProviderQuoteDetail;
+  myQuotes?: ProviderQuoteDetail[];
 }
 
 export interface ProviderAnalyticsData {
