@@ -5,18 +5,27 @@
  *              Packing List Short Form (1250:65629), and Dangerous + Refrigerated (1324:60281).
  */
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLanguage } from "../../../../contexts/LanguageContext";
 import {
   CompletenessResult,
+  computeCbmFromDimensions,
+  ContainerSizeOption,
   ContainerSpecRow,
   FreightMode,
+  getAllowedIncotermsForDraft,
   newRequestAsset,
   NewRequestDraftState,
   OperationType,
   ShipmentSubtype,
 } from "./newRequestPopup.types";
 import { NewRequestSummarySidebar } from "./NewRequestSummarySidebar";
+import { PortAirportPicker } from "./PortAirportPicker";
+import {
+  ALL_WORLD_COUNTRIES,
+  findCountryByEnName,
+} from "../../../../features/auth/domain/countries";
+import { INCOTERM_HELP } from "../../../../components/forms/rfq/rfqLogic";
 
 interface Props {
   mode: "manual" | "packing_list";
@@ -24,6 +33,8 @@ interface Props {
   draft: NewRequestDraftState;
   completeness: CompletenessResult;
   showValidationErrors: boolean;
+  isLimitReached?: boolean;
+  monthlyLimit?: number;
   onUpdate: <K extends keyof NewRequestDraftState>(
     key: K,
     val: NewRequestDraftState[K]
@@ -32,20 +43,21 @@ interface Props {
   onSwitchToPackingList: () => void;
   onSwitchToManual: () => void;
   onSwitchToPrevious: () => void;
-  onReplacePackingFile: (fileName: string) => void;
+  onReplacePackingFile: (file: File) => void;
   onCloseAttempt: () => void;
   onReviewAndSubmit: () => void;
   onSaveDraft: () => void;
 }
 
-import { ALL_WORLD_COUNTRIES } from "../../../../features/auth/domain/countries";
-
-const INCOTERMS = ["EXW", "FCA", "FAS", "FOB", "CFR", "CIF", "DAP", "DDP"];
-const CONTAINER_SIZES: ContainerSpecRow["size"][] = [
+const CONTAINER_SIZES: ContainerSizeOption[] = [
   "20' GP",
   "40' GP",
   "40' HC",
+  "20' Reefer",
   "40' Reefer",
+  "Flat Rack",
+  "Open Top",
+  "RORO",
 ];
 
 function SectionBadge({ num }: { num: number }) {
@@ -62,6 +74,8 @@ export function NewRequestManualAndPackingForm({
   draft,
   completeness,
   showValidationErrors,
+  isLimitReached = false,
+  monthlyLimit = 2,
   onUpdate,
   onBack,
   onSwitchToPackingList,
@@ -72,9 +86,17 @@ export function NewRequestManualAndPackingForm({
   onReviewAndSubmit,
   onSaveDraft,
 }: Props) {
-  const { t } = useLanguage();
+  const { isArabic, t } = useLanguage();
   const replaceInputRef = useRef<HTMLInputElement>(null);
-  const [expandPackingDetails, setExpandPackingDetails] = useState(false);
+  const [expandPackingDetails, setExpandPackingDetails] = useState(
+    () => mode === "packing_list" && !draft.packingListExtracted
+  );
+
+  useEffect(() => {
+    if (mode === "packing_list" && !draft.packingListExtracted) {
+      setExpandPackingDetails(true);
+    }
+  }, [mode, draft.packingListExtracted]);
 
   const isPackingMode = mode === "packing_list";
   const needsSubtype = draft.freightMode === "sea" || draft.freightMode === "road";
@@ -86,21 +108,89 @@ export function NewRequestManualAndPackingForm({
   const showFullEditableSections =
     step1Complete && (!isPackingMode || expandPackingDetails);
 
+  const allowedIncoterms = useMemo(
+    () => getAllowedIncotermsForDraft(draft),
+    [draft.operationType, draft.freightMode, draft.destinationType, draft.originCountry, draft.destinationCountry]
+  );
+
+  // Auto-correct incoterm if operation/mode/country changes invalidate current choice
+  useEffect(() => {
+    if (allowedIncoterms.length > 0 && !allowedIncoterms.includes(draft.incoterm)) {
+      onUpdate("incoterm", allowedIncoterms[0]);
+    }
+  }, [allowedIncoterms, draft.incoterm]);
+
   const hasError = (field: string) =>
     showValidationErrors && completeness.missingFields.includes(field);
 
   const handleSelectOperation = (op: OperationType) => {
     onUpdate("operationType", op);
+    const compCountry = findCountryByEnName(draft.companyLocation)?.code || "EG";
+    if (op === "import") {
+      onUpdate("destinationCountry", compCountry);
+      if (draft.originCountry === compCountry) {
+        onUpdate("originCountry", compCountry === "CN" ? "EG" : "CN");
+      }
+    } else if (op === "export") {
+      onUpdate("originCountry", compCountry);
+      if (draft.destinationCountry === compCountry) {
+        onUpdate("destinationCountry", compCountry === "AE" ? "SA" : "AE");
+      }
+    }
+  };
+
+  const handleCompanyLocationChange = (countryEn: string) => {
+    onUpdate("companyLocation", countryEn);
+    const iso = findCountryByEnName(countryEn)?.code || "EG";
+    if (draft.operationType === "export") {
+      onUpdate("originCountry", iso);
+      onUpdate("originLocation", "");
+      onUpdate("originCodes", []);
+    } else {
+      onUpdate("destinationCountry", iso);
+      onUpdate("destinationLocation", "");
+      onUpdate("destinationCodes", []);
+    }
   };
 
   const handleSelectMode = (fm: FreightMode) => {
     onUpdate("freightMode", fm);
+    // Clear selected ports/airports when switching transport mode so mismatched port/airport isn't kept
+    onUpdate("originLocation", "");
+    onUpdate("originCodes", []);
+    onUpdate("destinationLocation", "");
+    onUpdate("destinationCodes", []);
+    if (fm === "road") {
+      onUpdate("destinationType", "address");
+    } else {
+      onUpdate("destinationType", "port");
+    }
     if (fm === "air") {
       onUpdate("shipmentSubtype", "");
     } else if (fm === "sea" && draft.shipmentSubtype !== "FCL" && draft.shipmentSubtype !== "LCL") {
       onUpdate("shipmentSubtype", "");
     } else if (fm === "road" && draft.shipmentSubtype !== "FTL" && draft.shipmentSubtype !== "LTL") {
       onUpdate("shipmentSubtype", "");
+    }
+  };
+
+  // Auto-calculate CBM when L×W×H dimensions are edited
+  const handleDimensionChange = (
+    field: "dimLength" | "dimWidth" | "dimHeight" | "dimUnit",
+    val: string
+  ) => {
+    if (field === "dimUnit") {
+      onUpdate("dimUnit", val as "cm" | "mm" | "m");
+    } else {
+      onUpdate(field, val);
+    }
+    const nextL = field === "dimLength" ? val : draft.dimLength;
+    const nextW = field === "dimWidth" ? val : draft.dimWidth;
+    const nextH = field === "dimHeight" ? val : draft.dimHeight;
+    const nextU = (field === "dimUnit" ? val : draft.dimUnit) as "cm" | "mm" | "m";
+    const cbm = computeCbmFromDimensions(nextL, nextW, nextH, nextU);
+    if (cbm !== null) {
+      onUpdate("volumeCbm", String(cbm));
     }
   };
 
@@ -215,6 +305,15 @@ export function NewRequestManualAndPackingForm({
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
         {/* LEFT FORM COLUMN */}
         <div className="flex-1 lg:overflow-y-auto p-5 sm:p-[24px] space-y-[18px]">
+          {isLimitReached && (
+            <div className="rounded-[12px] bg-[#fffbeb] border border-[#f5d08b] px-4 py-3 text-[13px] font-semibold text-[#8a5a00]">
+              {t(
+                `Monthly limit reached (${monthlyLimit}/${monthlyLimit} non-converted requests). You can still save this request as a draft and submit once an active request converts or your limit resets.`,
+                `تم بلوغ الحد الشهري (${monthlyLimit}/${monthlyLimit} طلبات غير محوّلة). يمكنك حفظ هذا الطلب كمسودة وإرساله فور اعتماد أحد طلباتك أو تجديد الرصيد.`
+              )}
+            </div>
+          )}
+
           {showValidationErrors && !completeness.isComplete && (
             <div className="rounded-[12px] bg-[#fef2f2] border border-[#fecaca] px-4 py-3 text-[13px] font-semibold text-[#b42318]">
               {t(
@@ -243,11 +342,12 @@ export function NewRequestManualAndPackingForm({
               <input
                 ref={replaceInputRef}
                 type="file"
-                accept=".pdf,.xlsx,.xls,.csv,.png,.jpg"
+                accept=".pdf,.xlsx,.xls,.csv,.txt,.json,.png,.jpg,.jpeg"
                 className="hidden"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
-                  if (f) onReplacePackingFile(f.name);
+                  if (f) onReplacePackingFile(f);
+                  e.target.value = "";
                 }}
               />
               <div className="rounded-[12px] bg-[#ecfdf3] border border-[#a6f4c5] px-4 py-3 flex items-center justify-between gap-3">
@@ -257,13 +357,18 @@ export function NewRequestManualAndPackingForm({
                   </span>
                   <div className="min-w-0">
                     <p className="text-[13.5px] font-bold text-[#061426] truncate">
-                      {draft.packingListFileName || "PL_Atlas_Homeware_Oct.pdf"}
+                      {draft.packingListFileName || "Packing_List.csv"}
                     </p>
                     <p className="text-[12px] font-semibold text-[#13734d]">
-                      {t(
-                        "Packing list read · details filled below",
-                        "تمت قراءة قائمة التعبئة وتعبئة التفاصيل"
-                      )}
+                      {draft.packingListExtracted
+                        ? t(
+                            `Auto-extracted (${draft.packingListExtractedFields.join(", ") || "cargo details"}) · Containers & payment terms must be confirmed manually`,
+                            `تم استخراج البيانات تلقائياً (${draft.packingListExtractedFields.join("، ") || "تفاصيل البضاعة"}) · يرجى تأكيد الحاويات وشروط الدفع يدوياً`
+                          )
+                        : t(
+                            "File attached for operations review · please confirm route, cargo & container details below",
+                            "تم إرفاق الملف لمراجعة فريق العمليات · يرجى استكمال تفاصيل المسار والبضاعة والحاويات أدناه"
+                          )}
                     </p>
                   </div>
                 </div>
@@ -656,14 +761,15 @@ export function NewRequestManualAndPackingForm({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {/* Row 1: Company Location + Destination Type */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-[12px] font-bold text-[#061426] mb-1">
                     {t("Company location", "موقع الشركة")} *
                   </label>
                   <select
                     value={draft.companyLocation}
-                    onChange={(e) => onUpdate("companyLocation", e.target.value)}
+                    onChange={(e) => handleCompanyLocationChange(e.target.value)}
                     className="w-full h-[38px] px-3 rounded-[8px] border border-[#c9d5e6] bg-white text-[13px] font-semibold text-[#061426]"
                   >
                     {ALL_WORLD_COUNTRIES.map((c) => (
@@ -681,7 +787,11 @@ export function NewRequestManualAndPackingForm({
                   <div className="grid grid-cols-2 p-1 rounded-[8px] bg-[#edf2f8] h-[38px]">
                     <button
                       type="button"
-                      onClick={() => onUpdate("destinationType", "port")}
+                      onClick={() => {
+                        onUpdate("destinationType", "port");
+                        onUpdate("destinationLocation", "");
+                        onUpdate("destinationCodes", []);
+                      }}
                       className={`rounded-[6px] text-[12px] font-bold transition-colors cursor-pointer ${
                         draft.destinationType === "port"
                           ? "bg-white text-[#061426] shadow-2xs"
@@ -690,11 +800,17 @@ export function NewRequestManualAndPackingForm({
                     >
                       {draft.freightMode === "air"
                         ? t("Airport", "مطار")
-                        : t("Seaport", "ميناء")}
+                        : draft.freightMode === "road"
+                        ? t("Arrival hub / city", "مدينة / نقطة وصول")
+                        : t("Seaport", "ميناء بحري")}
                     </button>
                     <button
                       type="button"
-                      onClick={() => onUpdate("destinationType", "address")}
+                      onClick={() => {
+                        onUpdate("destinationType", "address");
+                        onUpdate("destinationLocation", "");
+                        onUpdate("destinationCodes", []);
+                      }}
                       className={`rounded-[6px] text-[12px] font-bold transition-colors cursor-pointer ${
                         draft.destinationType === "address"
                           ? "bg-white text-[#061426] shadow-2xs"
@@ -705,64 +821,175 @@ export function NewRequestManualAndPackingForm({
                     </button>
                   </div>
                 </div>
-
-                <div>
-                  <label className="block text-[12px] font-bold text-[#061426] mb-1">
-                    {t("Destination port / city", "ميناء / مدينة الوصول")} *
-                  </label>
-                  <input
-                    type="text"
-                    value={draft.destinationLocation}
-                    onChange={(e) => onUpdate("destinationLocation", e.target.value)}
-                    placeholder={t("e.g. Alexandria Port", "مثال: ميناء الإسكندرية")}
-                    className={`w-full h-[38px] px-3 rounded-[8px] border text-[13px] font-semibold text-[#061426] focus:outline-none ${
-                      hasError("destinationLocation")
-                        ? "border-rose-500 bg-rose-50/40"
-                        : "border-[#c9d5e6] focus:border-[#0062e6]"
-                    }`}
-                  />
-                </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-[12px] font-bold text-[#061426] mb-1">
-                    {t("Origin port / city", "ميناء / مدينة التحميل")} *
-                  </label>
-                  <input
-                    type="text"
-                    value={draft.originLocation}
-                    onChange={(e) => onUpdate("originLocation", e.target.value)}
-                    placeholder={t("e.g. Shanghai Port, China", "مثال: ميناء شنغهاي، الصين")}
-                    className={`w-full h-[38px] px-3 rounded-[8px] border text-[13px] font-semibold text-[#061426] focus:outline-none ${
-                      hasError("originLocation")
-                        ? "border-rose-500 bg-rose-50/40"
-                        : "border-[#c9d5e6] focus:border-[#0062e6]"
-                    }`}
-                  />
-                </div>
+              {/* Row 2: Origin Country + Dynamic Origin Seaports / Airports / Cities */}
+              {(() => {
+                const originCountryObj = ALL_WORLD_COUNTRIES.find(
+                  (c) => c.code === draft.originCountry
+                );
+                const destCountryObj = ALL_WORLD_COUNTRIES.find(
+                  (c) => c.code === draft.destinationCountry
+                );
+                const originLocType =
+                  draft.freightMode === "air"
+                    ? "airport"
+                    : draft.freightMode === "road"
+                    ? "city"
+                    : "port";
+                const destLocType =
+                  draft.destinationType === "address" || draft.freightMode === "road"
+                    ? "city"
+                    : draft.freightMode === "air"
+                    ? "airport"
+                    : "port";
 
-                <div>
-                  <label className="block text-[12px] font-bold text-[#061426] mb-1">
-                    {t("Supplier contract / Incoterm", "شرط التسليم (Incoterm)")} *
-                  </label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {INCOTERMS.map((inc) => (
-                      <button
-                        key={inc}
-                        type="button"
-                        onClick={() => onUpdate("incoterm", inc)}
-                        className={`h-[32px] px-3 rounded-[7px] text-[12px] font-bold border transition-colors cursor-pointer ${
-                          draft.incoterm === inc
-                            ? "border-[#0062e6] bg-[#e8f1ff] text-[#0050c4]"
-                            : "border-[#d0d9e6] bg-white text-[#33445c] hover:bg-slate-50"
-                        }`}
-                      >
-                        {inc}
-                      </button>
-                    ))}
+                return (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {/* Origin Block */}
+                    <div className="space-y-2.5 p-3 rounded-[12px] bg-[#f8fafd] border border-[#e2e8f0]">
+                      <div>
+                        <label className="block text-[12px] font-bold text-[#061426] mb-1">
+                          {t("Origin country", "دولة التحميل / المنشأ")} *
+                        </label>
+                        <select
+                          value={draft.originCountry}
+                          onChange={(e) => {
+                            onUpdate("originCountry", e.target.value);
+                            onUpdate("originLocation", "");
+                            onUpdate("originCodes", []);
+                          }}
+                          className="w-full h-[38px] px-3 rounded-[8px] border border-[#c9d5e6] bg-white text-[13px] font-semibold text-[#061426]"
+                        >
+                          {ALL_WORLD_COUNTRIES.map((c) => (
+                            <option key={c.code} value={c.code}>
+                              {t(c.en, c.ar)}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[12px] font-bold text-[#061426] mb-1">
+                          {originLocType === "airport"
+                            ? t("Origin airport(s)", "مطار / مطارات التحميل")
+                            : originLocType === "city"
+                            ? t("Origin city / pickup point", "مدينة / نقطة التحميل")
+                            : t("Origin seaport(s)", "ميناء / موانئ التحميل")}{" "}
+                          *
+                        </label>
+                        <PortAirportPicker
+                          countryCode={draft.originCountry}
+                          countryEnName={originCountryObj?.en}
+                          locationType={originLocType}
+                          value={draft.originLocation}
+                          onChange={(val, codes) => {
+                            onUpdate("originLocation", val);
+                            if (codes) onUpdate("originCodes", codes);
+                          }}
+                          placeholder={
+                            originLocType === "airport"
+                              ? t("Search airports in selected country…", "ابحث في مطارات الدولة المختارة…")
+                              : originLocType === "city"
+                              ? t("Search city or type pickup address…", "ابحث عن مدينة أو اكتب عنوان التحميل…")
+                              : t("Search seaports in selected country…", "ابحث في موانئ الدولة المختارة…")
+                          }
+                          hasError={hasError("originLocation")}
+                          multiSelect={originLocType !== "city"}
+                          maxSelections={3}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Destination Block */}
+                    <div className="space-y-2.5 p-3 rounded-[12px] bg-[#f8fafd] border border-[#e2e8f0]">
+                      <div>
+                        <label className="block text-[12px] font-bold text-[#061426] mb-1">
+                          {t("Destination country", "دولة الوصول / الوجهة")} *
+                        </label>
+                        <select
+                          value={draft.destinationCountry}
+                          onChange={(e) => {
+                            onUpdate("destinationCountry", e.target.value);
+                            onUpdate("destinationLocation", "");
+                            onUpdate("destinationCodes", []);
+                          }}
+                          className="w-full h-[38px] px-3 rounded-[8px] border border-[#c9d5e6] bg-white text-[13px] font-semibold text-[#061426]"
+                        >
+                          {ALL_WORLD_COUNTRIES.map((c) => (
+                            <option key={c.code} value={c.code}>
+                              {t(c.en, c.ar)}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[12px] font-bold text-[#061426] mb-1">
+                          {draft.destinationType === "address"
+                            ? t("Final delivery address / city", "عنوان التسليم النهائي / المدينة")
+                            : destLocType === "airport"
+                            ? t("Destination airport(s)", "مطار / مطارات الوصول")
+                            : destLocType === "city"
+                            ? t("Destination city / hub", "مدينة / نقطة الوصول")
+                            : t("Destination seaport(s)", "ميناء / موانئ الوصول")}{" "}
+                          *
+                        </label>
+                        <PortAirportPicker
+                          countryCode={draft.destinationCountry}
+                          countryEnName={destCountryObj?.en}
+                          locationType={destLocType}
+                          value={draft.destinationLocation}
+                          onChange={(val, codes) => {
+                            onUpdate("destinationLocation", val);
+                            if (codes) onUpdate("destinationCodes", codes);
+                          }}
+                          placeholder={
+                            draft.destinationType === "address"
+                              ? t("Type city or final delivery address…", "اكتب المدينة أو عنوان التسليم النهائي…")
+                              : destLocType === "airport"
+                              ? t("Search airports in selected country…", "ابحث في مطارات الدولة المختارة…")
+                              : t("Search seaports in selected country…", "ابحث في موانئ الدولة المختارة…")
+                          }
+                          hasError={hasError("destinationLocation")}
+                          multiSelect={draft.destinationType !== "address" && destLocType !== "city"}
+                          maxSelections={3}
+                        />
+                      </div>
+                    </div>
                   </div>
+                );
+              })()}
+
+              {/* Row 3: Dynamic Mode/Direction Incoterms + Live Explanation */}
+              <div>
+                <label className="block text-[12px] font-bold text-[#061426] mb-1.5">
+                  {t("Supplier contract / Incoterm", "شرط التسليم (Incoterm)")} *
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {allowedIncoterms.map((inc) => (
+                    <button
+                      key={inc}
+                      type="button"
+                      onClick={() => onUpdate("incoterm", inc)}
+                      className={`h-[32px] px-3 rounded-[7px] text-[12px] font-bold border transition-colors cursor-pointer ${
+                        draft.incoterm === inc
+                          ? "border-[#0062e6] bg-[#e8f1ff] text-[#0050c4]"
+                          : "border-[#d0d9e6] bg-white text-[#33445c] hover:bg-slate-50"
+                      }`}
+                    >
+                      {inc}
+                    </button>
+                  ))}
                 </div>
+                {draft.incoterm && INCOTERM_HELP[draft.incoterm] && (
+                  <p className="mt-1.5 text-[11.5px] font-medium text-[#4e5e75]">
+                    <span className="font-bold text-[#1d4f91]">{draft.incoterm}:</span>{" "}
+                    {isArabic
+                      ? INCOTERM_HELP[draft.incoterm].ar
+                      : INCOTERM_HELP[draft.incoterm].en}
+                  </p>
+                )}
               </div>
             </div>
           )}
@@ -893,84 +1120,275 @@ export function NewRequestManualAndPackingForm({
                       )}
                     </div>
                   ))}
+                  {/* FCL Extras: Requested Free Time + Overweight */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div>
+                      <label className="block text-[12px] font-bold text-[#061426] mb-1">
+                        {t("Requested free time (days, optional)", "أيام السماح المطلوبة (اختياري)")}
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={draft.freeTimeDays}
+                        onChange={(e) => onUpdate("freeTimeDays", e.target.value)}
+                        placeholder="e.g. 14"
+                        className="w-full h-[36px] px-3 rounded-[8px] border border-[#c9d5e6] text-[13px] font-mono text-[#061426]"
+                      />
+                    </div>
+                    <label className="flex items-center justify-between gap-2 px-3 h-[36px] mt-auto rounded-[8px] border border-[#dce4ef] bg-[#f8fafd] cursor-pointer">
+                      <span className="text-[12.5px] font-bold text-[#061426]">
+                        {t("Overweight container cargo", "حمولة زائدة للكونتينر (Overweight)")}
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={draft.overweight}
+                        onChange={(e) => onUpdate("overweight", e.target.checked)}
+                        className="w-4 h-4 accent-[#0062e6]"
+                      />
+                    </label>
+                  </div>
                 </div>
               )}
 
-              {/* Road FTL Truck Type */}
+              {/* Road FTL Truck Type + Pickup / Delivery Dates */}
               {draft.freightMode === "road" && draft.shipmentSubtype === "FTL" && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-[12px] font-bold text-[#061426] mb-1">
-                      {t("Truck type", "نوع الشاحنة")}
-                    </label>
-                    <select
-                      value={draft.truckType}
-                      onChange={(e) => onUpdate("truckType", e.target.value)}
-                      className="w-full h-[38px] px-3 rounded-[8px] border border-[#c9d5e6] bg-white text-[13px] font-semibold text-[#061426]"
-                    >
-                      <option value="Curtainsider">Curtainsider</option>
-                      <option value="Box truck">Box truck</option>
-                      <option value="Flatbed">Flatbed</option>
-                      <option value="Reefer truck">Reefer truck</option>
-                    </select>
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-[12px] font-bold text-[#061426] mb-1">
+                        {t("Truck type", "نوع الشاحنة")}
+                      </label>
+                      <select
+                        value={draft.truckType}
+                        onChange={(e) => onUpdate("truckType", e.target.value)}
+                        className="w-full h-[38px] px-3 rounded-[8px] border border-[#c9d5e6] bg-white text-[13px] font-semibold text-[#061426]"
+                      >
+                        <option value="Curtainsider">Curtainsider</option>
+                        <option value="Box truck">Box truck</option>
+                        <option value="Flatbed">Flatbed</option>
+                        <option value="Reefer truck">Reefer truck</option>
+                        <option value="Lowbed">Lowbed (Oversized)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[12px] font-bold text-[#061426] mb-1">
+                        {t("Gross weight (kg)", "الوزن الإجمالي (كجم)")}
+                      </label>
+                      <input
+                        type="number"
+                        value={draft.weightKg}
+                        onChange={(e) => onUpdate("weightKg", e.target.value)}
+                        placeholder="2100"
+                        className="w-full h-[38px] px-3 rounded-[8px] border border-[#c9d5e6] text-[13px] font-mono text-[#061426]"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-[12px] font-bold text-[#061426] mb-1">
-                      {t("Gross weight (kg)", "الوزن الإجمالي (كجم)")}
-                    </label>
-                    <input
-                      type="number"
-                      value={draft.weightKg}
-                      onChange={(e) => onUpdate("weightKg", e.target.value)}
-                      placeholder="2100"
-                      className="w-full h-[38px] px-3 rounded-[8px] border border-[#c9d5e6] text-[13px] font-mono text-[#061426]"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-[12px] font-bold text-[#061426] mb-1">
+                        {t("Required pickup date (optional)", "تاريخ التحميل المطلوب (اختياري)")}
+                      </label>
+                      <input
+                        type="date"
+                        value={draft.pickupDate}
+                        onChange={(e) => onUpdate("pickupDate", e.target.value)}
+                        className="w-full h-[36px] px-3 rounded-[8px] border border-[#c9d5e6] text-[13px] font-semibold text-[#061426]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[12px] font-bold text-[#061426] mb-1">
+                        {t("Required delivery date (optional)", "تاريخ التسليم المطلوب (اختياري)")}
+                      </label>
+                      <input
+                        type="date"
+                        value={draft.deliveryDate}
+                        onChange={(e) => onUpdate("deliveryDate", e.target.value)}
+                        className="w-full h-[36px] px-3 rounded-[8px] border border-[#c9d5e6] text-[13px] font-semibold text-[#061426]"
+                      />
+                    </div>
                   </div>
                 </div>
               )}
 
-              {/* Air / LCL / LTL Weight & CBM */}
+              {/* Air / LCL / LTL Weight, Dimensions → CBM, Packaging & Priority */}
               {(draft.freightMode === "air" ||
                 draft.shipmentSubtype === "LCL" ||
                 draft.shipmentSubtype === "LTL") && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div>
-                    <label className="block text-[12px] font-bold text-[#061426] mb-1">
-                      {t("Actual weight (kg)", "الوزن الفعلي (كجم)")} *
-                    </label>
-                    <input
-                      type="number"
-                      value={draft.weightKg}
-                      onChange={(e) => onUpdate("weightKg", e.target.value)}
-                      placeholder="320"
-                      className={`w-full h-[38px] px-3 rounded-[8px] border text-[13px] font-mono text-[#061426] ${
-                        hasError("weightKg")
-                          ? "border-rose-500 bg-rose-50/40"
-                          : "border-[#c9d5e6]"
-                      }`}
-                    />
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-[12px] font-bold text-[#061426] mb-1">
+                        {t("Actual weight (kg)", "الوزن الفعلي (كجم)")} *
+                      </label>
+                      <input
+                        type="number"
+                        value={draft.weightKg}
+                        onChange={(e) => onUpdate("weightKg", e.target.value)}
+                        placeholder="320"
+                        className={`w-full h-[38px] px-3 rounded-[8px] border text-[13px] font-mono text-[#061426] ${
+                          hasError("weightKg")
+                            ? "border-rose-500 bg-rose-50/40"
+                            : "border-[#c9d5e6]"
+                        }`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[12px] font-bold text-[#061426] mb-1">
+                        {t("Volume (CBM)", "الحجم (متر مكعب CBM)")}
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={draft.volumeCbm}
+                        onChange={(e) => onUpdate("volumeCbm", e.target.value)}
+                        placeholder="0.96"
+                        className="w-full h-[38px] px-3 rounded-[8px] border border-[#c9d5e6] text-[13px] font-mono text-[#061426]"
+                      />
+                    </div>
+                    {draft.freightMode === "air" ? (
+                      <div className="rounded-[10px] bg-[#eff6ff] border border-[#cde0fc] px-3 py-2 flex flex-col justify-center">
+                        <span className="text-[11px] font-bold text-[#1d4f91]">
+                          {t("Chargeable weight", "الوزن القابل للشحن")}
+                        </span>
+                        <span className="text-[15px] font-extrabold font-mono text-[#061426]">
+                          {airChargeableKg ? `${airChargeableKg} kg` : "—"}
+                        </span>
+                      </div>
+                    ) : (
+                      <div>
+                        <label className="block text-[12px] font-bold text-[#061426] mb-1">
+                          {t("Packaging type", "نوع التعبئة")}
+                        </label>
+                        <select
+                          value={draft.packagingType}
+                          onChange={(e) =>
+                            onUpdate(
+                              "packagingType",
+                              e.target.value as NewRequestDraftState["packagingType"]
+                            )
+                          }
+                          className="w-full h-[38px] px-3 rounded-[8px] border border-[#c9d5e6] bg-white text-[13px] font-semibold text-[#061426]"
+                        >
+                          <option value="">{t("Select…", "اختر…")}</option>
+                          <option value="Pallets">{t("Pallets", "بالتات")}</option>
+                          <option value="Cartons">{t("Cartons", "كراتين")}</option>
+                          <option value="Crates">{t("Crates / Boxes", "صناديق خشبية")}</option>
+                          <option value="Drums">{t("Drums", "براميل")}</option>
+                        </select>
+                      </div>
+                    )}
                   </div>
-                  <div>
-                    <label className="block text-[12px] font-bold text-[#061426] mb-1">
-                      {t("Volume (CBM)", "الحجم (متر مكعب CBM)")}
+
+                  {/* Dimensions L × W × H (auto-computes CBM & Air Chargeable Weight) */}
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 p-3 rounded-[10px] bg-[#f8fafd] border border-[#e2e8f0]">
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#4e5e75] mb-1">
+                        {t("Length (L)", "الطول")}
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={draft.dimLength}
+                        onChange={(e) => handleDimensionChange("dimLength", e.target.value)}
+                        placeholder="120"
+                        className="w-full h-[34px] px-2.5 rounded-[7px] border border-[#c9d5e6] bg-white text-[12.5px] font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#4e5e75] mb-1">
+                        {t("Width (W)", "العرض")}
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={draft.dimWidth}
+                        onChange={(e) => handleDimensionChange("dimWidth", e.target.value)}
+                        placeholder="80"
+                        className="w-full h-[34px] px-2.5 rounded-[7px] border border-[#c9d5e6] bg-white text-[12.5px] font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#4e5e75] mb-1">
+                        {t("Height (H)", "الارتفاع")}
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={draft.dimHeight}
+                        onChange={(e) => handleDimensionChange("dimHeight", e.target.value)}
+                        placeholder="100"
+                        className="w-full h-[34px] px-2.5 rounded-[7px] border border-[#c9d5e6] bg-white text-[12.5px] font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#4e5e75] mb-1">
+                        {t("Unit", "الوحدة")}
+                      </label>
+                      <select
+                        value={draft.dimUnit}
+                        onChange={(e) => handleDimensionChange("dimUnit", e.target.value)}
+                        className="w-full h-[34px] px-2 rounded-[7px] border border-[#c9d5e6] bg-white text-[12.5px] font-bold"
+                      >
+                        <option value="cm">cm</option>
+                        <option value="mm">mm</option>
+                        <option value="m">m</option>
+                      </select>
+                    </div>
+                    <label className="flex items-center justify-between gap-2 px-2.5 h-[34px] mt-auto rounded-[7px] border border-[#dce4ef] bg-white cursor-pointer">
+                      <span className="text-[11.5px] font-bold text-[#061426]">
+                        {t("Stackable", "قابل للرص")}
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={draft.stackable}
+                        onChange={(e) => onUpdate("stackable", e.target.checked)}
+                        className="w-3.5 h-3.5 accent-[#0062e6]"
+                      />
                     </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={draft.volumeCbm}
-                      onChange={(e) => onUpdate("volumeCbm", e.target.value)}
-                      placeholder="0.96"
-                      className="w-full h-[38px] px-3 rounded-[8px] border border-[#c9d5e6] text-[13px] font-mono text-[#061426]"
-                    />
                   </div>
+
+                  {/* Air Priority selector */}
                   {draft.freightMode === "air" && (
-                    <div className="rounded-[10px] bg-[#eff6ff] border border-[#cde0fc] px-3 py-2 flex flex-col justify-center">
-                      <span className="text-[11px] font-bold text-[#1d4f91]">
-                        {t("Chargeable weight", "الوزن القابل للشحن")}
-                      </span>
-                      <span className="text-[15px] font-extrabold font-mono text-[#061426]">
-                        {airChargeableKg ? `${airChargeableKg} kg` : "—"}
-                      </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[12px] font-bold text-[#061426] mb-1">
+                          {t("Air service priority", "أولوية الشحن الجوي")}
+                        </label>
+                        <select
+                          value={draft.airPriority}
+                          onChange={(e) =>
+                            onUpdate(
+                              "airPriority",
+                              e.target.value as NewRequestDraftState["airPriority"]
+                            )
+                          }
+                          className="w-full h-[36px] px-3 rounded-[8px] border border-[#c9d5e6] bg-white text-[13px] font-semibold"
+                        >
+                          <option value="high">{t("High / Express", "سريع (Express)")}</option>
+                          <option value="medium">{t("Medium / Standard", "قياسي (Standard)")}</option>
+                          <option value="low">{t("Low / Deferred", "اقتصادي (Deferred)")}</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[12px] font-bold text-[#061426] mb-1">
+                          {t("Packaging type", "نوع التعبئة")}
+                        </label>
+                        <select
+                          value={draft.packagingType}
+                          onChange={(e) =>
+                            onUpdate(
+                              "packagingType",
+                              e.target.value as NewRequestDraftState["packagingType"]
+                            )
+                          }
+                          className="w-full h-[36px] px-3 rounded-[8px] border border-[#c9d5e6] bg-white text-[13px] font-semibold"
+                        >
+                          <option value="">{t("Select…", "اختر…")}</option>
+                          <option value="Pallets">{t("Pallets", "بالتات")}</option>
+                          <option value="Cartons">{t("Cartons", "كراتين")}</option>
+                          <option value="Crates">{t("Crates / Boxes", "صناديق")}</option>
+                        </select>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -995,8 +1413,12 @@ export function NewRequestManualAndPackingForm({
                       type="text"
                       value={draft.dgUnClass}
                       onChange={(e) => onUpdate("dgUnClass", e.target.value)}
-                      placeholder={t("UN Number / IMO Class (e.g. UN 1993 · Class 3)", "رقم UN / فئة الخطورة")}
-                      className="w-full h-[34px] px-3 rounded-[7px] border border-[#c9d5e6] text-[12.5px]"
+                      placeholder={t("UN Number / IMO Class (e.g. UN 1993 · Class 3) *", "رقم UN / فئة الخطورة *")}
+                      className={`w-full h-[34px] px-3 rounded-[7px] border text-[12.5px] ${
+                        hasError("dgUnClass")
+                          ? "border-rose-500 bg-rose-50/40"
+                          : "border-[#c9d5e6]"
+                      }`}
                     />
                   )}
                 </div>
@@ -1018,8 +1440,12 @@ export function NewRequestManualAndPackingForm({
                       type="text"
                       value={draft.temperatureC}
                       onChange={(e) => onUpdate("temperatureC", e.target.value)}
-                      placeholder={t("Required temperature °C (e.g. +2°C to +8°C)", "درجة الحرارة المطلوبة (°C)")}
-                      className="w-full h-[34px] px-3 rounded-[7px] border border-[#c9d5e6] text-[12.5px]"
+                      placeholder={t("Required temperature °C (e.g. +2°C to +8°C) *", "درجة الحرارة المطلوبة (°C) *")}
+                      className={`w-full h-[34px] px-3 rounded-[7px] border text-[12.5px] ${
+                        hasError("temperatureC")
+                          ? "border-rose-500 bg-rose-50/40"
+                          : "border-[#c9d5e6]"
+                      }`}
                     />
                   )}
                 </div>
@@ -1070,39 +1496,65 @@ export function NewRequestManualAndPackingForm({
                   <label className="block text-[12px] font-bold text-[#061426] mb-1">
                     {t("Payment terms", "شروط الدفع")}
                   </label>
-                  <select
-                    value={draft.paymentTerms}
-                    onChange={(e) =>
-                      onUpdate(
-                        "paymentTerms",
-                        e.target.value as NewRequestDraftState["paymentTerms"]
-                      )
-                    }
-                    className="w-full h-[38px] px-3 rounded-[8px] border border-[#c9d5e6] bg-white text-[13px] font-semibold"
-                  >
-                    <option value="cash">{t("Cash", "كاش")}</option>
-                    <option value="credit">{t("Credit", "آجل")}</option>
-                  </select>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={draft.paymentTerms}
+                      onChange={(e) =>
+                        onUpdate(
+                          "paymentTerms",
+                          e.target.value as NewRequestDraftState["paymentTerms"]
+                        )
+                      }
+                      className="flex-1 h-[38px] px-3 rounded-[8px] border border-[#c9d5e6] bg-white text-[13px] font-semibold"
+                    >
+                      <option value="cash">{t("Cash", "كاش")}</option>
+                      <option value="credit">{t("Credit", "آجل")}</option>
+                    </select>
+                    {draft.paymentTerms === "credit" && (
+                      <input
+                        type="number"
+                        min={7}
+                        max={180}
+                        value={draft.creditDays}
+                        onChange={(e) => onUpdate("creditDays", e.target.value)}
+                        title={t("Credit days", "أيام الأجل")}
+                        placeholder="30d"
+                        className="w-[74px] h-[38px] px-2.5 rounded-[8px] border border-[#c9d5e6] bg-white text-[12.5px] font-mono font-bold text-[#061426]"
+                      />
+                    )}
+                  </div>
                 </div>
 
                 <div>
                   <label className="block text-[12px] font-bold text-[#061426] mb-1">
-                    {t("Bill of Lading", "بوليصة الشحن")}
+                    {draft.freightMode === "air"
+                      ? t("Air Waybill", "بوليصة الشحن الجوي")
+                      : draft.freightMode === "road"
+                      ? t("Road Waybill (CMR)", "بوليصة النقل البري")
+                      : t("Bill of Lading", "بوليصة الشحن")}
                   </label>
-                  <select
-                    value={draft.blType}
-                    onChange={(e) =>
-                      onUpdate(
-                        "blType",
-                        e.target.value as NewRequestDraftState["blType"]
-                      )
-                    }
-                    className="w-full h-[38px] px-3 rounded-[8px] border border-[#c9d5e6] bg-white text-[13px] font-semibold"
-                  >
-                    <option value="Original B/L">Original B/L</option>
-                    <option value="Telex Release">Telex Release</option>
-                    <option value="Sea Waybill">Sea Waybill</option>
-                  </select>
+                  {draft.freightMode === "sea" || !draft.freightMode ? (
+                    <select
+                      value={draft.blType}
+                      onChange={(e) =>
+                        onUpdate(
+                          "blType",
+                          e.target.value as NewRequestDraftState["blType"]
+                        )
+                      }
+                      className="w-full h-[38px] px-3 rounded-[8px] border border-[#c9d5e6] bg-white text-[13px] font-semibold"
+                    >
+                      <option value="Original B/L">Original B/L</option>
+                      <option value="Telex Release">Telex Release</option>
+                      <option value="Sea Waybill">Sea Waybill</option>
+                    </select>
+                  ) : (
+                    <div className="h-[38px] px-3 rounded-[8px] border border-[#e2e8f0] bg-[#f8fafd] flex items-center text-[12.5px] font-semibold text-[#4e5e75]">
+                      {draft.freightMode === "air"
+                        ? t("Standard Air Waybill (AWB)", "بوليصة شحن جوي قياسية (AWB)")
+                        : t("Standard Road Consignment Note", "مستند شحن بري (CMR)")}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1129,6 +1581,7 @@ export function NewRequestManualAndPackingForm({
         <NewRequestSummarySidebar
           draft={draft}
           completeness={completeness}
+          isLimitReached={isLimitReached}
           onReviewAndSubmit={onReviewAndSubmit}
           onSaveDraft={onSaveDraft}
         />

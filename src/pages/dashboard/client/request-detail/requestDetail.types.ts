@@ -1,11 +1,17 @@
 /**
  * @file src/pages/dashboard/client/request-detail/requestDetail.types.ts
- * @description Domain models & Figma showcase mappers for `Client / Request detail — Glass (EN + AR)`
+ * @description Domain models & Double-Blind safe mappers for `Client / Request detail — Glass (EN + AR)`
  *              (Figma Section 1154:129519).
+ *              - Strictly enforces Double-Blind identity isolation (never exposes providerCompany)
+ *              - Only exposes Admin-published quotes (`getClientVisibleQuotes`)
+ *              - Dynamically computes Lowest Price, Fastest Transit, Earliest ETD/Arrival, Longest Free Time
+ *              - Computes live offer Validity expiry (`isExpired` & `expiresInDays`)
  */
 
 import { RfqRecord } from "../../../../types/domain";
+import { ALL_WORLD_COUNTRIES } from "../../../../features/auth/domain/countries";
 import { ClientTransportMode } from "../home/clientHome.types";
+import { getClientVisibleQuotes } from "../shared/clientLogic";
 
 export const requestDetailAsset = (name: string) =>
   `${import.meta.env.BASE_URL}spider/request-detail/${name}`;
@@ -50,13 +56,14 @@ export interface CompareOfferModel {
   freeTimeDays: number;
   etdLabel: string;
   etdShort: string;
-  etdOffsetDays: number; // relative to axis start (28 Oct)
+  etdOffsetDays: number;
   arrivalLabel: string;
   arrivalShort: string;
   transitDays: number;
   serviceType: string;
   validUntil: string;
   expiresInDays?: number;
+  isExpired?: boolean;
   spaceConfirmed: boolean;
   noteEn: string;
   noteAr: string;
@@ -140,7 +147,7 @@ export const FIGMA_COMPARE_OFFERS: CompareOfferModel[] = [
     arrivalShort: "29 Nov",
     transitDays: 27,
     serviceType: "FCL · NVOCC",
-    validUntil: "5 Nov 2026",
+    validUntil: "2026-12-30",
     spaceConfirmed: false,
     noteEn: "Discharge is billed in EGP at destination.",
     noteAr: "تُحتسب رسوم التفريغ بالجنيه المصري عند الوصول.",
@@ -172,7 +179,7 @@ export const FIGMA_COMPARE_OFFERS: CompareOfferModel[] = [
     arrivalShort: "22 Nov",
     transitDays: 21,
     serviceType: "FCL · Liner",
-    validUntil: "4 Nov 2026",
+    validUntil: "2026-12-28",
     spaceConfirmed: true,
     noteEn: "Premium service with guaranteed loading.",
     noteAr: "خدمة مميزة مع ضمان التحميل على السفينة.",
@@ -206,7 +213,7 @@ export const FIGMA_COMPARE_OFFERS: CompareOfferModel[] = [
     arrivalShort: "22 Nov",
     transitDays: 23,
     serviceType: "FCL · Liner",
-    validUntil: "31 Oct 2026",
+    validUntil: "2026-12-22",
     expiresInDays: 6,
     spaceConfirmed: true,
     noteEn: "Weekly sailing; space confirmed for 3 containers.",
@@ -221,81 +228,222 @@ export function formatMoney(currency: string, amount: number): string {
   return `${currency} ${amount.toLocaleString("en-US")}`;
 }
 
+function evaluateValidity(validUntilRaw?: string): {
+  label: string;
+  isExpired: boolean;
+  expiresInDays?: number;
+} {
+  if (!validUntilRaw) {
+    return { label: "—", isExpired: false };
+  }
+  const parsed = new Date(validUntilRaw);
+  if (Number.isNaN(parsed.getTime())) {
+    return { label: validUntilRaw, isExpired: false };
+  }
+  const endOfDay = new Date(
+    parsed.getFullYear(),
+    parsed.getMonth(),
+    parsed.getDate(),
+    23,
+    59,
+    59
+  );
+  const diffDays = Math.ceil((endOfDay.getTime() - Date.now()) / 86_400_000);
+  const formatted = parsed.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  return {
+    label: formatted,
+    isExpired: diffDays < 0,
+    expiresInDays: diffDays >= 0 && diffDays <= 7 ? Math.max(1, diffDays) : undefined,
+  };
+}
+
+/** Dynamically computes comparative badges across a batch of client-facing offers. */
+function applyComparisonBadges(offers: CompareOfferModel[]): CompareOfferModel[] {
+  if (offers.length < 2) return offers;
+
+  const minTransit = Math.min(...offers.map((o) => o.transitDays));
+  const minEtd = Math.min(...offers.map((o) => o.etdOffsetDays));
+  const minArrival = Math.min(
+    ...offers.map((o) => o.etdOffsetDays + o.transitDays)
+  );
+  const maxFreeTime = Math.max(...offers.map((o) => o.freeTimeDays));
+
+  // Lowest price computed strictly per currency (no assumed FX conversion)
+  const minPriceByCurrency = new Map<string, { min: number; count: number }>();
+  for (const o of offers) {
+    const curr = o.freightCurrency.toUpperCase();
+    const prev = minPriceByCurrency.get(curr);
+    if (!prev) {
+      minPriceByCurrency.set(curr, { min: o.freightAmount, count: 1 });
+    } else {
+      minPriceByCurrency.set(curr, {
+        min: Math.min(prev.min, o.freightAmount),
+        count: prev.count + 1,
+      });
+    }
+  }
+
+  return offers.map((o) => {
+    const currStats = minPriceByCurrency.get(o.freightCurrency.toUpperCase());
+    return {
+      ...o,
+      isLowestPrice:
+        Boolean(currStats && currStats.count >= 2 && o.freightAmount === currStats.min),
+      isFastestTransit: o.transitDays === minTransit,
+      isEarliestEtd: o.etdOffsetDays === minEtd,
+      isEarliestArrival: o.etdOffsetDays + o.transitDays === minArrival,
+      isLongestFreeTime: o.freeTimeDays === maxFreeTime && maxFreeTime > 0,
+    };
+  });
+}
+
+function resolveCountryPair(code?: string, fallbackEn = "—", fallbackAr = "—") {
+  if (!code) return { en: fallbackEn, ar: fallbackAr };
+  const c = ALL_WORLD_COUNTRIES.find(
+    (x) =>
+      x.code.toUpperCase() === code.toUpperCase() ||
+      x.en.toLowerCase() === code.toLowerCase()
+  );
+  return c ? { en: c.en, ar: c.ar } : { en: code, ar: code };
+}
+
 export function buildRequestDetailData(
   rfqId: string,
-  liveRfq?: RfqRecord | null
+  liveRfq?: RfqRecord | null,
+  isDemoMode = false
 ): RequestDetailViewModel {
-  // Map live quotes if present, else use exact Figma showcase offers
-  const offers: CompareOfferModel[] =
-    liveRfq?.quotes && liveRfq.quotes.length > 0
-      ? liveRfq.quotes.map((q, idx) => {
-          const price = Number(q.sellingPrice || q.totalPrice || 5250);
-          const transit = Number(q.transitDays || 24);
+  const publishedQuotes = getClientVisibleQuotes(liveRfq);
+  const isShowcaseId =
+    isDemoMode &&
+    ["Quo-1056", "Req-1053", "Quo-1048", "CLD-1040", "RFQ-1061", "RFQ-1050", "RFQ-1049"].includes(
+      rfqId
+    );
+
+  // Build anonymized Double-Blind offers from Admin-published quotes only
+  const rawOffers: CompareOfferModel[] =
+    publishedQuotes.length > 0
+      ? publishedQuotes.map((q, idx) => {
+          const freightOnly = Number(
+            q.sellingPrice || q.freightRate || q.totalPrice || 0
+          );
+          const dischargeAmt = Number(q.destCharges || 0);
+          const transit = Number(q.transitDays || 18);
+          const validity = evaluateValidity(q.validUntil);
+          const modeUpper = (liveRfq?.shipmentType || liveRfq?.mode || "FCL").toUpperCase();
+
+          // Double-Blind rule: NEVER expose providerCompany / providerName to clients!
+          const anonymizedLine =
+            liveRfq?.mode === "air"
+              ? `Vetted Airline #${idx + 1}`
+              : liveRfq?.mode === "road"
+              ? `Vetted Fleet #${idx + 1}`
+              : `Vetted Carrier #${idx + 1}`;
+
+          const baseDate = new Date();
+          const etdDate = new Date(baseDate.getTime() + (3 + idx * 2) * 86_400_000);
+          const etaDate = new Date(etdDate.getTime() + transit * 86_400_000);
+          const fmtFull = (d: Date) =>
+            d.toLocaleDateString("en-GB", {
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+            });
+          const fmtShort = (d: Date) =>
+            d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+
+          const breakdown: ContainerBreakdownRow[] =
+            liveRfq?.shipment?.specific?.containers &&
+            liveRfq.shipment.specific.containers.length > 0
+              ? liveRfq.shipment.specific.containers.map((c) => {
+                  const qty = Number(c.quantity) || 1;
+                  const totalQty = liveRfq.shipment!.specific.containers!.reduce(
+                    (s, row) => s + (Number(row.quantity) || 1),
+                    0
+                  );
+                  const unit = Math.round(freightOnly / Math.max(1, totalQty));
+                  return {
+                    label: `${qty} × ${c.type}`,
+                    unitPrice: formatMoney(q.currency || "USD", unit),
+                    subtotal: formatMoney(q.currency || "USD", unit * qty),
+                  };
+                })
+              : [
+                  {
+                    label: liveRfq?.containerType || liveRfq?.weight || "Standard Freight",
+                    unitPrice: formatMoney(q.currency || "USD", freightOnly),
+                    subtotal: formatMoney(q.currency || "USD", freightOnly),
+                  },
+                ];
+
           return {
             id: q.id,
             indexNumber: idx + 1,
             labelEn: `Offer ${idx + 1}`,
             labelAr: `العرض ${idx + 1}`,
-            carrierCode: (q.providerCompany || "SP").slice(0, 2).toUpperCase(),
-            carrierName: q.providerCompany || "Vetted Carrier",
-            vesselName: "MSC Gülsün",
+            carrierCode: `O${idx + 1}`,
+            carrierName: anonymizedLine,
             freightCurrency: q.currency || "USD",
-            freightAmount: price,
-            freightSummary: `Freight · ${liveRfq.containerType || "Standard"}`,
-            dischargeCurrency: "USD",
-            dischargeAmount: 390,
-            containerBreakdown: [
-              {
-                label: liveRfq.containerType || "1 × 40' HC",
-                unitPrice: `${q.currency || "USD"} ${price.toLocaleString("en-US")}`,
-                subtotal: `${q.currency || "USD"} ${price.toLocaleString("en-US")}`,
-              },
-            ],
+            freightAmount: freightOnly,
+            freightSummary: `Freight · ${liveRfq?.containerType || liveRfq?.weight || "Standard"}`,
+            dischargeCurrency: q.currency || "USD",
+            dischargeAmount: dischargeAmt,
+            containerBreakdown: breakdown,
             isDirect: q.routingType === "direct",
-            transitViaEn: q.routingType === "direct" ? undefined : "Jeddah",
-            transitViaAr: q.routingType === "direct" ? undefined : "جدة",
+            transitViaEn: q.routingType === "direct" ? undefined : "Transit hub",
+            transitViaAr: q.routingType === "direct" ? undefined : "محطة ترانزيت",
             freeTimeDays: 14,
-            etdLabel: "1 Nov 2026",
-            etdShort: "1 Nov",
-            etdOffsetDays: 3 + idx,
-            arrivalLabel: "24 Nov 2026",
-            arrivalShort: "24 Nov",
+            etdLabel: fmtFull(etdDate),
+            etdShort: fmtShort(etdDate),
+            etdOffsetDays: 2 + idx * 2,
+            arrivalLabel: fmtFull(etaDate),
+            arrivalShort: fmtShort(etaDate),
             transitDays: transit,
-            serviceType: "FCL · Liner",
-            validUntil: q.validUntil || "5 Nov 2026",
+            serviceType: `${modeUpper} · ${q.routingType === "direct" ? "Direct" : "Transit"}`,
+            validUntil: validity.label,
+            expiresInDays: validity.expiresInDays,
+            isExpired: validity.isExpired,
             spaceConfirmed: true,
-            noteEn: "Reviewed by Spider operations team.",
-            noteAr: "تمت المراجعة بواسطة فريق عمليات Spider.",
-            isLowestPrice: idx === 0,
-            isFastestTransit: idx === 1,
+            noteEn: liveRfq?.adminNotes || "Reviewed by Spider brokerage team.",
+            noteAr: liveRfq?.adminNotes || "تمت المراجعة بواسطة فريق وساطة Spider.",
           };
         })
-      : FIGMA_COMPARE_OFFERS;
+      : isShowcaseId
+      ? FIGMA_COMPARE_OFFERS
+      : [];
 
-  // Determine lifecycle from ID or liveRfq status
-  let lifecycle: RequestDetailLifecycle = "offers_ready";
-  if (rfqId === "Req-1053") {
-    lifecycle = "clarification_required";
-  } else if (rfqId === "Quo-1048") {
-    lifecycle = "in_progress";
-  } else if (rfqId === "CLD-1040") {
-    lifecycle = "completed";
-  } else if (
-    rfqId === "RFQ-1061" ||
-    rfqId === "RFQ-1050" ||
-    rfqId === "RFQ-1049"
-  ) {
-    lifecycle = "processing";
-  } else if (liveRfq) {
+  const offers = applyComparisonBadges(rawOffers);
+
+  // Determine lifecycle accurately
+  let lifecycle: RequestDetailLifecycle = "processing";
+  if (liveRfq) {
     if (liveRfq.status === "completed") lifecycle = "completed";
     else if (liveRfq.status === "cancelled") lifecycle = "cancelled";
     else if (liveRfq.status === "expired") lifecycle = "expired";
+    else if (liveRfq.status === "client_declined_all") lifecycle = "all_declined";
+    else if (liveRfq.status === "clarification_required")
+      lifecycle = "clarification_required";
     else if (liveRfq.status === "in_progress") lifecycle = "in_progress";
     else if (liveRfq.status === "awarded" || liveRfq.status === "selected")
       lifecycle = "approved";
-    else if (liveRfq.status === "offers_sent" || (liveRfq.quotes?.length ?? 0) > 0)
-      lifecycle = "offers_ready";
-    else lifecycle = "processing";
+    else if (
+      (liveRfq.status === "offers_sent" || liveRfq.offersSentToClient) &&
+      offers.length > 0
+    ) {
+      lifecycle = offers.every((o) => o.isExpired) ? "expired" : "offers_ready";
+    } else {
+      lifecycle = "processing";
+    }
+  } else if (isShowcaseId) {
+    if (rfqId === "Req-1053") lifecycle = "clarification_required";
+    else if (rfqId === "Quo-1048") lifecycle = "in_progress";
+    else if (rfqId === "CLD-1040") lifecycle = "completed";
+    else if (rfqId === "RFQ-1061" || rfqId === "RFQ-1050" || rfqId === "RFQ-1049")
+      lifecycle = "processing";
+    else lifecycle = "offers_ready";
   }
 
   const modeRaw = (liveRfq?.mode || "sea").toLowerCase();
@@ -306,19 +454,64 @@ export function buildRequestDetailData(
       ? "road"
       : "sea";
 
+  const isExport =
+    liveRfq?.shipment?.common?.operationType === "export" ||
+    Boolean(liveRfq?.shipment?.common?.exportDepartureType) ||
+    rfqId === "RFQ-1050";
+
+  const rawSub = (
+    liveRfq?.shipmentType ||
+    liveRfq?.shipment?.specific?.shipmentType ||
+    ""
+  ).toUpperCase();
+  const subMode =
+    mode === "air"
+      ? "Air"
+      : mode === "road"
+      ? rawSub === "LTL"
+        ? "LTL"
+        : "FTL"
+      : rawSub === "LCL"
+      ? "LCL"
+      : "FCL";
+
+  const containerSummary =
+    liveRfq?.shipment?.specific?.containers &&
+    liveRfq.shipment.specific.containers.length > 0
+      ? liveRfq.shipment.specific.containers
+          .map((c) => `${c.quantity || 1} × ${c.type}`)
+          .join(" + ")
+      : liveRfq?.containerType;
+
+  const specsLabel =
+    containerSummary ||
+    (liveRfq?.weight && liveRfq.weight !== "0 kg" ? liveRfq.weight : undefined) ||
+    (rfqId === "Quo-1048" ? "1 × 40' GP" : "Standard cargo");
+
+  const origCountry = resolveCountryPair(
+    liveRfq?.originCode || liveRfq?.shipment?.legs?.[0]?.originCountryId,
+    isShowcaseId ? "China" : "Origin",
+    isShowcaseId ? "الصين" : "المنشأ"
+  );
+  const destCountry = resolveCountryPair(
+    liveRfq?.destinationCode || liveRfq?.shipment?.legs?.[0]?.destinationCountryId,
+    isShowcaseId ? "Egypt" : "Destination",
+    isShowcaseId ? "مصر" : "الوجهة"
+  );
+
   const milestones: TrackingMilestone[] = [
     {
       id: "booked",
       labelEn: "Booking confirmed",
       labelAr: "تأكيد الحجز",
-      dateLabel: "18 Oct 2026",
+      dateLabel: liveRfq?.createdAt ? liveRfq.createdAt.slice(0, 10) : "—",
       done: true,
     },
     {
       id: "atd",
       labelEn: "Departed (ATD)",
-      labelAr: "غادرت السفينة (ATD)",
-      dateLabel: "21 Oct 2026",
+      labelAr: "غادرت الشحنة (ATD)",
+      dateLabel: lifecycle === "in_progress" || lifecycle === "completed" ? "Confirmed" : "Pending",
       done: lifecycle === "in_progress" || lifecycle === "completed",
       current: lifecycle === "in_progress",
     },
@@ -326,21 +519,21 @@ export function buildRequestDetailData(
       id: "bl",
       labelEn: "B/L released",
       labelAr: "إصدار بوليصة الشحن",
-      dateLabel: lifecycle === "completed" ? "26 Oct 2026" : "25 Oct 2026",
+      dateLabel: lifecycle === "in_progress" || lifecycle === "completed" ? "Released" : "Pending",
       done: lifecycle === "in_progress" || lifecycle === "completed",
     },
     {
       id: "ata",
       labelEn: "Arrived (ATA)",
-      labelAr: "وصلت الميناء (ATA)",
-      dateLabel: lifecycle === "completed" ? "12 Nov 2026" : "Est. 12 Nov",
+      labelAr: "وصلت الوجهة (ATA)",
+      dateLabel: lifecycle === "completed" ? "Arrived" : "In transit",
       done: lifecycle === "completed",
     },
     {
       id: "done",
       labelEn: "Completed",
       labelAr: "مكتملة",
-      dateLabel: lifecycle === "completed" ? "14 Nov 2026" : undefined,
+      dateLabel: liveRfq?.completedAt ? liveRfq.completedAt.slice(0, 10) : undefined,
       done: lifecycle === "completed",
     },
   ];
@@ -350,43 +543,45 @@ export function buildRequestDetailData(
     code: liveRfq?.id || rfqId,
     lifecycle,
     mode,
-    direction: rfqId === "RFQ-1050" ? "Export" : "Import",
-    subMode: mode === "air" ? "Air" : mode === "road" ? "FTL" : "FCL",
-    specsLabel:
-      liveRfq?.containerType ||
-      (rfqId === "Quo-1048"
-        ? "1 × 40' GP"
-        : "2 × 40' HC + 1 × 20' GP"),
-    cargoEn: liveRfq?.cargo || "Furniture components",
-    cargoAr: liveRfq?.cargo || "مكونات أثاث",
-    totalWeight: liveRfq?.weight || "18,400 kg",
-    incoterm: "FOB",
-    cargoReadyDate: "28 Oct 2026",
-    originEn: liveRfq?.origin || (rfqId === "Quo-1048" ? "Ningbo Port" : "Shanghai Port"),
-    originAr: liveRfq?.origin || (rfqId === "Quo-1048" ? "ميناء نينغبو" : "ميناء شنغهاي"),
-    originCountryEn: "China",
-    originCountryAr: "الصين",
+    direction: isExport ? "Export" : "Import",
+    subMode,
+    specsLabel,
+    cargoEn: liveRfq?.cargo || (isShowcaseId ? "Furniture components" : "General cargo"),
+    cargoAr: liveRfq?.cargo || (isShowcaseId ? "مكونات أثاث" : "بضائع عامة"),
+    totalWeight: liveRfq?.weight && liveRfq.weight !== "0 kg" ? liveRfq.weight : "—",
+    incoterm: liveRfq?.incoterm || liveRfq?.shipment?.common?.incoterm || "FOB",
+    cargoReadyDate:
+      liveRfq?.ready || liveRfq?.shipment?.common?.ready || "—",
+    originEn:
+      liveRfq?.origin || (rfqId === "Quo-1048" ? "Ningbo Port" : "Shanghai Port"),
+    originAr:
+      liveRfq?.origin || (rfqId === "Quo-1048" ? "ميناء نينغبو" : "ميناء شنغهاي"),
+    originCountryEn: origCountry.en,
+    originCountryAr: origCountry.ar,
     destinationEn: liveRfq?.destination || "Alexandria Port",
     destinationAr: liveRfq?.destination || "ميناء الإسكندرية",
-    destinationCountryEn: "Egypt",
-    destinationCountryAr: "مصر",
+    destinationCountryEn: destCountry.en,
+    destinationCountryAr: destCountry.ar,
     routeSummaryEn:
-      liveRfq?.route || "From Shanghai Port or Ningbo Port to Alexandria Port",
+      liveRfq?.route ||
+      `From ${liveRfq?.origin || "Origin"} to ${liveRfq?.destination || "Destination"}`,
     routeSummaryAr:
-      liveRfq?.route || "من ميناء شنغهاي أو نينغبو إلى ميناء الإسكندرية",
+      liveRfq?.route ||
+      `من ${liveRfq?.origin || "المنشأ"} إلى ${liveRfq?.destination || "الوجهة"}`,
     offers,
     selectedOfferId:
       liveRfq?.selectedQuoteId ||
-      (lifecycle === "approved" || lifecycle === "in_progress" || lifecycle === "completed"
+      offers.find((o) =>
+        liveRfq?.quotes?.some((q) => q.id === o.id && q.status === "selected")
+      )?.id ||
+      (isShowcaseId &&
+      (lifecycle === "approved" || lifecycle === "in_progress" || lifecycle === "completed")
         ? offers[1]?.id || offers[0]?.id
         : undefined),
-    shippingLine: "Maersk Line",
-    vesselName: "Maersk Elba",
-    blNumber: "MAEU-269481024",
+    shippingLine: isShowcaseId ? "Maersk Line" : "Handled offline by EI Freight",
+    vesselName: isShowcaseId ? "Maersk Elba" : "Assigned upon booking",
+    blNumber: isShowcaseId ? "MAEU-269481024" : "Pending issuance",
     blReleased: lifecycle === "in_progress" || lifecycle === "completed",
-    atd: "21 Oct 2026",
-    eta: "12 Nov 2026",
-    ata: lifecycle === "completed" ? "12 Nov 2026" : undefined,
     milestones,
   };
 }

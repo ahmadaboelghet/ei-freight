@@ -27,16 +27,23 @@ import {
 } from "../home/clientHome.types";
 import { ClientRequestTicketCard } from "../home/ClientRequestTicketCard";
 import { LiveUpdatesPanel } from "../home/ClientHomeSidebar";
+import { mapSavedDraftToCard, SavedClientDraft } from "../shared/clientLogic";
 
 const myRequestsAsset = (name: string) =>
   `${import.meta.env.BASE_URL}spider/my-requests/${name}`;
 
 export interface SpiderMyRequestsViewProps {
   liveRfqs: RfqRecord[];
+  savedDrafts?: SavedClientDraft[];
+  notifications?: ClientLiveNotification[];
   isDemoMode?: boolean;
   onOpenRfq: (rfqId: string) => void;
+  onResumeDraft?: (draft: SavedClientDraft) => void;
+  onMarkNotificationRead?: (notifId: string) => void;
+  onMarkAllNotificationsRead?: () => void;
   onNewRequest: () => void;
   initialStage?: ClientStage | "all";
+  initialSearchQuery?: string;
 }
 
 type StageFilter = "all" | ClientStage;
@@ -51,15 +58,21 @@ type StatusFilter =
 
 export function SpiderMyRequestsView({
   liveRfqs,
+  savedDrafts = [],
+  notifications: propNotifications,
   isDemoMode = false,
   onOpenRfq,
+  onResumeDraft,
+  onMarkNotificationRead,
+  onMarkAllNotificationsRead,
   onNewRequest,
   initialStage = "all",
+  initialSearchQuery = "",
 }: SpiderMyRequestsViewProps) {
   const { isArabic, t } = useLanguage();
 
   const [activeStage, setActiveStage] = useState<StageFilter>(initialStage);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
   const [modeFilter, setModeFilter] = useState<ModeFilter>("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [needsActionOnly, setNeedsActionOnly] = useState(false);
@@ -70,9 +83,16 @@ export function SpiderMyRequestsView({
   const modeMenuRef = useRef<HTMLDivElement>(null);
   const statusMenuRef = useRef<HTMLDivElement>(null);
 
-  const [notifications, setNotifications] = useState<ClientLiveNotification[]>(() =>
+  const [fallbackNotifications, setFallbackNotifications] = useState<ClientLiveNotification[]>(() =>
     isDemoMode ? INITIAL_CLIENT_LIVE_NOTIFICATIONS : []
   );
+  const notifications = propNotifications ?? fallbackNotifications;
+
+  useEffect(() => {
+    if (initialSearchQuery) {
+      setSearchQuery(initialSearchQuery);
+    }
+  }, [initialSearchQuery]);
 
   // Close dropdown menus on outside click
   useEffect(() => {
@@ -91,22 +111,23 @@ export function SpiderMyRequestsView({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // Real accounts see ONLY their own live Firestore RFQs; demo mode merges Figma showcase cards
+  // Real accounts see ONLY their own live Firestore RFQs + local saved drafts; demo mode merges Figma showcase cards
   const allRequests = useMemo<ClientHomeRequestCardModel[]>(() => {
+    const draftCards = savedDrafts.map(mapSavedDraftToCard);
     if (!isDemoMode) {
-      return liveRfqs.map(mapRfqToClientCard);
+      return [...draftCards, ...liveRfqs.map(mapRfqToClientCard)];
     }
     const liveCards = liveRfqs
       .filter((r) => !r.id.startsWith("RFQ-1048"))
       .map(mapRfqToClientCard);
-    const merged = [...liveCards];
+    const merged = [...draftCards, ...liveCards];
     for (const item of FIGMA_CLIENT_HOME_REQUESTS) {
       if (!merged.some((m) => m.code === item.code)) {
         merged.push(item);
       }
     }
     return merged;
-  }, [liveRfqs, isDemoMode]);
+  }, [liveRfqs, savedDrafts, isDemoMode]);
 
   // Stage counts
   const stageCounts = useMemo(() => {
@@ -213,14 +234,22 @@ export function SpiderMyRequestsView({
   };
 
   const handleCardAction = (item: ClientHomeRequestCardModel) => {
+    if (item.isDraft && item.savedDraft && onResumeDraft) {
+      onResumeDraft(item.savedDraft);
+      return;
+    }
     onOpenRfq(item.rawRfq?.id || item.id);
   };
 
   const handleNotificationClick = (notif: ClientLiveNotification) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === notif.id ? { ...n, unread: false } : n))
-    );
-    onOpenRfq(notif.rfqId);
+    if (onMarkNotificationRead) {
+      onMarkNotificationRead(notif.id);
+    } else {
+      setFallbackNotifications((prev) =>
+        prev.map((n) => (n.id === notif.id ? { ...n, unread: false } : n))
+      );
+    }
+    if (notif.rfqId) onOpenRfq(notif.rfqId);
   };
 
   const modeLabelMap: Record<ClientTransportMode, string> = {
@@ -994,9 +1023,13 @@ export function SpiderMyRequestsView({
             notifications={notifications}
             onNotificationClick={handleNotificationClick}
             onViewAllNotifications={() => {
-              setNotifications((prev) =>
-                prev.map((n) => ({ ...n, unread: false }))
-              );
+              if (onMarkAllNotificationsRead) {
+                onMarkAllNotificationsRead();
+              } else {
+                setFallbackNotifications((prev) =>
+                  prev.map((n) => ({ ...n, unread: false }))
+                );
+              }
             }}
           />
         </aside>

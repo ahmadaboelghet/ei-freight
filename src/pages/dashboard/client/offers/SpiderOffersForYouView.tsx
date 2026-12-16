@@ -14,6 +14,8 @@
  */
 
 import React, { useState, useMemo, useRef, useEffect } from "react";
+import { collection, onSnapshot } from "firebase/firestore";
+import { db } from "../../../../config/firebase";
 import { useLanguage } from "../../../../contexts/LanguageContext";
 import { respondToCuratedOfferApi } from "../../../../services/clientBackendService";
 
@@ -199,6 +201,8 @@ const GLASS_CARD_STYLE: React.CSSProperties = {
 };
 
 export interface SpiderOffersForYouViewProps {
+  userId?: string;
+  isDemoMode?: boolean;
   onEditPreferences: () => void;
 }
 
@@ -284,6 +288,8 @@ function ChevronDownIcon({ open }: { open: boolean }) {
 // ── Main Component ───────────────────────────────────────────────────────────
 
 export function SpiderOffersForYouView({
+  userId,
+  isDemoMode = false,
   onEditPreferences,
 }: SpiderOffersForYouViewProps) {
   const { isArabic, t } = useLanguage();
@@ -293,11 +299,19 @@ export function SpiderOffersForYouView({
   const [sortOpen, setSortOpen] = useState(false);
   const sortRef = useRef<HTMLDivElement>(null);
 
+  const interestKey = `${INTEREST_STORAGE_KEY}_${userId || "demo"}`;
+  const dismissedKey = `${DISMISSED_STORAGE_KEY}_${userId || "demo"}`;
+
+  // Live Firestore curatedOffers for real accounts; Figma showcase offers in Demo Mode
+  const [liveOffers, setLiveOffers] = useState<CuratedOffer[]>(() =>
+    isDemoMode ? CURATED_OFFERS : []
+  );
+
   // Default state (Figma 4026:50687): all cards start with `I'm interested` / `Not relevant`;
   // clicking `I'm interested` transitions the card into `Interest sent` (Figma 4026:51043).
   const [interestedIds, setInterestedIds] = useState<string[]>(() => {
     try {
-      const raw = localStorage.getItem(INTEREST_STORAGE_KEY);
+      const raw = localStorage.getItem(interestKey);
       if (raw) return JSON.parse(raw) as string[];
     } catch {
       // ignore
@@ -307,13 +321,130 @@ export function SpiderOffersForYouView({
 
   const [dismissedIds, setDismissedIds] = useState<string[]>(() => {
     try {
-      const raw = localStorage.getItem(DISMISSED_STORAGE_KEY);
+      const raw = localStorage.getItem(dismissedKey);
       if (raw) return JSON.parse(raw) as string[];
     } catch {
       // ignore
     }
     return [];
   });
+
+  // Subscribe to Firestore curatedOffers & user's persisted responses when authenticated
+  useEffect(() => {
+    if (isDemoMode || !userId) {
+      setLiveOffers(CURATED_OFFERS);
+      return;
+    }
+
+    const unsubOffers = onSnapshot(
+      collection(db, "curatedOffers"),
+      (snap) => {
+        const mapped: CuratedOffer[] = [];
+        snap.docs.forEach((docSnap, idx) => {
+          const d = docSnap.data() as Record<string, unknown>;
+          const status = String(d.status || "published").toLowerCase();
+          if (status === "draft" || status === "rejected" || status === "archived") return;
+
+          // Respect targetClientIds if Admin distributed to specific clients
+          if (
+            Array.isArray(d.targetClientIds) &&
+            d.targetClientIds.length > 0 &&
+            !d.targetClientIds.includes(userId)
+          ) {
+            return;
+          }
+
+          const modeRaw = String(d.mode || "sea").toLowerCase();
+          const mode: OfferMode = modeRaw.includes("air")
+            ? "air"
+            : modeRaw.includes("road")
+            ? "road"
+            : "sea";
+          const validIso = String(d.validUntilIso || d.validUntil || "2026-12-31");
+          const daysLeft = Math.ceil(
+            (new Date(validIso).getTime() - Date.now()) / 86_400_000
+          );
+
+          mapped.push({
+            id: docSnap.id,
+            badgeTypeEn: String(d.badgeTypeEn || d.offerType || "Spot rate"),
+            badgeTypeAr: String(d.badgeTypeAr || d.offerType || "سعر فوري"),
+            isNew: Boolean(d.isNew ?? true),
+            mode,
+            modeLabelEn: String(d.modeLabelEn || `${mode.toUpperCase()} Freight`),
+            modeLabelAr: String(
+              d.modeLabelAr ||
+                (mode === "air" ? "شحن جوي" : mode === "road" ? "شحن بري" : "شحن بحري")
+            ),
+            originEn: String(d.originEn || d.origin || "Origin"),
+            originAr: String(d.originAr || d.origin || "المنشأ"),
+            destinationEn: String(d.destinationEn || d.destination || "Destination"),
+            destinationAr: String(d.destinationAr || d.destination || "الوجهة"),
+            facts: Array.isArray(d.facts) && d.facts.length === 3
+              ? (d.facts as [CuratedOfferFact, CuratedOfferFact, CuratedOfferFact])
+              : [
+                  {
+                    labelEn: "Capacity",
+                    labelAr: "السعة",
+                    valueEn: String(d.capacity || "Available"),
+                    valueAr: String(d.capacity || "متاح"),
+                  },
+                  {
+                    labelEn: "Departure",
+                    labelAr: "المغادرة",
+                    valueEn: String(d.etd || "Weekly"),
+                    valueAr: String(d.etd || "أسبوعي"),
+                  },
+                  {
+                    labelEn: "Transit",
+                    labelAr: "مدة الشحن",
+                    valueEn: String(d.transit || "—"),
+                    valueAr: String(d.transit || "—"),
+                  },
+                ],
+            priceUsd: Number(d.priceUsd || d.price || 0),
+            priceDisplay: String(d.priceDisplay || `USD ${Number(d.price || 0).toLocaleString("en-US")}`),
+            priceUnitEn: String(d.priceUnitEn || "per unit"),
+            priceUnitAr: String(d.priceUnitAr || "للوحدة"),
+            validUntilIso: validIso,
+            validityEn: String(d.validityEn || `Valid until ${validIso}`),
+            validityAr: String(d.validityAr || `صالح حتى ${validIso}`),
+            expiringSoon: daysLeft >= 0 && daysLeft <= 7,
+            noteEn: String(d.noteEn || d.notes || "Reviewed by Spider brokerage team."),
+            noteAr: String(d.noteAr || d.notes || "تمت المراجعة بواسطة فريق Spider."),
+            createdRank: idx + 1,
+          });
+        });
+        setLiveOffers(mapped);
+      },
+      () => {
+        setLiveOffers([]);
+      }
+    );
+
+    const unsubResponses = onSnapshot(
+      collection(db, "users", userId, "curatedOfferResponses"),
+      (snap) => {
+        const nextInt: string[] = [];
+        const nextDis: string[] = [];
+        snap.forEach((docSnap) => {
+          const d = docSnap.data() as { action?: string };
+          if (d.action === "interested") nextInt.push(docSnap.id);
+          else if (d.action === "dismissed") nextDis.push(docSnap.id);
+        });
+        setInterestedIds(nextInt);
+        setDismissedIds(nextDis);
+      },
+      () => {
+        // Fallback to localStorage state on offline error
+      }
+    );
+
+    return () => {
+      unsubOffers();
+      unsubResponses();
+    };
+  }, [isDemoMode, userId]);
 
   const [toast, setToast] = useState<{ message: string; undoId?: string } | null>(null);
   const toastTimer = useRef<number | null>(null);
@@ -340,7 +471,7 @@ export function SpiderOffersForYouView({
   const persistInterest = (next: string[]) => {
     setInterestedIds(next);
     try {
-      localStorage.setItem(INTEREST_STORAGE_KEY, JSON.stringify(next));
+      localStorage.setItem(interestKey, JSON.stringify(next));
     } catch {
       // ignore
     }
@@ -349,14 +480,14 @@ export function SpiderOffersForYouView({
   const persistDismissed = (next: string[]) => {
     setDismissedIds(next);
     try {
-      localStorage.setItem(DISMISSED_STORAGE_KEY, JSON.stringify(next));
+      localStorage.setItem(dismissedKey, JSON.stringify(next));
     } catch {
       // ignore
     }
   };
 
   const handleMarkInterested = (offerId: string) => {
-    const offer = CURATED_OFFERS.find((o) => o.id === offerId);
+    const offer = liveOffers.find((o) => o.id === offerId);
     if (!interestedIds.includes(offerId)) {
       persistInterest([...interestedIds, offerId]);
     }
@@ -402,8 +533,8 @@ export function SpiderOffersForYouView({
   };
 
   const activeOffers = useMemo(
-    () => CURATED_OFFERS.filter((o) => !dismissedIds.includes(o.id)),
-    [dismissedIds]
+    () => liveOffers.filter((o) => !dismissedIds.includes(o.id)),
+    [liveOffers, dismissedIds]
   );
 
   const visibleOffers = useMemo(() => {
@@ -617,6 +748,10 @@ export function SpiderOffersForYouView({
           {visibleOffers.map((offer) => {
             const isInterested = interestedIds.includes(offer.id);
             const routeArrow = isArabic ? "←" : "→";
+            const isExpiredOffer =
+              !isDemoMode &&
+              Boolean(offer.validUntilIso) &&
+              new Date(`${offer.validUntilIso}T23:59:59`).getTime() < Date.now();
 
             return (
               <article
@@ -646,7 +781,13 @@ export function SpiderOffersForYouView({
 
                   {/* Mode Row */}
                   <div className="inline-flex items-center gap-[6px]">
-                    <ShipIcon color="#1f5fe0" size={16} />
+                    {offer.mode === "air" ? (
+                      <AirIcon color="#1f5fe0" size={16} />
+                    ) : offer.mode === "road" ? (
+                      <RoadIcon color="#1f5fe0" size={16} />
+                    ) : (
+                      <ShipIcon color="#1f5fe0" size={16} />
+                    )}
                     <span className="text-[12px] font-bold text-[#1f5fe0]">
                       {isArabic ? offer.modeLabelAr : offer.modeLabelEn}
                     </span>
@@ -727,10 +868,17 @@ export function SpiderOffersForYouView({
                   <div className="flex items-center gap-[8px]">
                     <button
                       type="button"
+                      disabled={isExpiredOffer}
                       onClick={() => handleMarkInterested(offer.id)}
-                      className="flex-1 h-[40px] px-[20px] rounded-[8px] bg-[#f1a037] hover:bg-[#e59225] text-[#061529] text-[14px] font-bold shadow-[0_4px_12px_rgba(241,160,55,0.26)] transition-all active:scale-[0.98] cursor-pointer"
+                      className={`flex-1 h-[40px] px-[20px] rounded-[8px] text-[14px] font-bold transition-all ${
+                        isExpiredOffer
+                          ? "bg-[#e2e8f0] text-[#64748b] cursor-not-allowed"
+                          : "bg-[#f1a037] hover:bg-[#e59225] text-[#061529] shadow-[0_4px_12px_rgba(241,160,55,0.26)] active:scale-[0.98] cursor-pointer"
+                      }`}
                     >
-                      {t("I'm interested", "أنا مهتم")}
+                      {isExpiredOffer
+                        ? t("Expired", "منتهي الصلاحية")
+                        : t("I'm interested", "أنا مهتم")}
                     </button>
 
                     <button

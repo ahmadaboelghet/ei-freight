@@ -2,28 +2,28 @@
  * @file src/pages/dashboard/client/new-request/SpiderNewRequestPopup.tsx
  * @description Master Orchestrator for the Figma `Client / New request — popup (EN + AR)` (1248:64424):
  *              - Step 0: Choose how to start (Manual | Packing list | Previous shipment)
- *              - Step 0b: Search & pick a previous shipment to clone
+ *              - Step 0b: Search & pick a previous shipment to clone (full canonical fields, date auto-reset)
  *              - Step 1–4: Progressive-disclosure Manual Form or Packing List Short Form + Live Summary
- *              - Confirm Submit overlay -> persists real RFQ via `createClientRfq` + fires Request Submitted toast
- *              - Discard Guard overlay -> Save as draft (localStorage + Draft Saved toast) / Keep editing / Discard
+ *              - Real client-side Packing List parser (CSV/TXT/JSON) & binary file attachment
+ *              - World Seaports & Airports dynamic lookup by country
+ *              - Persistent resumable Drafts scoped per user + Monthly Quota enforcement
+ *              - Confirm Submit overlay -> persists real RFQ via `createClientRfq`
  */
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAuth } from "../../../../contexts/AuthContext";
 import { useLanguage } from "../../../../contexts/LanguageContext";
 import { createClientRfq } from "../../../../services/rfqService";
 import { CanonicalShipmentData } from "../../../../types/domain";
-import {
-  ClientHomeRequestCardModel,
-  FIGMA_CLIENT_HOME_REQUESTS,
-} from "../home/clientHome.types";
+import { findCountryByEnName } from "../../../../features/auth/domain/countries";
+import { ClientHomeRequestCardModel } from "../home/clientHome.types";
 import {
   computeRequestCompleteness,
+  ContainerSizeOption,
   INITIAL_NEW_REQUEST_DRAFT,
   NewRequestDraftState,
   NewRequestPopupView,
-  PACKING_LIST_PREFILL,
 } from "./newRequestPopup.types";
 import {
   NewRequestChooseStart,
@@ -35,10 +35,19 @@ import {
   DiscardRequestOverlay,
 } from "./NewRequestConfirmOverlays";
 import { ClientSubmitErrorBanner } from "../shared/ClientSystemStates";
+import {
+  deleteClientDraft,
+  parsePackingListFile,
+  saveClientDraft,
+  SavedClientDraft,
+} from "../shared/clientLogic";
 
 interface SpiderNewRequestPopupProps {
   open: boolean;
   previousShipments?: ClientHomeRequestCardModel[];
+  initialDraft?: SavedClientDraft | null;
+  isLimitReached?: boolean;
+  monthlyLimit?: number;
   onClose: () => void;
   onSubmitted: () => void;
   onDraftSaved: () => void;
@@ -46,18 +55,42 @@ interface SpiderNewRequestPopupProps {
 
 export function SpiderNewRequestPopup({
   open,
-  previousShipments = FIGMA_CLIENT_HOME_REQUESTS,
+  previousShipments = [],
+  initialDraft = null,
+  isLimitReached = false,
+  monthlyLimit = 2,
   onClose,
   onSubmitted,
   onDraftSaved,
 }: SpiderNewRequestPopupProps) {
   const { user } = useAuth();
-  const { isArabic } = useLanguage();
-  const [view, setView] = useState<NewRequestPopupView>("choose_start");
-  const [draft, setDraft] = useState<NewRequestDraftState>(
-    INITIAL_NEW_REQUEST_DRAFT
+  const { isArabic, t } = useLanguage();
+
+  const defaultCompanyCountry = useMemo(() => {
+    const found = user?.country ? findCountryByEnName(user.country) : undefined;
+    return found?.en || "Egypt";
+  }, [user?.country]);
+
+  const buildFreshDraft = (): NewRequestDraftState => {
+    const compIso = findCountryByEnName(defaultCompanyCountry)?.code || "EG";
+    return {
+      ...INITIAL_NEW_REQUEST_DRAFT,
+      companyLocation: defaultCompanyCountry,
+      destinationCountry: compIso,
+      originCountry: compIso === "CN" ? "EG" : "CN",
+    };
+  };
+
+  const [view, setView] = useState<NewRequestPopupView>(() =>
+    initialDraft ? "manual" : "choose_start"
   );
-  const [isDirty, setIsDirty] = useState(false);
+  const [draft, setDraft] = useState<NewRequestDraftState>(() =>
+    initialDraft ? { ...buildFreshDraft(), ...initialDraft.draft } : buildFreshDraft()
+  );
+  const [activeDraftId, setActiveDraftId] = useState<string | undefined>(
+    initialDraft?.id
+  );
+  const [isDirty, setIsDirty] = useState(Boolean(initialDraft));
   const [showValidation, setShowValidation] = useState(false);
   const [showConfirmSubmit, setShowConfirmSubmit] = useState(false);
   const [showDiscardGuard, setShowDiscardGuard] = useState(false);
@@ -66,6 +99,27 @@ export function SpiderNewRequestPopup({
   const [clonedFromId, setClonedFromId] = useState<string | undefined>(
     undefined
   );
+
+  // Sync when opening with a saved draft to resume
+  useEffect(() => {
+    if (!open) return;
+    if (initialDraft) {
+      setDraft({ ...buildFreshDraft(), ...initialDraft.draft });
+      setActiveDraftId(initialDraft.id);
+      setView("manual");
+      setIsDirty(true);
+      setShowValidation(false);
+      setSubmitError(null);
+    } else {
+      setDraft(buildFreshDraft());
+      setActiveDraftId(undefined);
+      setView("choose_start");
+      setIsDirty(false);
+      setShowValidation(false);
+      setSubmitError(null);
+      setClonedFromId(undefined);
+    }
+  }, [open, initialDraft?.id]);
 
   const completeness = useMemo(() => computeRequestCompleteness(draft), [draft]);
 
@@ -81,12 +135,14 @@ export function SpiderNewRequestPopup({
 
   const resetAndClose = () => {
     setView("choose_start");
-    setDraft(INITIAL_NEW_REQUEST_DRAFT);
+    setDraft(buildFreshDraft());
+    setActiveDraftId(undefined);
     setIsDirty(false);
     setShowValidation(false);
     setShowConfirmSubmit(false);
     setShowDiscardGuard(false);
     setClonedFromId(undefined);
+    setSubmitError(null);
     onClose();
   };
 
@@ -98,11 +154,18 @@ export function SpiderNewRequestPopup({
     resetAndClose();
   };
 
-  const handleUploadPackingList = (fileName: string) => {
+  const handleUploadPackingList = async (file: File | null) => {
+    if (!file) {
+      setView("packing_list");
+      return;
+    }
+    const parsed = await parsePackingListFile(file);
     setDraft((prev) => ({
       ...prev,
-      ...PACKING_LIST_PREFILL,
-      packingListFileName: fileName,
+      ...parsed.patch,
+      packingListFileName: parsed.fileName,
+      packingListExtracted: parsed.autoExtracted,
+      packingListExtractedFields: parsed.extractedFieldNames,
     }));
     setIsDirty(true);
     setShowValidation(false);
@@ -110,9 +173,46 @@ export function SpiderNewRequestPopup({
   };
 
   const handleSelectPreviousShipment = (s: ClientHomeRequestCardModel) => {
+    const raw = s.rawRfq;
+    const canon = raw?.shipment;
+    const validSizes: ContainerSizeOption[] = [
+      "20' GP",
+      "40' GP",
+      "40' HC",
+      "20' Reefer",
+      "40' Reefer",
+      "Flat Rack",
+      "Open Top",
+      "RORO",
+    ];
+    const clonedContainers =
+      canon?.specific?.containers && canon.specific.containers.length > 0
+        ? canon.specific.containers.map((c, idx) => ({
+            id: `c-clone-${idx}-${Date.now()}`,
+            size: (validSizes.includes(c.type as ContainerSizeOption)
+              ? c.type
+              : "40' HC") as ContainerSizeOption,
+            qty: Number(c.quantity) || 1,
+          }))
+        : INITIAL_NEW_REQUEST_DRAFT.containers;
+
+    const opType =
+      canon?.common?.operationType === "export" || s.direction === "Export"
+        ? "export"
+        : "import";
+    const originIso =
+      canon?.legs?.[0]?.originCountryId ||
+      raw?.originCode ||
+      (opType === "export" ? "EG" : "CN");
+    const destIso =
+      canon?.legs?.[0]?.destinationCountryId ||
+      canon?.common?.destinationCountryId ||
+      raw?.destinationCode ||
+      (opType === "export" ? "AE" : "EG");
+
     setDraft({
-      ...INITIAL_NEW_REQUEST_DRAFT,
-      operationType: s.direction === "Export" ? "export" : "import",
+      ...buildFreshDraft(),
+      operationType: opType,
       freightMode: s.mode,
       shipmentSubtype:
         s.subMode === "FCL" ||
@@ -121,10 +221,32 @@ export function SpiderNewRequestPopup({
         s.subMode === "LTL"
           ? s.subMode
           : "",
+      originCountry: originIso,
+      destinationCountry: destIso,
       originLocation: s.originEn,
       destinationLocation: s.destinationEn,
-      commodity: s.cargoNameEn,
+      incoterm: canon?.common?.incoterm || raw?.incoterm || "FOB",
+      commodity: canon?.common?.cargo || s.cargoNameEn,
+      hsCode: canon?.common?.hsCode || "",
       cargoReadyDate: "", // Auto-reset date when cloning per product rule
+      containers: clonedContainers,
+      weightKg:
+        canon?.specific?.cargoWeight ||
+        canon?.specific?.grossWeight ||
+        (raw?.weightKg ? String(raw.weightKg) : ""),
+      volumeCbm:
+        canon?.specific?.cargoVolume ||
+        (raw?.volumeCbm ? String(raw.volumeCbm) : ""),
+      truckType: canon?.specific?.truckType || "Curtainsider",
+      isDangerous: canon?.specific?.dangerousGoods === "yes",
+      isRefrigerated: canon?.specific?.refrigeratedCargo === "yes",
+      temperatureC: canon?.specific?.requiredTemperature || "",
+      routingPreference: canon?.common?.routingPreference || "both",
+      paymentTerms: canon?.paymentTerms?.type === "credit" ? "credit" : "cash",
+      creditDays: canon?.paymentTerms?.creditDays
+        ? String(canon.paymentTerms.creditDays)
+        : "30",
+      notes: canon?.common?.notes || raw?.clientNotes || "",
     });
     setClonedFromId(s.code);
     setIsDirty(true);
@@ -133,54 +255,89 @@ export function SpiderNewRequestPopup({
   };
 
   const handleSaveDraft = () => {
-    try {
-      const existing = JSON.parse(
-        localStorage.getItem("spider_client_drafts") || "[]"
-      );
-      existing.unshift({
-        id: `DRAFT-${Date.now()}`,
-        savedAt: new Date().toISOString(),
-        draft,
-      });
-      localStorage.setItem(
-        "spider_client_drafts",
-        JSON.stringify(existing.slice(0, 10))
-      );
-    } catch {
-      // Ignore storage quota errors
-    }
+    saveClientDraft(draft, user?.uid, activeDraftId);
     resetAndClose();
     onDraftSaved();
   };
 
   const handleReviewAndSubmit = () => {
+    if (isLimitReached) {
+      setSubmitError(
+        t(
+          `Monthly limit reached (${monthlyLimit}/${monthlyLimit}). Save as draft or contact Spider to increase your allowance.`,
+          `تم بلوغ الحد الشهري (${monthlyLimit}/${monthlyLimit}). يمكنك حفظ الطلب كمسودة أو التواصل مع فريق Spider لزيادة الرصيد.`
+        )
+      );
+      return;
+    }
     if (!completeness.isComplete) {
       setShowValidation(true);
       return;
     }
+    setSubmitError(null);
     setShowConfirmSubmit(true);
   };
 
   const handleConfirmSubmit = async () => {
+    if (isLimitReached) {
+      setShowConfirmSubmit(false);
+      return;
+    }
     setIsSubmitting(true);
     try {
+      const compIso = findCountryByEnName(draft.companyLocation)?.code || "EG";
+      const hasDims = Boolean(draft.dimLength && draft.dimWidth && draft.dimHeight);
+      const composedNotes = [
+        draft.notes.trim(),
+        draft.isDangerous && draft.dgUnClass.trim()
+          ? `DG: ${draft.dgUnClass.trim()}`
+          : "",
+        draft.freeTimeDays.trim()
+          ? `Requested free time: ${draft.freeTimeDays.trim()} days`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" | ");
+
       const canonical: CanonicalShipmentData = {
         common: {
           operationType: draft.operationType || "import",
-          operatingCountryId: draft.companyLocation || "EG",
+          operatingCountryId: compIso,
           deliveryType: draft.destinationType === "address" ? "address" : "arrival",
-          destinationCountryId: draft.companyLocation || "EG",
-          acceptableDestinationLocationIds: draft.destinationLocation
-            ? [draft.destinationLocation]
-            : [],
+          destinationCountryId: draft.destinationCountry || compIso,
+          acceptableDestinationLocationIds:
+            draft.destinationCodes.length > 0
+              ? draft.destinationCodes
+              : draft.destinationLocation
+              ? [draft.destinationLocation]
+              : [],
           destinationLocationId: draft.destinationLocation,
+          destinationAddress:
+            draft.destinationType === "address" ? draft.destinationLocation : undefined,
+          incotermCountryId: draft.originCountry || "CN",
           incotermLocationId: draft.originLocation,
+          acceptableDepartureLocationIds:
+            draft.originCodes.length > 0
+              ? draft.originCodes
+              : draft.originLocation
+              ? [draft.originLocation]
+              : [],
+          exportDepartureType:
+            draft.operationType === "export"
+              ? draft.freightMode === "air"
+                ? "airport"
+                : draft.freightMode === "road"
+                ? "address"
+                : "port"
+              : "",
+          exportDepartureAddress:
+            draft.operationType === "export" ? draft.originLocation : undefined,
           incoterm: draft.incoterm || "FOB",
           cargo: draft.commodity || "General cargo",
           hsCode: draft.hsCode || undefined,
           ready: draft.cargoReadyDate || new Date().toISOString().slice(0, 10),
           routingPreference: draft.routingPreference,
-          notes: draft.notes || undefined,
+          notes: composedNotes || undefined,
         },
         specific: {
           shipmentType: (draft.shipmentSubtype.toLowerCase() || "") as
@@ -189,26 +346,55 @@ export function SpiderNewRequestPopup({
             | "ftl"
             | "ltl"
             | "",
+          containers:
+            draft.freightMode === "sea" && draft.shipmentSubtype === "FCL"
+              ? draft.containers.map((c) => ({
+                  containerLineId: c.id,
+                  type: c.size,
+                  quantity: c.qty,
+                }))
+              : undefined,
+          overweightStatus: draft.overweight ? "overweight" : "no_overweight",
           cargoWeight: draft.weightKg || undefined,
           cargoVolume: draft.volumeCbm || undefined,
-          truckType: draft.truckType || undefined,
+          dimensions: hasDims
+            ? [
+                {
+                  id: "dim-1",
+                  length: draft.dimLength,
+                  width: draft.dimWidth,
+                  height: draft.dimHeight,
+                  unit: draft.dimUnit,
+                },
+              ]
+            : undefined,
+          packageType: draft.packagingType || undefined,
+          stackable: draft.stackable,
+          priority: draft.freightMode === "air" ? draft.airPriority : undefined,
+          truckType: draft.freightMode === "road" ? draft.truckType : undefined,
+          pickupDate: draft.pickupDate || undefined,
+          deliveryDate: draft.deliveryDate || undefined,
           dangerousGoods: draft.isDangerous ? "yes" : "no",
           refrigeratedCargo: draft.isRefrigerated ? "yes" : "no",
           requiredTemperature: draft.temperatureC || undefined,
+          specialHandling: draft.isDangerous && draft.dgUnClass ? draft.dgUnClass : undefined,
         },
         legs: [
           {
             mode: (draft.freightMode || "sea") as "sea" | "air" | "road",
             shipmentType: draft.shipmentSubtype || undefined,
-            originCountryId: "",
+            originCountryId: draft.originCountry || "",
             originLocationId: draft.originLocation,
-            destinationCountryId: draft.companyLocation,
+            destinationCountryId: draft.destinationCountry || compIso,
             destinationLocationId: draft.destinationLocation,
           },
         ],
         paymentTerms: {
           type: draft.paymentTerms,
-          creditDays: draft.paymentTerms === "credit" ? 30 : null,
+          creditDays:
+            draft.paymentTerms === "credit"
+              ? parseInt(draft.creditDays, 10) || 30
+              : null,
           billOfLadingType:
             draft.blType === "Telex Release"
               ? "telex_release"
@@ -216,11 +402,29 @@ export function SpiderNewRequestPopup({
               ? "sea_waybill"
               : "original_bl",
         },
-        attachments: [],
+        attachments: draft.packingListFileName
+          ? [
+              {
+                id: `pl-${Date.now()}`,
+                name: draft.packingListFileName,
+                size: 0,
+                type: "packing_list",
+                category: "packing_list",
+                uploadedAt: new Date().toISOString(),
+                visibility: "internal",
+              },
+            ]
+          : [],
         msds: [],
       };
 
-      await createClientRfq(canonical, user, clonedFromId);
+      await createClientRfq(canonical, user, clonedFromId, draft.shipmentCode.trim() || undefined);
+
+      // Remove resumed draft once successfully submitted
+      if (activeDraftId) {
+        deleteClientDraft(activeDraftId, user?.uid);
+      }
+
       setSubmitError(null);
       resetAndClose();
       onSubmitted();
@@ -233,6 +437,11 @@ export function SpiderNewRequestPopup({
       setIsSubmitting(false);
     }
   };
+
+  const nonDraftPrevious = useMemo(
+    () => previousShipments.filter((s) => !s.isDraft),
+    [previousShipments]
+  );
 
   return createPortal(
     <div
@@ -251,13 +460,14 @@ export function SpiderNewRequestPopup({
           onUploadPackingList={handleUploadPackingList}
           onChoosePrevious={() => setView("previous_shipment")}
           onClose={resetAndClose}
-          mostRecent={previousShipments[1] || previousShipments[0]}
+          mostRecent={nonDraftPrevious[0]}
+          hasPreviousShipments={nonDraftPrevious.length > 0}
         />
       )}
 
       {view === "previous_shipment" && (
         <NewRequestPreviousPicker
-          shipments={previousShipments}
+          shipments={nonDraftPrevious}
           onBack={() => setView("choose_start")}
           onCancel={resetAndClose}
           onSelectShipment={handleSelectPreviousShipment}
@@ -270,32 +480,28 @@ export function SpiderNewRequestPopup({
             message={submitError}
             onRetry={() => {
               setSubmitError(null);
-              setShowConfirmSubmit(true);
+              if (!isLimitReached) setShowConfirmSubmit(true);
             }}
             onDismiss={() => setSubmitError(null)}
           />
           <NewRequestManualAndPackingForm
-          mode={view}
-          companyName={user?.companyName || "Atlas Homeware"}
-          draft={draft}
-          completeness={completeness}
-          showValidationErrors={showValidation}
-          onUpdate={updateField}
-          onBack={() => setView("choose_start")}
-          onSwitchToPackingList={() =>
-            handleUploadPackingList(
-              draft.packingListFileName || "PL_Atlas_Homeware_Oct.pdf"
-            )
-          }
-          onSwitchToManual={() => setView("manual")}
-          onSwitchToPrevious={() => setView("previous_shipment")}
-          onReplacePackingFile={(name) =>
-            updateField("packingListFileName", name)
-          }
-          onCloseAttempt={handleCloseAttempt}
-          onReviewAndSubmit={handleReviewAndSubmit}
-          onSaveDraft={handleSaveDraft}
-        />
+            mode={view}
+            companyName={user?.companyName || user?.displayName || "My Company"}
+            draft={draft}
+            completeness={completeness}
+            showValidationErrors={showValidation}
+            isLimitReached={isLimitReached}
+            monthlyLimit={monthlyLimit}
+            onUpdate={updateField}
+            onBack={() => setView("choose_start")}
+            onSwitchToPackingList={() => setView("packing_list")}
+            onSwitchToManual={() => setView("manual")}
+            onSwitchToPrevious={() => setView("previous_shipment")}
+            onReplacePackingFile={handleUploadPackingList}
+            onCloseAttempt={handleCloseAttempt}
+            onReviewAndSubmit={handleReviewAndSubmit}
+            onSaveDraft={handleSaveDraft}
+          />
         </div>
       )}
 

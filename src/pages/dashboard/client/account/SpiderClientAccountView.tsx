@@ -12,6 +12,8 @@
  */
 
 import React, { useState, useEffect, useRef, useMemo } from "react";
+import { doc, getDoc } from "firebase/firestore";
+import { db } from "../../../../config/firebase";
 import { useLanguage } from "../../../../contexts/LanguageContext";
 import { SpiderButtonSpinner } from "../shared/ClientSystemStates";
 import {
@@ -78,8 +80,10 @@ export interface SpiderClientAccountViewProps {
   primaryContact?: string;
   businessEmail?: string;
   country?: string;
+  accountStatus?: string;
   isEmailVerified?: boolean;
   initialEditPreferences?: boolean;
+  onProfileUpdated?: () => void;
 }
 
 function formatFileSize(bytes: number): string {
@@ -493,8 +497,10 @@ export function SpiderClientAccountView({
   primaryContact = "Omar Farouk",
   businessEmail = "omar.farouk@example.com",
   country,
+  accountStatus = "approved",
   isEmailVerified = true,
   initialEditPreferences = false,
+  onProfileUpdated,
 }: SpiderClientAccountViewProps) {
   const { isArabic, t } = useLanguage();
   const [isEditingPrefs, setIsEditingPrefs] = useState(initialEditPreferences);
@@ -548,6 +554,81 @@ export function SpiderClientAccountView({
 
   // Documents state
   const [uploadedDocs, setUploadedDocs] = useState<StoredDocuments>(loadSavedDocs);
+
+  // Hydrate live shippingPreferences & uploaded documents from Firestore `/users/{userId}`
+  useEffect(() => {
+    if (isDemoMode || !userId) return;
+    let cancelled = false;
+    getDoc(doc(db, "users", userId))
+      .then((snap) => {
+        if (cancelled || !snap.exists()) return;
+        const data = snap.data() as Record<string, unknown>;
+        const sp = data.shippingPreferences as
+          | {
+              direction?: ShippingDirection | null;
+              preferredModes?: FreightMode[];
+              importOriginCountries?: string[];
+              exportDestinationCountries?: string[];
+            }
+          | undefined;
+        if (sp) {
+          const hydrated: StoredPreferences = {
+            direction: sp.direction || "both",
+            modes: Array.isArray(sp.preferredModes) ? sp.preferredModes : [],
+            importCountries: Array.isArray(sp.importOriginCountries)
+              ? sp.importOriginCountries
+              : [],
+            exportCountries: Array.isArray(sp.exportDestinationCountries)
+              ? sp.exportDestinationCountries
+              : [],
+          };
+          setSavedPrefs(hydrated);
+          setDraftPrefs(hydrated);
+          try {
+            localStorage.setItem(prefsKey, JSON.stringify(hydrated));
+          } catch {
+            // ignore
+          }
+        }
+
+        const docsMap = data.documents as
+          | Record<
+              string,
+              { fileName?: string; fileSizeBytes?: number; uploadedAtIso?: string }
+            >
+          | undefined;
+        if (docsMap) {
+          const nextDocs: StoredDocuments = {
+            signedAgreement: docsMap.signed_agreement?.fileName
+              ? {
+                  name: docsMap.signed_agreement.fileName,
+                  sizeLabel: formatFileSize(docsMap.signed_agreement.fileSizeBytes || 0),
+                  uploadedAt: docsMap.signed_agreement.uploadedAtIso || "",
+                }
+              : null,
+            supportingDocument: docsMap.other_document?.fileName
+              ? {
+                  name: docsMap.other_document.fileName,
+                  sizeLabel: formatFileSize(docsMap.other_document.fileSizeBytes || 0),
+                  uploadedAt: docsMap.other_document.uploadedAtIso || "",
+                }
+              : null,
+          };
+          setUploadedDocs(nextDocs);
+          try {
+            localStorage.setItem(docsKey, JSON.stringify(nextDocs));
+          } catch {
+            // ignore
+          }
+        }
+      })
+      .catch(() => {
+        // Offline fallback keeps localStorage values
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isDemoMode, userId, prefsKey, docsKey]);
   const [pendingSignedAgreement, setPendingSignedAgreement] = useState<File | null>(null);
   const [pendingSupportingDoc, setPendingSupportingDoc] = useState<File | null>(null);
   const [signedAgreementError, setSignedAgreementError] = useState<string | null>(null);
@@ -606,6 +687,7 @@ export function SpiderClientAccountView({
       setSavedPrefs(draftPrefs);
       setSavingPrefs(false);
       setIsEditingPrefs(false);
+      onProfileUpdated?.();
       showToast(
         t("Shipping preferences saved.", "تم حفظ تفضيلات الشحن بنجاح.")
       );
@@ -671,6 +753,7 @@ export function SpiderClientAccountView({
       setUploadedDocs(nextDocs);
       setPendingSignedAgreement(null);
       setPendingSupportingDoc(null);
+      onProfileUpdated?.();
       showToast(
         t(
           "Company documents uploaded successfully.",
@@ -768,16 +851,35 @@ export function SpiderClientAccountView({
               {companyName}
             </h2>
 
-            {isEmailVerified && (
-              <div className="inline-flex items-center gap-[8px] px-[12px] py-[4px] rounded-full bg-[#e6f5ee] w-fit">
-                <span className="w-[6px] h-[6px] bg-[#13734d] shrink-0" />
-                <span className="text-[12px] font-bold leading-[20px] text-[#13734d]">
+            {accountStatus === "pending_approval" ? (
+              <div className="inline-flex items-center gap-[8px] px-[12px] py-[4px] rounded-full bg-[#fff4dc] w-fit">
+                <span className="w-[6px] h-[6px] bg-[#8a5a00] shrink-0" />
+                <span className="text-[12px] font-bold leading-[20px] text-[#8a5a00]">
                   {t(
-                    "Work email verified",
-                    "تم التحقق من البريد الإلكتروني للعمل"
+                    "Pending verification · Upload documents below",
+                    "قيد التوثيق · يرجى رفع المستندات أدناه"
                   )}
                 </span>
               </div>
+            ) : accountStatus === "suspended" || accountStatus === "blocked" ? (
+              <div className="inline-flex items-center gap-[8px] px-[12px] py-[4px] rounded-full bg-[#fee4e2] w-fit">
+                <span className="w-[6px] h-[6px] bg-[#b42318] shrink-0" />
+                <span className="text-[12px] font-bold leading-[20px] text-[#b42318]">
+                  {t("Account restricted", "الحساب مقيّد")}
+                </span>
+              </div>
+            ) : (
+              isEmailVerified && (
+                <div className="inline-flex items-center gap-[8px] px-[12px] py-[4px] rounded-full bg-[#e6f5ee] w-fit">
+                  <span className="w-[6px] h-[6px] bg-[#13734d] shrink-0" />
+                  <span className="text-[12px] font-bold leading-[20px] text-[#13734d]">
+                    {t(
+                      "Verified company account",
+                      "حساب شركة موثّق ومعتمد"
+                    )}
+                  </span>
+                </div>
+              )
             )}
           </div>
         </div>

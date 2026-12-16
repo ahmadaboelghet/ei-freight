@@ -433,14 +433,15 @@ export async function createClientRfq(
     email?: string | null;
     phone?: string | null;
   } | null,
-  copiedFrom?: string | null
+  copiedFrom?: string | null,
+  clientShipmentCode?: string
 ): Promise<string> {
   try {
     // Generate new RFQ ID
     const randomSuffix = Math.random().toString(36).substring(2, 6).toUpperCase();
     const newId = `REQ-P-${Date.now().toString().slice(-4)}-${randomSuffix}`;
 
-    // Resolve Origin & Destination labels
+    // Resolve Origin & Destination labels (supports Master IDs, global UN/LOCODE/IATA labels & custom addresses)
     let originLabel = "";
     let originCode = "";
     let destinationLabel = "";
@@ -449,44 +450,59 @@ export async function createClientRfq(
     const locMap = new Map<string, MasterLocation>(DEFAULT_LOCATIONS.map((l) => [l.id, l]));
     const countryMap = new Map<string, MasterCountry>(DEFAULT_COUNTRIES.map((c) => [c.id, c]));
 
-    const mode = shipment.legs && shipment.legs.length > 0 ? shipment.legs[0].mode : "sea";
+    const firstLeg = shipment.legs && shipment.legs.length > 0 ? shipment.legs[0] : undefined;
+    const mode = firstLeg?.mode || "sea";
     const opType = shipment.common.operationType || "import";
 
-    if (opType === "import") {
-      // Import: origin is origin country/location, destination is Egypt
+    if (firstLeg?.originLocationId && firstLeg?.destinationLocationId) {
+      originCode = firstLeg.originCountryId || shipment.common.incotermCountryId || "";
+      destinationCode = firstLeg.destinationCountryId || shipment.common.destinationCountryId || "";
+      const origMaster = locMap.get(firstLeg.originLocationId);
+      const destMaster = locMap.get(firstLeg.destinationLocationId);
+      originLabel = origMaster ? `${origMaster.nameEn}` : firstLeg.originLocationId;
+      destinationLabel = destMaster ? `${destMaster.nameEn}` : firstLeg.destinationLocationId;
+    } else if (opType === "import") {
       originCode = shipment.common.incotermCountryId || "";
       const origCountry = countryMap.get(originCode);
       const origLoc = shipment.common.incotermLocationId ? locMap.get(shipment.common.incotermLocationId) : undefined;
-      originLabel = origLoc ? `${origLoc.nameAr} (${origLoc.nameEn})` : (origCountry ? `${origCountry.nameAr}` : (shipment.common.incotermAddress || "بلد المنشأ"));
+      originLabel = origLoc
+        ? `${origLoc.nameEn}`
+        : shipment.common.incotermLocationId || origCountry?.nameEn || shipment.common.incotermAddress || "Origin";
 
-      destinationCode = "EG";
-      if (shipment.common.acceptableDestinationLocationIds && shipment.common.acceptableDestinationLocationIds.length > 0) {
+      destinationCode = shipment.common.destinationCountryId || shipment.common.operatingCountryId || "EG";
+      const destLoc = shipment.common.destinationLocationId ? locMap.get(shipment.common.destinationLocationId) : undefined;
+      if (destLoc) {
+        destinationLabel = destLoc.nameEn;
+      } else if (shipment.common.destinationLocationId) {
+        destinationLabel = shipment.common.destinationLocationId;
+      } else if (shipment.common.acceptableDestinationLocationIds?.length > 0) {
         destinationLabel = shipment.common.acceptableDestinationLocationIds
-          .map((id) => locMap.get(id)?.nameAr || id)
-          .join(" / ");
+          .map((id) => locMap.get(id)?.nameEn || id)
+          .join(", ");
       } else {
-        destinationLabel = "جمهورية مصر العربية";
+        destinationLabel = countryMap.get(destinationCode)?.nameEn || destinationCode;
       }
     } else {
-      // Export: origin is Egypt, destination is foreign
-      originCode = "EG";
-      if (shipment.common.acceptableDepartureLocationIds && shipment.common.acceptableDepartureLocationIds.length > 0) {
+      originCode = shipment.common.operatingCountryId || "EG";
+      if (shipment.common.incotermLocationId) {
+        originLabel = locMap.get(shipment.common.incotermLocationId)?.nameEn || shipment.common.incotermLocationId;
+      } else if (shipment.common.acceptableDepartureLocationIds && shipment.common.acceptableDepartureLocationIds.length > 0) {
         originLabel = shipment.common.acceptableDepartureLocationIds
-          .map((id) => locMap.get(id)?.nameAr || id)
-          .join(" / ");
+          .map((id) => locMap.get(id)?.nameEn || id)
+          .join(", ");
       } else {
-        originLabel = shipment.common.exportDepartureAddress || "مصر (نقطة التحميل)";
+        originLabel = shipment.common.exportDepartureAddress || countryMap.get(originCode)?.nameEn || originCode;
       }
 
       destinationCode = shipment.common.destinationCountryId || "";
       const destCountry = countryMap.get(destinationCode);
       const destLoc = shipment.common.destinationLocationId ? locMap.get(shipment.common.destinationLocationId) : undefined;
       destinationLabel = destLoc
-        ? `${destLoc.nameAr} (${destLoc.nameEn})`
-        : (destCountry ? `${destCountry.nameAr}` : (shipment.common.destinationAddress || "بلد الوصول"));
+        ? destLoc.nameEn
+        : shipment.common.destinationLocationId || destCountry?.nameEn || shipment.common.destinationAddress || "Destination";
     }
 
-    // Calculate weight
+    // Calculate weight & container summary
     let weightKg = 0;
     if (shipment.specific.cargoWeight) {
       weightKg = parseFloat(shipment.specific.cargoWeight) || 0;
@@ -496,28 +512,35 @@ export async function createClientRfq(
       weightKg = shipment.specific.containers.reduce((acc, c) => acc + (Number(c.quantity) || 1) * 10000, 0);
     }
 
-    const weightFormatted = `${weightKg.toLocaleString()} kg`;
+    const containerSummary =
+      shipment.specific.containers && shipment.specific.containers.length > 0
+        ? shipment.specific.containers
+            .map((c) => `${c.quantity || 1} × ${c.type}`)
+            .join(" + ")
+        : undefined;
+
+    const weightFormatted = weightKg > 0 ? `${weightKg.toLocaleString()} kg` : "";
     const route = `${originLabel} ➔ ${destinationLabel}`;
 
     const clientId = user?.uid || user?.id || "client-atlas";
-    const clientName = user?.name || user?.displayName || "Nour Hassan";
-    const clientCompany = user?.company || user?.companyName || "Atlas Homeware";
+    const clientName = user?.name || user?.displayName || "Client";
+    const clientCompany = user?.company || user?.companyName || clientName;
 
     const rfqRecord: RfqRecord = {
       id: newId,
-      requestId: newId,
+      requestId: clientShipmentCode || newId,
       client: clientId,
       clientName,
       clientCompany,
       mode,
-      shipmentType: shipment.specific.shipmentType || "fcl",
-      containerType: shipment.specific.containers?.[0]?.type || undefined,
+      shipmentType: shipment.specific.shipmentType || (mode === "sea" ? "fcl" : mode === "road" ? "ftl" : "air"),
+      containerType: containerSummary,
       origin: originLabel,
       originCode,
       destination: destinationLabel,
       destinationCode,
       route,
-      cargo: shipment.common.cargo || "بضائع عامة",
+      cargo: shipment.common.cargo || "General cargo",
       weight: weightFormatted,
       weightKg,
       volumeCbm: shipment.specific.cargoVolume ? parseFloat(shipment.specific.cargoVolume) : undefined,
@@ -527,7 +550,7 @@ export async function createClientRfq(
       status: "admin_review",
       statusLabelEn: "Admin Review",
       statusLabelAr: "مراجعة الإدارة",
-      created: "اليوم",
+      created: "Today",
       createdAt: new Date().toISOString(),
       dispatchedProviders: [],
       quotes: [],
@@ -543,7 +566,20 @@ export async function createClientRfq(
       updatedAtServer: serverTimestamp(),
     });
 
-    // Attempt to increment client limit counter if exists
+    // Mirror monthly usage increment on both /users/{uid} (real Firebase accounts) and /clients/{uid} (legacy/demo)
+    try {
+      const userDocRef = doc(db, "users", clientId);
+      const userSnap = await getDoc(userDocRef);
+      if (userSnap.exists()) {
+        await updateDoc(userDocRef, {
+          monthlyShipmentUsed: increment(1),
+          "meta.updatedAt": serverTimestamp(),
+        });
+      }
+    } catch {
+      // Ignore if rules/demo prevent updating user doc directly
+    }
+
     try {
       const clientDocRef = doc(db, "clients", clientId);
       const snap = await getDoc(clientDocRef);
@@ -554,7 +590,7 @@ export async function createClientRfq(
         });
       }
     } catch {
-      // Ignore if clients collection is not yet configured for this client
+      // Ignore if clients collection is not configured for this client
     }
 
     return newId;
