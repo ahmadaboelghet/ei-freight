@@ -133,10 +133,10 @@ export const SpiderHeroAndHeader = React.memo(function SpiderHeroAndHeader({
           <div className={`w-full h-full ${isArabic ? "-scale-x-100" : ""}`}>
             <img
               src={asset("hero-photo-1x.webp")}
-              srcSet={`${asset("hero-photo-sm.webp")} 900w, ${asset("hero-photo-1x.webp")} 1440w, ${asset("hero-photo.webp")} 2880w`}
+              srcSet={`${asset("hero-photo-sm.webp")} 640w, ${asset("hero-photo-1x.webp")} 1280w, ${asset("hero-photo.webp")} 1920w`}
               sizes="100vw"
-              width={1440}
-              height={780}
+              width={1280}
+              height={693}
               alt=""
               loading="eager"
               decoding="sync"

@@ -343,10 +343,13 @@ export function ClientHomeHero({
   return (
     <section className="relative w-full rounded-[24px] overflow-hidden border border-white/45 shadow-[1px_3px_3px_rgba(10,31,61,0.08),4px_16px_18px_rgba(10,31,61,0.2)] px-6 sm:px-[36px] py-[32px]">
       {/* Background Photo + Dark Scrim + Vignette + Light Streak */}
-      <div aria-hidden="true" className="absolute inset-0 pointer-events-none">
+      <div aria-hidden="true" className="absolute inset-0 pointer-events-none bg-[#071a34]">
         <img
           src={clientHomeAsset("photo.webp")}
           alt=""
+          loading="eager"
+          decoding="async"
+          fetchPriority="high"
           className="w-full h-full object-cover"
         />
         <div className="absolute inset-0 bg-[#061529]/60" />

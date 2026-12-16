@@ -169,7 +169,6 @@ export const ClientRequestTicketCard = React.memo(function ClientRequestTicketCa
                 <img
                   src={modeVis.transportImg}
                   alt={modeLabel}
-                  loading="lazy"
                   decoding="async"
                   className="w-full h-full object-cover pointer-events-none"
                 />
@@ -198,7 +197,7 @@ export const ClientRequestTicketCard = React.memo(function ClientRequestTicketCa
               <img
                 src={modeVis.bandBg}
                 alt=""
-                loading="lazy"
+                decoding="async"
                 className="w-full h-full object-cover opacity-90"
               />
               <div className="absolute inset-0 bg-gradient-to-b from-white/25 via-transparent to-transparent" />
@@ -483,7 +482,7 @@ export const ClientRequestTicketCard = React.memo(function ClientRequestTicketCa
               <img
                 src={modeVis.transportImg}
                 alt=""
-                loading="lazy"
+                decoding="async"
                 className="w-full h-full object-cover pointer-events-none"
               />
             </div>
@@ -515,7 +514,7 @@ export const ClientRequestTicketCard = React.memo(function ClientRequestTicketCa
             <img
               src={modeVis.bandBg}
               alt=""
-              loading="lazy"
+              decoding="async"
               className="w-full h-full object-cover"
             />
             <div className="absolute inset-0 bg-gradient-to-b from-white/25 via-transparent to-transparent" />

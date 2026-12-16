@@ -581,12 +581,13 @@ export function SpiderRequestDetailView({
           </div>
 
           {/* Right Mode Photography */}
-          <div className="hidden lg:block w-[340px] shrink-0 relative overflow-hidden">
+          <div className="hidden lg:block w-[340px] shrink-0 relative overflow-hidden bg-[#0a2142]">
             <img
               src={modePhoto}
               alt={modeLabel}
-              loading="lazy"
+              loading="eager"
               decoding="async"
+              fetchPriority="high"
               className="w-full h-full object-cover"
             />
           </div>
