@@ -9,7 +9,7 @@
  *              - Shared Live updates right panel (#061529)
  */
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { ProviderMatchedRfq } from "./types";
 import { clientHomeAsset } from "../client/home/clientHome.types";
@@ -27,7 +27,17 @@ export function ProviderMatchedRfqsTab({
 }: ProviderMatchedRfqsTabProps) {
   const { t, isArabic } = useLanguage();
   const [modeFilter, setModeFilter] = useState<string>("all");
+  const [modeMenuOpen, setModeMenuOpen] = useState<boolean>(false);
   const [searchTerm, setSearchTerm] = useState<string>("");
+
+  useEffect(() => {
+    if (!modeMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setModeMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [modeMenuOpen]);
 
   const filteredRfqs = rfqs.filter((rfq) => {
     const matchesMode = modeFilter === "all" || rfq.mode === modeFilter;
@@ -118,29 +128,99 @@ export function ProviderMatchedRfqsTab({
                 )}
               </div>
 
-              {/* Mode Filter Pill */}
+              {/* Mode Filter Pill + Open Menu (Figma 1956:17086) */}
               <div className="relative">
-                <select
-                  value={modeFilter}
-                  onChange={(e) => setModeFilter(e.target.value)}
+                <button
+                  type="button"
+                  onClick={() => setModeMenuOpen((prev) => !prev)}
+                  aria-haspopup="listbox"
+                  aria-expanded={modeMenuOpen}
                   aria-label={t("Filter by transport mode", "تصفية حسب وسيلة الشحن")}
-                  className={`h-[34px] ps-[12px] pe-[28px] rounded-full border text-[13px] font-semibold appearance-none focus:outline-none cursor-pointer transition-colors ${
+                  className={`h-[32px] px-[12px] rounded-full border text-[13px] font-semibold inline-flex items-center gap-[4px] cursor-pointer transition-colors ${
                     modeFilter !== "all"
                       ? "bg-[#e8f1ff] border-[#3f9beb] text-[#0050c4]"
                       : "bg-white border-[#d0d9e6] text-[#182436] hover:border-[#8fa3bd]"
                   }`}
                 >
-                  <option value="all">{t("All modes", "كل الوسائل")}</option>
-                  <option value="sea">{t("Mode: Sea", "الوسيلة: بحري")}</option>
-                  <option value="air">{t("Mode: Air", "الوسيلة: جوي")}</option>
-                  <option value="road">{t("Mode: Road", "الوسيلة: بري")}</option>
-                  <option value="multimodal">
-                    {t("Mode: Multimodal", "الوسيلة: متعدد الوسائط")}
-                  </option>
-                </select>
-                <span className="pointer-events-none absolute end-[10px] top-1/2 -translate-y-1/2 text-[10px] text-[#4e5e75]">
-                  ▾
-                </span>
+                  <span>
+                    {modeFilter === "all"
+                      ? t("All modes", "كل الوسائل")
+                      : `${t("Mode:", "الوسيلة:")} ${modeDisplayLabel(modeFilter)}`}
+                  </span>
+                  <svg
+                    className={`size-[16px] transition-transform ${
+                      modeMenuOpen ? "rotate-180" : ""
+                    }`}
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M19 9l-7 7-7-7"
+                    />
+                  </svg>
+                </button>
+
+                {modeMenuOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-30"
+                      onClick={() => setModeMenuOpen(false)}
+                    />
+                    <div
+                      role="listbox"
+                      className="absolute top-[calc(100%+6px)] start-0 z-40 w-[220px] bg-white border border-[#e3e9f1] rounded-[12px] p-[6px] shadow-[0px_8px_24px_0px_rgba(6,20,51,0.16)] flex flex-col gap-[2px]"
+                    >
+                      {[
+                        { value: "all", en: "All modes", ar: "كل الوسائل" },
+                        { value: "sea", en: "Sea", ar: "بحري" },
+                        { value: "air", en: "Air", ar: "جوي" },
+                        { value: "road", en: "Road", ar: "بري" },
+                      ].map((opt) => {
+                        const selected = modeFilter === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            role="option"
+                            aria-selected={selected}
+                            onClick={() => {
+                              setModeFilter(opt.value);
+                              setModeMenuOpen(false);
+                            }}
+                            className={`w-full px-[12px] py-[8px] rounded-[8px] flex items-center gap-[8px] text-[14px] font-medium cursor-pointer transition-colors text-start ${
+                              selected
+                                ? "bg-[#dbe9ff] text-[#0f64ae]"
+                                : "text-[#061426] hover:bg-[#f2f5fa]"
+                            }`}
+                          >
+                            <span className="flex-1 truncate">
+                              {t(opt.en, opt.ar)}
+                            </span>
+                            {selected && (
+                              <svg
+                                className="size-[16px] shrink-0 text-[#0f64ae]"
+                                fill="none"
+                                viewBox="0 0 24 24"
+                                stroke="currentColor"
+                                strokeWidth={2.2}
+                              >
+                                <path
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  d="M5 13l4 4L19 7"
+                                />
+                              </svg>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
               </div>
             </div>
 
