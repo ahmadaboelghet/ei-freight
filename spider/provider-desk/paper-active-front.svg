@@ -1,0 +1,27 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="97.7249" height="116.639" viewBox="0 0 97.7249 116.639" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Paper &#194;&#183; Running Orders" filter="url(#filter0_d_0_1269)">
+<rect x="7.88104" y="5.51673" width="81.9628" height="100.877" rx="7.88104" fill="white"/>
+<rect x="8.27509" y="5.91078" width="81.1747" height="100.089" rx="7.48699" stroke="#E3E8EF" stroke-width="0.788104"/>
+<circle id="Milestone" cx="21.6731" cy="19.3087" r="4.33457" fill="#1F9D55"/>
+<circle id="Milestone_2" cx="48.4691" cy="19.3091" r="4.33457" fill="#1F9D55"/>
+<circle id="Milestone_3" cx="75.2647" cy="19.309" r="3.34944" fill="white" stroke-width="1.18216" stroke="#C3CCD8"/>
+<rect id="Progress" x="26.0081" y="18.5204" width="18.1264" height="1.57621" rx="0.788104" fill="#1F9D55"/>
+<rect id="Progress_2" x="52.8032" y="18.5209" width="18.1264" height="1.57621" rx="0.788104" fill="#D5DCE6"/>
+<rect id="Rectangle" x="17.3385" y="30.7361" width="58.3197" height="3.94052" rx="1.97026" fill="#D9DFE8"/>
+<rect id="Rectangle_2" x="17.3389" y="38.6171" width="40.9814" height="3.94052" rx="1.97026" fill="#E9EDF3"/>
+<rect id="Status" x="17.3389" y="48.075" width="36.2528" height="9.45725" rx="4.72862" fill="#1F9D55" fill-opacity="0.14"/>
+<circle id="Ellipse" cx="22.8552" cy="52.8031" r="1.57621" fill="#1F9D55"/>
+<rect id="Rectangle_3" x="26.7964" y="51.6211" width="22.0669" height="2.36431" rx="1.18216" fill="#1F9D55"/>
+</g>
+<defs>
+<filter id="filter0_d_0_1269" x="0" y="-2.38419e-07" width="97.7249" height="116.639" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="2.36431"/>
+<feGaussianBlur stdDeviation="3.94052"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0.06 0 0 0 0 0.12 0 0 0 0 0.2 0 0 0 0.1 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_0_1269"/>
+<feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_0_1269" result="shape"/>
+</filter>
+</defs>
+</svg>

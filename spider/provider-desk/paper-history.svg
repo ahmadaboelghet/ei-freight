@@ -1,0 +1,26 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="97.7249" height="116.639" viewBox="0 0 97.7249 116.639" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Paper &#194;&#183; History" filter="url(#filter0_d_0_1216)">
+<rect x="7.88104" y="5.51673" width="81.9628" height="100.877" rx="7.88104" fill="white"/>
+<rect x="8.27509" y="5.91078" width="81.1747" height="100.089" rx="7.48699" stroke="#E3E8EF" stroke-width="0.788104"/>
+<rect id="Rectangle" x="17.3379" y="14.9741" width="40.9814" height="4.72862" rx="2.36431" fill="#D9DFE8"/>
+<rect id="Rectangle_2" x="17.3381" y="25.2197" width="37.829" height="3.94052" rx="1.97026" fill="#E9EDF3"/>
+<rect id="Rectangle_3" x="17.3382" y="33.1008" width="31.5242" height="3.94052" rx="1.97026" fill="#E9EDF3"/>
+<rect id="Rectangle_4" x="17.3382" y="40.9818" width="23.6431" height="3.94052" rx="1.97026" fill="#E9EDF3"/>
+<circle id="Done stamp" cx="69.3533" cy="37.0414" r="10.4424" fill="#64748B" fill-opacity="0.1" stroke-width="1.18216" stroke="#64748B"/>
+<g id="Check">
+<path id="Vector" d="M65.7672 37.2969L68.0724 39.6021L72.9389 34.7356" stroke-width="0.768402" stroke-linecap="round" stroke-linejoin="round" stroke="#64748B"/>
+</g>
+<rect id="Rectangle_5" x="17.3383" y="52.8034" width="47.2862" height="3.94052" rx="1.97026" fill="#E9EDF3"/>
+</g>
+<defs>
+<filter id="filter0_d_0_1216" x="0" y="-2.38419e-07" width="97.7249" height="116.639" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="2.36431"/>
+<feGaussianBlur stdDeviation="3.94052"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0.06 0 0 0 0 0.12 0 0 0 0 0.2 0 0 0 0.1 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_0_1216"/>
+<feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_0_1216" result="shape"/>
+</filter>
+</defs>
+</svg>
