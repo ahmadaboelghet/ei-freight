@@ -14,6 +14,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAuth } from "../../../../contexts/AuthContext";
 import { useLanguage } from "../../../../contexts/LanguageContext";
+import { useBodyScrollLock } from "../../../../hooks/useBodyScrollLock";
 import { createClientRfq } from "../../../../services/rfqService";
 import { CanonicalShipmentData } from "../../../../types/domain";
 import { findCountryByEnName } from "../../../../features/auth/domain/countries";
@@ -123,6 +124,20 @@ export function SpiderNewRequestPopup({
 
   const completeness = useMemo(() => computeRequestCompleteness(draft), [draft]);
 
+  const handleCloseAttempt = () => {
+    if (isDirty && (view === "manual" || view === "packing_list")) {
+      setShowDiscardGuard(true);
+      return;
+    }
+    resetAndClose();
+  };
+
+  useBodyScrollLock(open, () => {
+    if (showConfirmSubmit) setShowConfirmSubmit(false);
+    else if (showDiscardGuard) setShowDiscardGuard(false);
+    else handleCloseAttempt();
+  });
+
   if (!open) return null;
 
   const updateField = <K extends keyof NewRequestDraftState>(
@@ -144,14 +159,6 @@ export function SpiderNewRequestPopup({
     setClonedFromId(undefined);
     setSubmitError(null);
     onClose();
-  };
-
-  const handleCloseAttempt = () => {
-    if (isDirty && (view === "manual" || view === "packing_list")) {
-      setShowDiscardGuard(true);
-      return;
-    }
-    resetAndClose();
   };
 
   const handleUploadPackingList = async (file: File | null) => {
@@ -446,7 +453,7 @@ export function SpiderNewRequestPopup({
   return createPortal(
     <div
       dir={isArabic ? "rtl" : "ltr"}
-      className="fixed inset-0 z-[999] bg-[#051426]/60 flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
+      className="fixed inset-0 z-[999] bg-[#051426]/65 flex items-start sm:items-center justify-center p-0 sm:p-4 lg:p-6 overflow-y-auto overscroll-contain"
       onClick={(e) => {
         if (e.target === e.currentTarget) handleCloseAttempt();
       }}
@@ -475,7 +482,7 @@ export function SpiderNewRequestPopup({
       )}
 
       {(view === "manual" || view === "packing_list") && (
-        <div className="w-full max-w-[1180px] flex flex-col gap-3">
+        <div className="w-full max-w-[1180px] flex flex-col gap-2 sm:gap-3 my-auto">
           <ClientSubmitErrorBanner
             message={submitError}
             onRetry={() => {

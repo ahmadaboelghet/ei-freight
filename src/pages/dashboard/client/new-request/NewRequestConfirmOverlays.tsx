@@ -23,7 +23,7 @@ export function ConfirmSubmitOverlay({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-[80] bg-[#051426]/45 backdrop-blur-[4px] flex items-center justify-center p-4"
+      className="fixed inset-0 z-[1000] bg-[#051426]/55 backdrop-blur-[4px] flex items-center justify-center p-4 overscroll-contain"
     >
       <div className="w-full max-w-[480px] rounded-[18px] bg-white p-[24px] shadow-[0px_24px_64px_rgba(6,21,41,0.28)] flex flex-col gap-[12px]">
         <h3 className="text-[16px] font-bold leading-[24px] text-[#061426]">
@@ -81,7 +81,7 @@ export function DiscardRequestOverlay({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-[80] bg-[#051426]/45 backdrop-blur-[4px] flex items-center justify-center p-4"
+      className="fixed inset-0 z-[1000] bg-[#051426]/55 backdrop-blur-[4px] flex items-center justify-center p-4 overscroll-contain"
     >
       <div className="w-full max-w-[480px] rounded-[18px] bg-white p-[24px] shadow-[0px_24px_64px_rgba(6,21,41,0.28)] flex flex-col gap-[12px]">
         <h3 className="text-[16px] font-bold leading-[24px] text-[#061426]">

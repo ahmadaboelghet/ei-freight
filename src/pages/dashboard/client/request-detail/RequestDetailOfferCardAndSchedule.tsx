@@ -26,7 +26,7 @@ interface OfferCompareCardProps {
   onSelect: (offer: CompareOfferModel) => void;
 }
 
-export function OfferCompareCard({
+export const OfferCompareCard = React.memo(function OfferCompareCard({
   offer,
   originLabel,
   destinationLabel,
@@ -431,7 +431,7 @@ export function OfferCompareCard({
       )}
     </div>
   );
-}
+});
 
 interface SailingScheduleGanttProps {
   offers: CompareOfferModel[];
@@ -447,7 +447,7 @@ const AXIS_TICKS = [
   "9 Dec",
 ];
 
-export function SailingScheduleGantt({ offers }: SailingScheduleGanttProps) {
+export const SailingScheduleGantt = React.memo(function SailingScheduleGantt({ offers }: SailingScheduleGanttProps) {
   const { isArabic, t } = useLanguage();
   if (offers.length === 0) return null;
 
@@ -602,4 +602,4 @@ export function SailingScheduleGantt({ offers }: SailingScheduleGanttProps) {
       </div>
     </div>
   );
-}
+});

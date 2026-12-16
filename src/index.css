@@ -1546,3 +1546,35 @@ body.spider-modal-open .spider-halo-pulse {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
+
+/* ── Silky Mobile & Desktop Form/Modal Scrolling + Instant Tap Response ── */
+button,
+a,
+input,
+select,
+textarea {
+  touch-action: manipulation;
+}
+
+.spider-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 170, 200, 0.55) transparent;
+}
+
+.spider-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.spider-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 170, 200, 0.55);
+  border-radius: 9999px;
+}
+
+/* Off-screen request cards skip layout & paint until entering viewport */
+.spider-ticket-cv {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 156px;
+}

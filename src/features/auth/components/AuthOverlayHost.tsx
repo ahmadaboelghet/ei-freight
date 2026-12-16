@@ -207,7 +207,7 @@ export function AuthOverlayHost({ controller }: AuthOverlayHostProps) {
               : "visibility 0ms linear 0ms"
             : "visibility 0ms linear 460ms",
         }}
-        className={`fixed inset-0 z-[60] py-6 overflow-y-auto overflow-x-hidden ${
+        className={`fixed inset-0 z-[60] py-3 sm:py-6 overflow-y-auto overflow-x-hidden overscroll-contain spider-scroll ${
           isVisible && !isClosing ? "pointer-events-auto" : "pointer-events-none"
         }`}
       >
