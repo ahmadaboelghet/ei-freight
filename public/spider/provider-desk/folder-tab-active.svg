@@ -1,0 +1,16 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="100.877" height="26.7955" viewBox="0 0 100.877 26.7955" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Folder tab" filter="url(#filter0_d_0_1141)">
+<path d="M2.36431 12.3094C2.36431 6.38177 8.04443 1.57621 15.0509 1.57621H69.2571C75.0237 1.57621 78.4836 3.5277 81.9436 6.94282L85.4036 10.3579C88.2869 13.7731 91.1702 15.2367 96.9368 15.2367V22.0669H2.36431V12.3094Z" fill="#A3DFB9"/>
+</g>
+<defs>
+<filter id="filter0_d_0_1141" x="5.96046e-08" y="0" width="100.877" height="26.7955" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dx="0.788104" dy="1.57621"/>
+<feGaussianBlur stdDeviation="1.57621"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0.117647 0 0 0 0 0.301961 0 0 0 0 0.2 0 0 0 0.08 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_0_1141"/>
+<feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_0_1141" result="shape"/>
+</filter>
+</defs>
+</svg>

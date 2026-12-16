@@ -370,18 +370,21 @@ export function ProviderDashboard() {
     );
   }
 
+  // Full-bleed Figma Glass Opportunity Desk (P1)
+  if (currentTab === "opportunities") {
+    return (
+      <ProviderOpportunitiesTab
+        displayName={user?.displayName}
+        companyName={providerCompany}
+        rfqs={displayRfqs}
+        onNavigateTab={handleNavigateTab}
+        onOpenQuote={handleOpenRfqComposer}
+      />
+    );
+  }
+
   return (
     <div className="max-w-[1440px] mx-auto px-4 sm:px-[32px] py-6 space-y-6">
-      {currentTab === "opportunities" && (
-        <ProviderOpportunitiesTab
-          displayName={user?.displayName}
-          companyName={providerCompany}
-          rfqs={displayRfqs}
-          onNavigateTab={handleNavigateTab}
-          onOpenQuote={handleOpenRfqComposer}
-        />
-      )}
-
       {currentTab === "analytics" && (
         <ProviderAnalyticsTab rfqs={displayRfqs} />
       )}
