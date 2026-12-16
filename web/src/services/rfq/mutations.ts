@@ -328,6 +328,8 @@ export async function createAssistedRfq(rfq: Partial<RfqRecord>): Promise<string
 
 /**
  * Step: Admin updates KYC verification status for Client or Provider.
+ * Mirrors status updates to both legacy `{clients|providers}/{id}` and real
+ * Firebase Auth `/users/{id}` documents so real accounts unlock immediately.
  */
 export async function updateAccountKycStatus(
   collectionName: "clients" | "providers",
@@ -335,11 +337,39 @@ export async function updateAccountKycStatus(
   newStatus: UserStatus
 ): Promise<void> {
   try {
-    const ref = doc(db, collectionName, accountId);
-    await updateDoc(ref, {
-      status: newStatus,
-      updatedAt: serverTimestamp(),
-    });
+    let updatedAny = false;
+
+    const legacyRef = doc(db, collectionName, accountId);
+    const legacySnap = await getDoc(legacyRef);
+    if (legacySnap.exists()) {
+      await updateDoc(legacyRef, {
+        status: newStatus,
+        updatedAt: serverTimestamp(),
+      });
+      updatedAny = true;
+    }
+
+    const userRef = doc(db, "users", accountId);
+    const userSnap = await getDoc(userRef);
+    if (userSnap.exists()) {
+      await updateDoc(userRef, {
+        status: newStatus,
+        "meta.updatedAt": serverTimestamp(),
+      });
+      updatedAny = true;
+    }
+
+    if (!updatedAny) {
+      await setDoc(
+        legacyRef,
+        {
+          id: accountId,
+          status: newStatus,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
   } catch (err) {
     console.error("[updateAccountKycStatus error]", err);
     throw err;

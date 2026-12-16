@@ -12,7 +12,7 @@
  *              - Real-time Firestore sync & full multi-currency quote submission
  */
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { Suspense, lazy, useState, useEffect, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 import { useLanguage } from "../../contexts/LanguageContext";
@@ -37,16 +37,55 @@ import {
   ProviderQuoteDetail,
   ProviderRfqContainerSpec,
 } from "./provider/types";
-import { ProviderOpportunitiesTab } from "./provider/ProviderOpportunitiesTab";
-import { ProviderAnalyticsTab } from "./provider/ProviderAnalyticsTab";
-import { ProviderMatchedRfqsTab } from "./provider/ProviderMatchedRfqsTab";
-import { ProviderQuotationsTab } from "./provider/ProviderQuotationsTab";
-import { ProviderCapabilitiesTab } from "./provider/ProviderCapabilitiesTab";
-import { ProviderRfqDetailOfferComposer } from "./provider/ProviderRfqDetailOfferComposer";
-import {
-  ProviderInitiateOfferView,
-  ProactiveOfferType,
-} from "./provider/ProviderInitiateOfferView";
+import type { ProactiveOfferType } from "./provider/ProviderInitiateOfferView";
+
+const ProviderOpportunitiesTab = lazy(() =>
+  import("./provider/ProviderOpportunitiesTab").then((m) => ({
+    default: m.ProviderOpportunitiesTab,
+  }))
+);
+const ProviderAnalyticsTab = lazy(() =>
+  import("./provider/ProviderAnalyticsTab").then((m) => ({
+    default: m.ProviderAnalyticsTab,
+  }))
+);
+const ProviderMatchedRfqsTab = lazy(() =>
+  import("./provider/ProviderMatchedRfqsTab").then((m) => ({
+    default: m.ProviderMatchedRfqsTab,
+  }))
+);
+const ProviderQuotationsTab = lazy(() =>
+  import("./provider/ProviderQuotationsTab").then((m) => ({
+    default: m.ProviderQuotationsTab,
+  }))
+);
+const ProviderCapabilitiesTab = lazy(() =>
+  import("./provider/ProviderCapabilitiesTab").then((m) => ({
+    default: m.ProviderCapabilitiesTab,
+  }))
+);
+const ProviderRfqDetailOfferComposer = lazy(() =>
+  import("./provider/ProviderRfqDetailOfferComposer").then((m) => ({
+    default: m.ProviderRfqDetailOfferComposer,
+  }))
+);
+const ProviderInitiateOfferView = lazy(() =>
+  import("./provider/ProviderInitiateOfferView").then((m) => ({
+    default: m.ProviderInitiateOfferView,
+  }))
+);
+
+function ProviderViewFallback() {
+  return (
+    <div className="max-w-[1440px] mx-auto px-4 sm:px-[32px] py-10 flex flex-col gap-4 animate-pulse">
+      <div className="h-9 w-56 rounded-xl bg-white/60" />
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="lg:col-span-2 h-64 rounded-2xl bg-white/55 border border-white/80" />
+        <div className="h-64 rounded-2xl bg-[#061529]/25" />
+      </div>
+    </div>
+  );
+}
 
 function extractContainerSpecs(r: RfqRecord): ProviderRfqContainerSpec[] | undefined {
   const fclRows = r.shipment?.specific?.containers;
@@ -613,58 +652,70 @@ export function ProviderDashboard() {
   // Full-bleed Figma Glass RFQ Detail + Offer Composer screen
   if (activeComposerRfq) {
     return (
-      <ProviderRfqDetailOfferComposer
-        rfq={activeComposerRfq}
-        allRfqs={displayRfqs}
-        onBack={() => handleNavigateTab("requests")}
-        onSelectRfq={handleOpenRfqComposer}
-        onSubmitQuote={handleSubmitQuote}
-        onWithdrawQuote={handleWithdrawQuote}
-        onUpdateTracking={handleUpdateTracking}
-        onNavigateQuotes={() => handleNavigateTab("quotes")}
-      />
+      <Suspense fallback={<ProviderViewFallback />}>
+        <ProviderRfqDetailOfferComposer
+          rfq={activeComposerRfq}
+          allRfqs={displayRfqs}
+          onBack={() => handleNavigateTab("requests")}
+          onSelectRfq={handleOpenRfqComposer}
+          onSubmitQuote={handleSubmitQuote}
+          onWithdrawQuote={handleWithdrawQuote}
+          onUpdateTracking={handleUpdateTracking}
+          onNavigateQuotes={() => handleNavigateTab("quotes")}
+        />
+      </Suspense>
     );
   }
 
   // Full-bleed Figma Glass Opportunity Desk (P1)
   if (currentTab === "opportunities") {
     return (
-      <ProviderOpportunitiesTab
-        displayName={user?.displayName}
-        companyName={providerCompany}
-        rfqs={displayRfqs}
-        onNavigateTab={handleNavigateTab}
-        onOpenQuote={handleOpenRfqComposer}
-      />
+      <Suspense fallback={<ProviderViewFallback />}>
+        <ProviderOpportunitiesTab
+          displayName={user?.displayName}
+          companyName={providerCompany}
+          rfqs={displayRfqs}
+          onNavigateTab={handleNavigateTab}
+          onOpenQuote={handleOpenRfqComposer}
+        />
+      </Suspense>
     );
   }
 
   // Full-bleed Figma Glass Matched RFQs (P3)
   if (currentTab === "requests") {
     return (
-      <ProviderMatchedRfqsTab
-        rfqs={displayRfqs}
-        onOpenQuote={handleOpenRfqComposer}
-      />
+      <Suspense fallback={<ProviderViewFallback />}>
+        <ProviderMatchedRfqsTab
+          rfqs={displayRfqs}
+          onOpenQuote={handleOpenRfqComposer}
+        />
+      </Suspense>
     );
   }
 
   // Full-bleed Figma Glass My Quotations (P5)
   if (currentTab === "quotes") {
     return (
-      <ProviderQuotationsTab
-        rfqs={displayRfqs}
-        proactiveOffers={proactiveOffers}
-        onOpenQuote={handleOpenRfqComposer}
-        onWithdrawProactiveOffer={handleWithdrawProactiveOffer}
-        onNavigateTab={handleNavigateTab}
-      />
+      <Suspense fallback={<ProviderViewFallback />}>
+        <ProviderQuotationsTab
+          rfqs={displayRfqs}
+          proactiveOffers={proactiveOffers}
+          onOpenQuote={handleOpenRfqComposer}
+          onWithdrawProactiveOffer={handleWithdrawProactiveOffer}
+          onNavigateTab={handleNavigateTab}
+        />
+      </Suspense>
     );
   }
 
   // Full-bleed Figma Glass Company Profile / Capabilities (P6)
   if (currentTab === "capabilities") {
-    return <ProviderCapabilitiesTab companyName={providerCompany} />;
+    return (
+      <Suspense fallback={<ProviderViewFallback />}>
+        <ProviderCapabilitiesTab companyName={providerCompany} />
+      </Suspense>
+    );
   }
 
   // Full-bleed Figma Glass Initiate Offer (Cycle B)
@@ -678,21 +729,29 @@ export function ProviderDashboard() {
         ? offerTypeParam
         : "spot_rate";
     return (
-      <ProviderInitiateOfferView
-        initialType={validType}
-        onBackToDesk={() => handleNavigateTab("opportunities")}
-      />
+      <Suspense fallback={<ProviderViewFallback />}>
+        <ProviderInitiateOfferView
+          initialType={validType}
+          onBackToDesk={() => handleNavigateTab("opportunities")}
+        />
+      </Suspense>
     );
   }
 
   // Full-bleed Figma Glass Analytics / Performance (P2)
   if (currentTab === "analytics") {
-    return <ProviderAnalyticsTab rfqs={displayRfqs} />;
+    return (
+      <Suspense fallback={<ProviderViewFallback />}>
+        <ProviderAnalyticsTab rfqs={displayRfqs} />
+      </Suspense>
+    );
   }
 
   return (
-    <div className="max-w-[1440px] mx-auto px-4 sm:px-[32px] py-6 space-y-6">
-      <ProviderAnalyticsTab rfqs={displayRfqs} />
-    </div>
+    <Suspense fallback={<ProviderViewFallback />}>
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-[32px] py-6 space-y-6">
+        <ProviderAnalyticsTab rfqs={displayRfqs} />
+      </div>
+    </Suspense>
   );
 }
