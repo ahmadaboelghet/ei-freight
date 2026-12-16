@@ -1,22 +1,18 @@
 /**
  * @file src/pages/dashboard/provider/ProviderRfqDetailOfferComposer.tsx
- * @description 100% Figma-matched Provider (Glass) / RFQ Detail / Offer Composer · Final Call
- *              (Figma nodes 1393:13996 EN & 1393:14205 AR).
- *              - Full-width Navy Breadcrumb Bar + instant RFQ jump search
- *              - Split Workspace:
- *                Left/Start: Shipment Intelligence (RFQ header, Copy summary, Route card,
- *                            Cargo specs, Client preferences, Documents)
- *                Right/End:  Frosted Quotation Terminal (Final Call countdown banner,
- *                            + Add new offer, collapsible Your offers · N, Routing/Service
- *                            segmented controls, Shipping line/Ports/Vessel/ETD/Transit/
- *                            Free time/Valid until, Multi-currency per-container Price Board,
- *                            Optional Additional Charges with dynamic "+ Other charge",
- *                            Provider notes, Save draft + Submit offer)
- *              - Real Firestore quote persistence + localStorage draft autosave.
+ * @description 100% Figma-matched Provider (Glass) / RFQ Detail + Offer States (P4)
+ *              (Figma sections 1393:13995 & 1393:15471 EN + AR):
+ *              - Submitted Offers List View (#3, #2, #1 independent offers with Edit & Withdraw)
+ *              - Withdraw Offer Confirmation Dialog ("Withdraw this quotation?")
+ *              - Pricing Locked states (Account gate & Final Call closed)
+ *              - Selected / In Execution Shipment Tracking card (ATD, ETA, B/L release)
+ *              - Multi-container FCL Price Board + Single-Price Mode (Air / Road / Sea LCL)
+ *              - Real Firestore quote persistence + localStorage draft autosave
  */
 
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { useLanguage } from "../../../contexts/LanguageContext";
+import { useAuth } from "../../../contexts/AuthContext";
 import {
   ProviderMatchedRfq,
   ProviderQuoteDetail,
@@ -37,6 +33,15 @@ const SHIPPING_LINES = [
   "Evergreen Line",
   "Yang Ming",
   "ZIM",
+];
+
+const AIRLINES = [
+  "Airline A",
+  "EgyptAir Cargo",
+  "Turkish Cargo",
+  "Emirates SkyCargo",
+  "Qatar Airways Cargo",
+  "Lufthansa Cargo",
 ];
 
 interface ContainerPriceRowState {
@@ -78,9 +83,7 @@ function getDefaultContainers(rfq: ProviderMatchedRfq): ContainerPriceRowState[]
       quantity: spec.quantity,
       freightCurrency: "USD",
       freightRate:
-        idx === 0
-          ? String(rfq.quote?.freightRate || 1980)
-          : "1450",
+        idx === 0 ? String(rfq.quote?.freightRate || 1980) : "1450",
       dischargePrimaryCurrency: "USD",
       dischargePrimaryRate: idx === 0 ? "150" : "120",
       dischargeSecondaryCurrency: "EGP",
@@ -88,20 +91,25 @@ function getDefaultContainers(rfq: ProviderMatchedRfq): ContainerPriceRowState[]
     }));
   }
 
-  // Parse containerType strings like "2 × 40' HC · 1 × 20' GP" or single "40HC"
   const raw = (rfq.containerType || "40' HC").trim();
-  const parts = raw.split(/[·,+]/).map((s) => s.trim()).filter(Boolean);
+  const parts = raw
+    .split(/[·,+]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
   if (parts.length > 0) {
     return parts.map((part, idx) => {
       const m = part.match(/^(\d+)\s*[×xX]\s*(.+)$/);
       const qty = m ? Math.max(1, parseInt(m[1], 10)) : idx === 0 ? 2 : 1;
-      const lbl = m ? m[2].trim() : part.replace(/^40HC$/i, "40' HC").replace(/^20GP$/i, "20' GP");
+      const lbl = m
+        ? m[2].trim()
+        : part.replace(/^40HC$/i, "40' HC").replace(/^20GP$/i, "20' GP");
       return {
         id: `ctr-${idx}`,
         label: lbl,
         quantity: qty,
         freightCurrency: "USD",
-        freightRate: idx === 0 ? String(rfq.quote?.freightRate || 1980) : "1450",
+        freightRate:
+          idx === 0 ? String(rfq.quote?.freightRate || 1980) : "1450",
         dischargePrimaryCurrency: "USD",
         dischargePrimaryRate: idx === 0 ? "150" : "120",
         dischargeSecondaryCurrency: "EGP",
@@ -145,6 +153,17 @@ export function ProviderRfqDetailOfferComposer({
   onNavigateQuotes,
 }: ProviderRfqDetailOfferComposerProps) {
   const { lang, isArabic, t } = useLanguage();
+  const { user } = useAuth();
+
+  const isAccountLocked = user?.status === "pending_approval";
+  const isFinalCallClosed = Boolean(rfq.finalCallClosed || rfq.deadlineDays <= 0);
+  const isSelectedExecution = rfq.quote?.status === "selected";
+  const isPricingLocked = isAccountLocked || isFinalCallClosed || isSelectedExecution;
+
+  const isSinglePriceMode =
+    rfq.mode === "air" ||
+    rfq.mode === "road" ||
+    rfq.shipmentType?.toUpperCase() === "LCL";
 
   // ── Breadcrumb Search ──
   const [searchQuery, setSearchQuery] = useState("");
@@ -176,18 +195,35 @@ export function ProviderRfqDetailOfferComposer({
       .slice(0, 6);
   }, [allRfqs, searchQuery]);
 
-  // ── Offer Composer Form State ──
+  // ── Offers & View Mode State ──
   const draftKey = `spider_provider_offer_draft_${rfq.id}`;
 
-  const [editingOfferId, setEditingOfferId] = useState<string | null>(
-    rfq.quote?.id || null
-  );
-  const [offersExpanded, setOffersExpanded] = useState(false);
   const [localOffers, setLocalOffers] = useState<ProviderQuoteDetail[]>(() => {
     if (rfq.myQuotes && rfq.myQuotes.length > 0) return rfq.myQuotes;
     return rfq.quote ? [rfq.quote] : [];
   });
 
+  // If the RFQ already has submitted offers (or pricing is locked), default to the Submitted Offers view!
+  const [viewMode, setViewMode] = useState<"offers" | "composer">(() =>
+    (rfq.myQuotes && rfq.myQuotes.length > 0) || rfq.hasSubmitted || isPricingLocked
+      ? "offers"
+      : "composer"
+  );
+  const [expandedOfferId, setExpandedOfferId] = useState<string | null>(
+    () => rfq.myQuotes?.[0]?.id || rfq.quote?.id || null
+  );
+  const [withdrawTarget, setWithdrawTarget] = useState<{
+    offer: ProviderQuoteDetail;
+    indexNum: number;
+  } | null>(null);
+  const [wasWithdrawnBanner, setWasWithdrawnBanner] = useState(false);
+
+  const [editingOfferId, setEditingOfferId] = useState<string | null>(
+    rfq.quote?.id || null
+  );
+  const [offersExpanded, setOffersExpanded] = useState(false);
+
+  // Composer Fields
   const [routingType, setRoutingType] = useState<"direct" | "transit">(
     rfq.quote?.routingType || "direct"
   );
@@ -195,7 +231,8 @@ export function ProviderRfqDetailOfferComposer({
     rfq.quote?.serviceType || "liner"
   );
   const [shippingLine, setShippingLine] = useState<string>(
-    rfq.quote?.shippingLine || "Shipping Line A"
+    rfq.quote?.shippingLine ||
+      (rfq.mode === "air" ? "Airline A" : "Shipping Line A")
   );
   const [departurePort, setDeparturePort] = useState<string>(
     rfq.quote?.departurePort ||
@@ -208,23 +245,34 @@ export function ProviderRfqDetailOfferComposer({
         : rfq.destination)
   );
   const [vesselName, setVesselName] = useState<string>(
-    rfq.quote?.vesselName || "MSC Aurora"
+    rfq.quote?.vesselName ||
+      (rfq.mode === "air" ? "Direct flight" : "MSC Aurora")
   );
   const [etd, setEtd] = useState<string>(rfq.quote?.etd || "2026-11-01");
   const [transitDays, setTransitDays] = useState<string>(
-    String(rfq.quote?.transitDays || 21)
+    String(rfq.quote?.transitDays || (rfq.mode === "air" ? 1 : 21))
   );
   const [freeTimeDays, setFreeTimeDays] = useState<string>(
-    String(rfq.quote?.freeTimeDays || 14)
+    String(rfq.quote?.freeTimeDays || (rfq.mode === "air" ? 3 : 14))
   );
   const [validUntil, setValidUntil] = useState<string>(
     rfq.quote?.validUntil || "2026-11-04"
   );
+
+  // Multi-container FCL state
   const [containerRows, setContainerRows] = useState<ContainerPriceRowState[]>(
     () => getDefaultContainers(rfq)
   );
 
-  // Additional charges (BL, EUR.1, Courier, VGM + dynamic "+ Other charge")
+  // Single-price mode (Air / Road / Sea LCL)
+  const [singleCurrency, setSingleCurrency] = useState<string>(
+    rfq.quote?.currency || "USD"
+  );
+  const [singleFreightPrice, setSingleFreightPrice] = useState<string>(
+    String(rfq.quote?.freightRate || (rfq.mode === "air" ? "1240.00" : "1650.00"))
+  );
+
+  // Additional charges
   const [fixedCharges, setFixedCharges] = useState<
     Record<"BL" | "EUR.1" | "Courier" | "VGM", { currency: string; amount: string }>
   >({
@@ -249,19 +297,28 @@ export function ProviderRfqDetailOfferComposer({
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [copySuccess, setCopySuccess] = useState(false);
 
-  // Hydrate when selected RFQ changes
+  // Re-sync when switching RFQs
   useEffect(() => {
-    setEditingOfferId(rfq.quote?.id || null);
-    setLocalOffers(
+    const initialOffers =
       rfq.myQuotes && rfq.myQuotes.length > 0
         ? rfq.myQuotes
         : rfq.quote
         ? [rfq.quote]
-        : []
+        : [];
+    setLocalOffers(initialOffers);
+    setViewMode(
+      initialOffers.length > 0 || isPricingLocked ? "offers" : "composer"
     );
+    setExpandedOfferId(initialOffers[0]?.id || null);
+    setWasWithdrawnBanner(false);
+
+    setEditingOfferId(rfq.quote?.id || null);
     setRoutingType(rfq.quote?.routingType || "direct");
     setServiceType(rfq.quote?.serviceType || "liner");
-    setShippingLine(rfq.quote?.shippingLine || "Shipping Line A");
+    setShippingLine(
+      rfq.quote?.shippingLine ||
+        (rfq.mode === "air" ? "Airline A" : "Shipping Line A")
+    );
     setDeparturePort(
       rfq.quote?.departurePort ||
         (rfq.originCountry ? `${rfq.origin}, ${rfq.originCountry}` : rfq.origin)
@@ -272,12 +329,23 @@ export function ProviderRfqDetailOfferComposer({
           ? `${rfq.destination}, ${rfq.destinationCountry}`
           : rfq.destination)
     );
-    setVesselName(rfq.quote?.vesselName || "MSC Aurora");
+    setVesselName(
+      rfq.quote?.vesselName ||
+        (rfq.mode === "air" ? "Direct flight" : "MSC Aurora")
+    );
     setEtd(rfq.quote?.etd || "2026-11-01");
-    setTransitDays(String(rfq.quote?.transitDays || 21));
-    setFreeTimeDays(String(rfq.quote?.freeTimeDays || 14));
+    setTransitDays(
+      String(rfq.quote?.transitDays || (rfq.mode === "air" ? 1 : 21))
+    );
+    setFreeTimeDays(
+      String(rfq.quote?.freeTimeDays || (rfq.mode === "air" ? 3 : 14))
+    );
     setValidUntil(rfq.quote?.validUntil || "2026-11-04");
     setContainerRows(getDefaultContainers(rfq));
+    setSingleCurrency(rfq.quote?.currency || "USD");
+    setSingleFreightPrice(
+      String(rfq.quote?.freightRate || (rfq.mode === "air" ? "1240.00" : "1650.00"))
+    );
     setOtherCharges([]);
     setProviderNotes(
       rfq.quote?.carrierNotes ||
@@ -285,37 +353,30 @@ export function ProviderRfqDetailOfferComposer({
           ? "إبحار أسبوعي؛ تم تأكيد المساحة لـ 3 حاويات."
           : "Weekly sailing; space confirmed for 3 containers.")
     );
-
-    // Check saved draft in localStorage
-    try {
-      const saved = localStorage.getItem(draftKey);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed.savedAt) setDraftSavedAt(parsed.savedAt);
-      }
-    } catch {
-      // Ignore storage errors
-    }
   }, [rfq.id]);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
     window.setTimeout(() => {
       setToastMsg((curr) => (curr === msg ? null : curr));
-    }, 3200);
+    }, 3500);
   };
 
-  // ── Live Grouped Multi-Currency Totals ──
+  // ── Live Totals ──
   const freightTotalsByCurrency = useMemo(() => {
+    if (isSinglePriceMode) {
+      return { [singleCurrency]: parseNumeric(singleFreightPrice) };
+    }
     const map: Record<string, number> = {};
     for (const row of containerRows) {
       const sub = parseNumeric(row.freightRate) * row.quantity;
       map[row.freightCurrency] = (map[row.freightCurrency] || 0) + sub;
     }
     return map;
-  }, [containerRows]);
+  }, [isSinglePriceMode, singleCurrency, singleFreightPrice, containerRows]);
 
   const dischargeTotalsByCurrency = useMemo(() => {
+    if (isSinglePriceMode) return {};
     const map: Record<string, number> = {};
     for (const row of containerRows) {
       const pSub = parseNumeric(row.dischargePrimaryRate) * row.quantity;
@@ -330,7 +391,7 @@ export function ProviderRfqDetailOfferComposer({
       }
     }
     return map;
-  }, [containerRows]);
+  }, [isSinglePriceMode, containerRows]);
 
   const primaryFreightCurrency =
     Object.keys(freightTotalsByCurrency)[0] || "USD";
@@ -366,7 +427,6 @@ export function ProviderRfqDetailOfferComposer({
     return items;
   }, [fixedCharges, otherCharges]);
 
-  // ── Port Options ──
   const departureOptions = useMemo(() => {
     const base = rfq.originCountry
       ? `${rfq.origin}, ${rfq.originCountry}`
@@ -392,38 +452,27 @@ export function ProviderRfqDetailOfferComposer({
     const summaryText = isArabic
       ? [
           `رقم الطلب: ${rfq.id}`,
-          `النمط: ${rfq.modeLabel} · ${rfq.shipmentType || "FCL"} · ${
-            rfq.operationType === "export" ? "تصدير" : "استيراد"
-          }`,
           `المسار: ${rfq.origin} ← ${rfq.destination}`,
           `شرط التسليم: ${rfq.incoterm || "FOB"}`,
           `المعدات: ${equipmentText}`,
-          `البضاعة: ${rfq.cargo} | الوزن: ${rfq.weight} | HS: ${rfq.hsCode || "9403.60"}`,
-          `جاهزية البضاعة: ${rfq.cargoReadyDate || "28 أكتوبر 2026"}`,
+          `البضاعة: ${rfq.cargo} | الوزن: ${rfq.weight}`,
         ].join("\n")
       : [
           `RFQ: ${rfq.id}`,
-          `Mode: ${rfq.mode.toUpperCase()} · ${rfq.shipmentType || "FCL"} · ${
-            rfq.operationType === "export" ? "Export" : "Import"
-          }`,
           `Route: ${rfq.origin} -> ${rfq.destination}`,
           `Incoterm: ${rfq.incoterm || "FOB"}`,
           `Equipment: ${equipmentText}`,
-          `Cargo: ${rfq.cargo} | Gross weight: ${rfq.weight} | HS: ${rfq.hsCode || "9403.60"}`,
-          `Cargo ready: ${rfq.cargoReadyDate || "28 Oct 2026"}`,
+          `Cargo: ${rfq.cargo} | Gross weight: ${rfq.weight}`,
         ].join("\n");
 
     try {
       await navigator.clipboard.writeText(summaryText);
     } catch {
-      // Fallback for restricted clipboard contexts
+      // Ignore clipboard errors
     }
     setCopySuccess(true);
     showToast(
-      t(
-        "Request summary copied to clipboard.",
-        "تم نسخ ملخص الطلب إلى الحافظة."
-      )
+      t("Request summary copied to clipboard.", "تم نسخ ملخص الطلب.")
     );
     window.setTimeout(() => setCopySuccess(false), 2200);
   };
@@ -448,9 +497,6 @@ export function ProviderRfqDetailOfferComposer({
           transitDays,
           freeTimeDays,
           validUntil,
-          containerRows,
-          fixedCharges,
-          otherCharges,
           providerNotes,
           savedAt: hhmm,
         })
@@ -463,44 +509,50 @@ export function ProviderRfqDetailOfferComposer({
   };
 
   const handleStartNewOffer = () => {
+    if (isPricingLocked) return;
     setEditingOfferId(null);
-    setVesselName("");
+    setVesselName(rfq.mode === "air" ? "Direct flight" : "");
     setProviderNotes("");
-    showToast(
-      t(
-        "Started a new offer option for this RFQ.",
-        "تم فتح مسودة عرض جديدة لهذا الطلب."
-      )
-    );
+    setViewMode("composer");
   };
 
-  const handleAddOtherCharge = () => {
-    setOtherCharges((prev) => [
-      ...prev,
-      {
-        id: `oc-${Date.now()}`,
-        label: "",
-        currency: "USD",
-        amount: "0.00",
-      },
-    ]);
+  const handleLoadExistingOffer = (offer: ProviderQuoteDetail) => {
+    if (isPricingLocked) return;
+    setEditingOfferId(offer.id || null);
+    setRoutingType(offer.routingType);
+    if (offer.serviceType) setServiceType(offer.serviceType);
+    if (offer.shippingLine) setShippingLine(offer.shippingLine);
+    if (offer.departurePort) setDeparturePort(offer.departurePort);
+    if (offer.arrivalPort) setArrivalPort(offer.arrivalPort);
+    setVesselName(offer.vesselName || "");
+    if (offer.etd) setEtd(offer.etd);
+    setTransitDays(String(offer.transitDays));
+    if (offer.freeTimeDays !== undefined)
+      setFreeTimeDays(String(offer.freeTimeDays));
+    setValidUntil(offer.validUntil);
+    setSingleFreightPrice(String(offer.freightRate || "1240.00"));
+    setProviderNotes(offer.carrierNotes || "");
+    setOffersExpanded(false);
+    setViewMode("composer");
   };
 
-  const handleRemoveOtherCharge = (id: string) => {
-    setOtherCharges((prev) => prev.filter((item) => item.id !== id));
-  };
-
-  const updateContainerRow = (
-    id: string,
-    patch: Partial<ContainerPriceRowState>
-  ) => {
-    setContainerRows((prev) =>
-      prev.map((row) => (row.id === id ? { ...row, ...patch } : row))
-    );
+  const handleConfirmWithdraw = () => {
+    if (!withdrawTarget) return;
+    const targetId = withdrawTarget.offer.id;
+    const remaining = localOffers.filter((o) => o.id !== targetId);
+    setLocalOffers(remaining);
+    setWithdrawTarget(null);
+    if (remaining.length === 0) {
+      setWasWithdrawnBanner(true);
+    } else {
+      setExpandedOfferId(remaining[0].id || null);
+    }
+    showToast(t("Offer withdrawn.", "تم سحب العرض."));
   };
 
   const handleSubmitOffer = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isPricingLocked) return;
     if (primaryFreightTotal <= 0) {
       showToast(
         t(
@@ -548,11 +600,11 @@ export function ProviderRfqDetailOfferComposer({
         ...prev.filter((o) => o.id !== offerPayload.id),
       ]);
       setEditingOfferId(offerPayload.id || null);
+      setExpandedOfferId(offerPayload.id || null);
+      setWasWithdrawnBanner(false);
+      setViewMode("offers");
       showToast(
-        t(
-          "Offer submitted! You can revise it until Final Call closes.",
-          "تم إرسال العرض بنجاح! يمكنك تعديله حتى انتهاء الجولة النهائية."
-        )
+        t("Offer submitted successfully.", "تم إرسال العرض بنجاح.")
       );
     } catch (err) {
       console.error("Failed to submit offer:", err);
@@ -567,34 +619,26 @@ export function ProviderRfqDetailOfferComposer({
     }
   };
 
-  const handleLoadExistingOffer = (offer: ProviderQuoteDetail) => {
-    setEditingOfferId(offer.id || null);
-    setRoutingType(offer.routingType);
-    if (offer.serviceType) setServiceType(offer.serviceType);
-    if (offer.shippingLine) setShippingLine(offer.shippingLine);
-    if (offer.departurePort) setDeparturePort(offer.departurePort);
-    if (offer.arrivalPort) setArrivalPort(offer.arrivalPort);
-    setVesselName(offer.vesselName || "");
-    if (offer.etd) setEtd(offer.etd);
-    setTransitDays(String(offer.transitDays));
-    if (offer.freeTimeDays !== undefined)
-      setFreeTimeDays(String(offer.freeTimeDays));
-    setValidUntil(offer.validUntil);
-    setProviderNotes(offer.carrierNotes || "");
-    setOffersExpanded(false);
-    showToast(
-      t("Loaded offer into terminal for revision.", "تم تحميل العرض للتعديل.")
+  const handleAddOtherCharge = () => {
+    setOtherCharges((prev) => [
+      ...prev,
+      { id: `oc-${Date.now()}`, label: "", currency: "USD", amount: "0.00" },
+    ]);
+  };
+
+  const handleRemoveOtherCharge = (id: string) => {
+    setOtherCharges((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const updateContainerRow = (
+    id: string,
+    patch: Partial<ContainerPriceRowState>
+  ) => {
+    setContainerRows((prev) =>
+      prev.map((row) => (row.id === id ? { ...row, ...patch } : row))
     );
   };
 
-  const handleWithdrawOffer = (id?: string) => {
-    if (!id) return;
-    setLocalOffers((prev) => prev.filter((o) => o.id !== id));
-    if (editingOfferId === id) setEditingOfferId(null);
-    showToast(t("Offer withdrawn.", "تم سحب العرض."));
-  };
-
-  // Mode photo for the 76×76 route card thumbnail
   const routeThumbSrc =
     rfq.mode === "air"
       ? `${import.meta.env.BASE_URL}spider/new-request/image-air.webp`
@@ -611,20 +655,21 @@ export function ProviderRfqDetailOfferComposer({
       ? t("Road", "بري")
       : t("Multimodal", "متعدد الوسائط");
 
-  const subtypeLabel = rfq.shipmentType || (rfq.mode === "sea" ? "FCL" : rfq.mode === "road" ? "FTL" : "Air");
+  const subtypeLabel =
+    rfq.shipmentType ||
+    (rfq.mode === "sea" ? "FCL" : rfq.mode === "road" ? "FTL" : "Air");
   const operationLabel =
     rfq.operationType === "export"
       ? t("Export", "تصدير")
       : t("Import", "استيراد");
 
-  const equipmentSummary = containerRows
-    .map((c) => `${c.quantity} × ${c.label}`)
-    .join(" · ");
+  const equipmentSummary =
+    rfq.mode === "air"
+      ? rfq.containerType || t("6 cartons · 2.1 CBM", "6 كراتين · 2.1 م³")
+      : containerRows.map((c) => `${c.quantity} × ${c.label}`).join(" · ");
 
   const countdownText = `${rfq.deadlineDays || 2} d 04 h`;
-  const hasAnyOffer = localOffers.length > 0 || rfq.hasSubmitted;
-  const offersCount = localOffers.length;
-
+  const hasAnyOffer = localOffers.length > 0;
   const rfqDocuments =
     rfq.documents && rfq.documents.length > 0
       ? rfq.documents
@@ -635,13 +680,13 @@ export function ProviderRfqDetailOfferComposer({
       className="w-full relative flex flex-col"
       dir={isArabic ? "rtl" : "ltr"}
     >
-      {/* ── Toast Notification Overlay ── */}
+      {/* ── Toast Notification Overlay (Dark Navy pill matching Figma 1393:15472) ── */}
       {toastMsg && (
         <div
           role="status"
-          className="fixed bottom-5 end-5 z-[60] max-w-sm bg-[#061529] text-white px-4 py-3 rounded-[12px] border border-white/15 shadow-[0_16px_36px_rgba(3,13,31,0.35)] flex items-center gap-3 text-[13px] font-semibold"
+          className="fixed bottom-5 end-5 z-[60] max-w-sm bg-[#061529] text-white px-4 py-3 rounded-[10px] border border-white/15 shadow-[0_16px_36px_rgba(3,13,31,0.38)] flex items-center gap-3 text-[13px] font-semibold"
         >
-          <span className="w-2 h-2 rounded-full bg-[#f1a037] shrink-0" />
+          <span className="text-emerald-400 font-bold">✓</span>
           <span className="flex-1">{toastMsg}</span>
           {onNavigateQuotes && toastMsg.toLowerCase().includes("submitted") && (
             <button
@@ -652,6 +697,46 @@ export function ProviderRfqDetailOfferComposer({
               {t("View", "عرض")}
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setToastMsg(null)}
+            className="text-[#94aac8] hover:text-white font-bold cursor-pointer"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
+      {/* ── Withdraw Offer Confirmation Modal (1393:16286) ── */}
+      {withdrawTarget && (
+        <div className="fixed inset-0 z-[70] bg-[#061529]/55 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-[440px] bg-white rounded-[20px] p-6 sm:p-7 shadow-[0_28px_64px_rgba(6,20,38,0.35)] border border-[#d0d9e6] flex flex-col gap-4">
+            <h3 className="text-[19px] font-extrabold text-[#061426]">
+              {t("Withdraw this quotation?", "سحب هذا العرض؟")}
+            </h3>
+            <p className="text-[13.5px] font-medium text-[#4e5e75] leading-[20px]">
+              {t(
+                `Offer #${withdrawTarget.indexNum} will be withdrawn from ${rfq.id} and no longer considered. Your other offers are not affected.`,
+                `سيتم سحب العرض #${withdrawTarget.indexNum} من الطلب ${rfq.id} ولن يُؤخذ في الاعتبار. لن تتأثر عروضك الأخرى.`
+              )}
+            </p>
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setWithdrawTarget(null)}
+                className="h-[40px] px-5 rounded-[8px] bg-white border-[1.5px] border-[#061529] text-[13.5px] font-bold text-[#061426] hover:bg-[#f2f5fa] cursor-pointer"
+              >
+                {t("Keep offer", "الإبقاء على العرض")}
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmWithdraw}
+                className="h-[40px] px-5 rounded-[8px] bg-white border-[1.5px] border-[#b42318] text-[13.5px] font-bold text-[#b42318] hover:bg-rose-50 cursor-pointer"
+              >
+                {t("Withdraw offer", "سحب العرض")}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -701,8 +786,8 @@ export function ProviderRfqDetailOfferComposer({
                   setSearchFocused(true);
                 }}
                 placeholder={t(
-                  "Search ID, client, route…",
-                  "ابحث برقم الطلب أو العميل أو المسار…"
+                  "Search by RFQ, route, or cargo…",
+                  "ابحث برقم الطلب أو المسار أو البضاعة…"
                 )}
                 className="w-full bg-transparent text-[13px] font-medium text-white placeholder:text-[#dce6f3]/85 focus:outline-none"
               />
@@ -751,7 +836,6 @@ export function ProviderRfqDetailOfferComposer({
           2. SPLIT WORKSPACE (Shipment Intelligence + Quotation Terminal)
       ───────────────────────────────────────────────────────────── */}
       <div className="w-full relative flex-1">
-        {/* Subtle Glass Canvas Background matching Figma */}
         <div
           aria-hidden
           className="absolute inset-0 pointer-events-none"
@@ -764,7 +848,7 @@ export function ProviderRfqDetailOfferComposer({
 
         <div className="relative z-10 max-w-[1440px] mx-auto grid grid-cols-1 lg:grid-cols-2 items-stretch">
           {/* ═══════════════════════════════════════════════════════════
-              LEFT / START PANE: SHIPMENT INTELLIGENCE (720px on 1440)
+              LEFT / START PANE: SHIPMENT INTELLIGENCE
           ═══════════════════════════════════════════════════════════ */}
           <section className="px-4 sm:px-[20px] py-[16px] lg:py-[20px] flex flex-col gap-[14px]">
             {/* Header · RFQ */}
@@ -776,22 +860,36 @@ export function ProviderRfqDetailOfferComposer({
                   </h1>
                   <span
                     className={`inline-flex items-center gap-[8px] px-[12px] py-[4px] rounded-full ${
-                      hasAnyOffer ? "bg-emerald-100/90" : "bg-[#e8edf4]"
+                      isSelectedExecution
+                        ? "bg-[#e8f7ee]"
+                        : hasAnyOffer
+                        ? "bg-[#f3ece7]"
+                        : "bg-[#e8edf4]"
                     }`}
                   >
                     <span
                       className={`w-[6px] h-[6px] shrink-0 ${
-                        hasAnyOffer ? "bg-emerald-600" : "bg-[#8a6fdc]"
+                        isSelectedExecution
+                          ? "bg-[#1f9d55]"
+                          : hasAnyOffer
+                          ? "bg-[#c4a28b]"
+                          : "bg-[#8a6fdc]"
                       }`}
                     />
                     <span
                       className={`text-[11px] font-bold leading-[16px] tracking-[0.88px] uppercase ${
-                        hasAnyOffer ? "text-emerald-800" : "text-[#5b3fb0]"
+                        isSelectedExecution
+                          ? "text-[#13734d]"
+                          : hasAnyOffer
+                          ? "text-[#6e523f]"
+                          : "text-[#5b3fb0]"
                       }`}
                     >
-                      {hasAnyOffer
-                        ? t("Offer submitted", "تم إرسال عرضك")
-                        : t("Awaiting your offer", "بانتظار عرضك")}
+                      {isSelectedExecution
+                        ? t("IN EXECUTION", "قيد التنفيذ")
+                        : hasAnyOffer
+                        ? t("SUBMITTED", "تم التقديم")
+                        : t("AWAITING YOUR OFFER", "بانتظار عرضك")}
                     </span>
                   </span>
                 </div>
@@ -806,7 +904,9 @@ export function ProviderRfqDetailOfferComposer({
                       className="w-[16px] h-[16px] shrink-0"
                     />
                     <span>
-                      {modeShort} · {subtypeLabel} · {operationLabel}
+                      {modeShort}
+                      {rfq.mode !== "air" ? ` · ${subtypeLabel}` : ""} ·{" "}
+                      {operationLabel}
                     </span>
                   </span>
                   <span className="inline-flex items-center gap-[8px]">
@@ -856,7 +956,6 @@ export function ProviderRfqDetailOfferComposer({
               }}
             >
               <div className="px-[16px] pt-[14px] pb-[12px] flex flex-col gap-[12px]">
-                {/* Route Head */}
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-[14px]">
                   <div className="w-[76px] h-[76px] rounded-[12px] overflow-hidden shrink-0 bg-[#08214d] hidden sm:block">
                     <img
@@ -869,7 +968,6 @@ export function ProviderRfqDetailOfferComposer({
                   </div>
 
                   <div className="flex-1 min-w-0 grid grid-cols-[1fr_auto_1fr] items-center gap-[10px] sm:gap-[12px]">
-                    {/* FROM */}
                     <div className="min-w-0 flex flex-col gap-[4px] items-start">
                       <div className="flex items-center gap-[6px]">
                         <img
@@ -895,7 +993,6 @@ export function ProviderRfqDetailOfferComposer({
                       </p>
                     </div>
 
-                    {/* LANE (Dashed line + Navy Mode Chip + Tint Leg Chip — no arrows per Figma spec) */}
                     <div className="w-[100px] sm:w-[144px] flex flex-col items-center gap-[8px] shrink-0">
                       <div className="w-full flex items-center">
                         <div className="flex-1 border-t-[2.5px] border-dashed border-[#aabacf]" />
@@ -911,11 +1008,12 @@ export function ProviderRfqDetailOfferComposer({
                         <div className="flex-1 border-t-[2.5px] border-dashed border-[#aabacf]" />
                       </div>
                       <span className="inline-flex items-center px-[12px] py-[4px] rounded-full bg-[#e8f1ff] text-[12px] font-semibold leading-[16px] text-[#0050c4] whitespace-nowrap">
-                        {modeShort} · {subtypeLabel}
+                        {rfq.mode === "air"
+                          ? modeShort
+                          : `${modeShort} · ${subtypeLabel}`}
                       </span>
                     </div>
 
-                    {/* TO */}
                     <div className="min-w-0 flex flex-col gap-[4px] items-end text-end">
                       <div className="flex items-center gap-[6px]">
                         <span className="text-[11px] font-bold leading-[16px] tracking-[0.88px] uppercase text-[#4e5e75]">
@@ -944,7 +1042,7 @@ export function ProviderRfqDetailOfferComposer({
                   </div>
                 </div>
 
-                {/* Key Facts Strip (3 columns) */}
+                {/* Key Facts Strip */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-0 pt-2 border-t border-[#d0d9e6]/55">
                   <div className="sm:pe-[14px] flex flex-col gap-[4px]">
                     <div className="flex items-center gap-[6px]">
@@ -974,7 +1072,9 @@ export function ProviderRfqDetailOfferComposer({
                         className="w-[14px] h-[14px] shrink-0"
                       />
                       <span className="text-[11px] font-bold leading-[16px] tracking-[0.88px] uppercase text-[#4e5e75]">
-                        {t("Equipment", "المعدات")}
+                        {rfq.mode === "air"
+                          ? t("Packages", "الطرود")
+                          : t("Equipment", "المعدات")}
                       </span>
                     </div>
                     <p className="text-[13px] font-bold leading-[22px] text-[#061426] truncate">
@@ -1097,15 +1197,17 @@ export function ProviderRfqDetailOfferComposer({
                       t("Direct or transit", "مباشر أو ترانزيت")}
                   </span>
                 </div>
-                <div className="flex items-center gap-[12px] py-[7px] sm:pe-4 border-b border-[#d0d9e6]">
-                  <span className="w-[130px] shrink-0 font-medium text-[#4e5e75]">
-                    {t("FCL service", "خدمة FCL")}
-                  </span>
-                  <span className="flex-1 min-w-0 font-bold text-[#061426] truncate">
-                    {rfq.servicePreference ||
-                      t("Liner or NVOCC", "خط ملاحي أو NVOCC")}
-                  </span>
-                </div>
+                {rfq.mode !== "air" && (
+                  <div className="flex items-center gap-[12px] py-[7px] sm:pe-4 border-b border-[#d0d9e6]">
+                    <span className="w-[130px] shrink-0 font-medium text-[#4e5e75]">
+                      {t("FCL service", "خدمة FCL")}
+                    </span>
+                    <span className="flex-1 min-w-0 font-bold text-[#061426] truncate">
+                      {rfq.servicePreference ||
+                        t("Liner or NVOCC", "خط ملاحي أو NVOCC")}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1164,7 +1266,7 @@ export function ProviderRfqDetailOfferComposer({
           </section>
 
           {/* ═══════════════════════════════════════════════════════════
-              RIGHT / END PANE: QUOTATION TERMINAL (720px on 1440)
+              RIGHT / END PANE: QUOTATION TERMINAL
           ═══════════════════════════════════════════════════════════ */}
           <section
             className="backdrop-blur-[14px] border-t lg:border-t-0 lg:border-s border-white/95 shadow-[0px_24px_48px_rgba(3,13,31,0.2)] px-4 sm:px-[24px] pt-[20px] pb-[20px] flex flex-col gap-[14px]"
@@ -1173,934 +1275,1296 @@ export function ProviderRfqDetailOfferComposer({
                 "linear-gradient(132deg, rgba(255,255,255,0.6) 0%, rgba(255,255,255,0) 50%), linear-gradient(90deg, rgba(255,255,255,0.88) 0%, rgba(255,255,255,0.88) 100%)",
             }}
           >
-            {/* Final Call Banner (#061529) */}
-            <div className="bg-[#061529] rounded-[14px] px-[18px] sm:px-[20px] py-[16px] flex items-center gap-[14px] text-white">
-              <img
-                src={providerRfqAsset("icon-final-call.svg")}
-                alt=""
-                width={24}
-                height={24}
-                className="w-[24px] h-[24px] shrink-0"
-              />
-              <div className="flex-1 min-w-0">
-                <p className="text-[14px] font-bold leading-[22px] text-white">
-                  {rfq.finalCallLockLabel ||
-                    t(
-                      "Final Call — pricing locks 27 Oct, 18:00",
-                      "الجولة النهائية — يُغلق التسعير 27 أكتوبر، 18:00"
+            {/* ── SELECTED / IN EXECUTION: SHIPMENT TRACKING CARD (4235:195861) ── */}
+            {isSelectedExecution && (
+              <div className="bg-white/90 border border-[#d0d9e6] rounded-[16px] p-[18px] shadow-[2px_8px_22px_rgba(10,31,61,0.06)] flex flex-col gap-[14px]">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-[15px] font-extrabold text-[#061426]">
+                    {t("Shipment dates", "تواريخ الشحنة")}
+                  </h3>
+                  <span className="inline-flex items-center gap-[6px] px-[10px] py-[3px] rounded-full bg-[#e8f1ff] text-[#0050c4] text-[11px] font-bold uppercase tracking-[0.6px]">
+                    <span className="w-[6px] h-[6px] bg-[#0062e6]" />
+                    {rfq.tracking?.status === "arrived"
+                      ? t("ARRIVED", "وصلت")
+                      : rfq.tracking?.status === "scheduled"
+                      ? t("SCHEDULED", "مجدولة")
+                      : t("DEPARTED", "غادرت")}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-3 border-b border-[#e8edf4]">
+                  <div>
+                    <p className="text-[12px] font-medium text-[#4e5e75]">
+                      {t("Departure · ATD", "المغادرة · ATD")}
+                    </p>
+                    <p className="text-[14px] font-extrabold text-[#061426] mt-0.5">
+                      {rfq.tracking?.atdOrEtd || t("02 Nov 2026", "02 نوفمبر 2026")}
+                    </p>
+                    <p className="text-[12px] font-medium text-[#4e5e75]">
+                      {t("Actual · planned", "فعلي · مخطط")}{" "}
+                      {rfq.tracking?.plannedEtd || "01 Nov 2026"}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[12px] font-medium text-[#4e5e75]">
+                      {t("Arrival · ETA", "الوصول · ETA")}
+                    </p>
+                    <p className="text-[14px] font-extrabold text-[#061426] mt-0.5">
+                      {rfq.tracking?.etaOrAta || t("22 Nov 2026", "22 نوفمبر 2026")}
+                    </p>
+                    <p className="text-[12px] font-medium text-[#4e5e75]">
+                      {t("Estimated", "تقديري")}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[12px] font-medium text-[#4e5e75]">
+                      {t("B/L release status", "حالة إصدار بوليصة الشحن")}
+                    </p>
+                    <p className="text-[13.5px] font-bold text-[#061426] mt-0.5">
+                      {rfq.tracking?.blStatus === "pending"
+                        ? t("Pending release", "بانتظار الإصدار")
+                        : t(
+                            `Released on ${rfq.tracking?.blDate || "18 Nov 2026"}`,
+                            `صدرت بتاريخ ${rfq.tracking?.blDate || "18 نوفمبر 2026"}`
+                          )}
+                    </p>
+                  </div>
+                  <span className="inline-flex items-center gap-[6px] px-[10px] py-[3px] rounded-full bg-[#e8f7ee] text-[#13734d] text-[11px] font-bold uppercase tracking-[0.6px]">
+                    <span className="w-[6px] h-[6px] bg-[#1f9d55]" />
+                    {rfq.tracking?.blStatus === "pending"
+                      ? t("PENDING", "معلق")
+                      : t("RELEASED", "صادرة")}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* ── PRICING LOCKED: ACCOUNT GATE OR FINAL CALL CLOSED ── */}
+            {isAccountLocked ? (
+              <div className="bg-[#fffbeb] border border-[#f59e0b]/45 rounded-[14px] px-[18px] py-[14px] flex items-start gap-3">
+                <span className="text-amber-600 text-lg leading-none">⚠</span>
+                <div>
+                  <p className="text-[14px] font-bold text-[#061426]">
+                    {t("Offers locked", "العروض مقفولة")}
+                  </p>
+                  <p className="text-[13px] font-medium text-[#4e5e75] mt-0.5">
+                    {t(
+                      "Your account is pending verification. Submitting or editing quotes is disabled.",
+                      "حسابك قيد المراجعة. تقديم أو تعديل العروض معطل مؤقتًا."
                     )}
-                </p>
-                <p className="text-[13px] font-medium leading-[18px] text-[#94aac8] mt-0.5">
-                  {t(
-                    "You can revise or withdraw until the Final Call closes.",
-                    "يمكنك التعديل أو السحب حتى انتهاء الجولة النهائية."
-                  )}
-                </p>
+                  </p>
+                </div>
               </div>
-              <div className="flex flex-col items-end shrink-0 whitespace-nowrap">
-                <span className="font-mono font-semibold text-[22px] sm:text-[26px] leading-[30px] text-white" dir="ltr">
-                  {countdownText}
-                </span>
-                <span className="text-[12px] font-semibold leading-[16px] text-[#94aac8]">
-                  {t("left", "متبقٍ")}
-                </span>
-              </div>
-            </div>
-
-            {/* Quotation Terminal Header + Actions Cluster */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-col gap-[2px]">
-                <span className="text-[11px] font-bold leading-[16px] tracking-[0.88px] uppercase text-[#0f64ae]">
-                  {t("Quotation terminal", "منصة التسعير")}
-                </span>
-                <h2 className="text-[20px] font-bold leading-[28px] tracking-[-0.1px] text-[#061426]">
-                  {editingOfferId
-                    ? t("Revise your offer", "تعديل عرضك")
-                    : t("Build your offer", "أنشئ عرضك")}
-                </h2>
-              </div>
-
-              <div className="flex items-center gap-[12px]">
-                <span className="text-[13px] font-medium text-[#4e5e75] whitespace-nowrap">
-                  {t(`Draft saved ${draftSavedAt}`, `تم حفظ المسودة ${draftSavedAt}`)}
-                </span>
-                <button
-                  type="button"
-                  onClick={handleStartNewOffer}
-                  className="h-[40px] px-[18px] sm:px-[20px] rounded-[8px] bg-[#f1a037] hover:bg-[#e59225] active:scale-[0.99] text-[#061529] text-[14px] font-bold leading-[22px] transition-all cursor-pointer whitespace-nowrap shadow-[0_2px_8px_rgba(241,160,55,0.28)]"
-                >
-                  {t("+ Add new offer", "+ إضافة عرض جديد")}
-                </button>
-              </div>
-            </div>
-
-            {/* Collapsible "Your offers · N" */}
-            <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => setOffersExpanded((prev) => !prev)}
-                className="self-start inline-flex items-center gap-[6px] px-[4px] py-[4px] rounded-[6px] text-[13px] font-semibold text-[#4e5e75] hover:text-[#061426] transition-colors cursor-pointer"
-              >
-                <span>
-                  {t(
-                    `Your offers · ${offersCount}`,
-                    `عروضك · ${offersCount}`
-                  )}
-                </span>
-                <img
-                  src={providerRfqAsset("icon-chevron-collapsed.svg")}
-                  alt=""
-                  width={16}
-                  height={16}
-                  className={`w-[16px] h-[16px] transition-transform duration-200 ${
-                    offersExpanded ? "rotate-180" : ""
-                  }`}
-                />
-              </button>
-
-              {offersExpanded && (
-                <div className="rounded-[12px] border border-[#d0d9e6] bg-white/85 divide-y divide-[#e8edf4] overflow-hidden">
-                  {localOffers.length === 0 ? (
-                    <p className="px-4 py-3 text-[12.5px] font-medium text-[#4e5e75]">
+            ) : isFinalCallClosed && !isSelectedExecution ? (
+              <div className="bg-[#061529] rounded-[14px] px-[18px] sm:px-[20px] py-[16px] flex items-center justify-between gap-[14px] text-white">
+                <div className="flex items-center gap-[12px] min-w-0">
+                  <img
+                    src={providerRfqAsset("icon-final-call.svg")}
+                    alt=""
+                    width={24}
+                    height={24}
+                    className="w-[24px] h-[24px] shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-[14px] font-bold text-white">
+                      {t("Final call · Closed", "الجولة النهائية · مغلقة")}
+                    </p>
+                    <p className="text-[12.5px] font-medium text-[#94aac8] truncate">
                       {t(
-                        "No offers submitted for this RFQ yet. Fill the terminal below to submit your first offer.",
-                        "لم يتم إرسال أي عروض لهذا الطلب بعد. املأ البيانات بالأسفل لإرسال أول عرض."
+                        "Best current commercial offer: 40' HC USD 1,780 · Transit 21 days",
+                        "أفضل عرض تجاري حالي: 40' HC USD 1,780 · مدة النقل 21 يومًا"
                       )}
                     </p>
-                  ) : (
-                    localOffers.map((off, idx) => (
-                      <div
-                        key={off.id || idx}
-                        className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12.5px]"
-                      >
-                        <div className="min-w-0">
-                          <p className="font-bold text-[#061426]">
-                            {off.shippingLine || t("Carrier Offer", "عرض شحن")}{" "}
-                            <span className="font-mono text-[#0050c4] ms-1">
-                              {off.currency || "USD"} {formatMoney(off.freightRate)}
-                            </span>
-                          </p>
-                          <p className="text-[#4e5e75]">
-                            {off.routingType === "direct"
-                              ? t("Direct", "مباشر")
-                              : t("Transit", "ترانزيت")}{" "}
-                            · {off.transitDays} {t("days", "يومًا")} ·{" "}
-                            {t("Valid until", "صالح حتى")} {off.validUntil}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleLoadExistingOffer(off)}
-                            className="px-2.5 py-1 rounded-[6px] bg-[#e8f1ff] hover:bg-[#d8e8ff] text-[#0050c4] font-bold cursor-pointer"
-                          >
-                            {t("Revise", "تعديل")}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleWithdrawOffer(off.id)}
-                            className="px-2.5 py-1 rounded-[6px] bg-rose-50 hover:bg-rose-100 text-[#b42318] font-bold cursor-pointer"
-                          >
-                            {t("Withdraw", "سحب")}
-                          </button>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* ── COMPOSER FORM ── */}
-            <form onSubmit={handleSubmitOffer} className="flex flex-col gap-[14px]">
-              {/* Row: Routing + Service Segmented Controls */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-[12px]">
-                {/* Routing */}
-                <div className="flex flex-col gap-[8px]">
-                  <span className="text-[13px] font-semibold leading-[18px] text-[#4e5e75]">
-                    {t("Routing", "المسار")}
-                  </span>
-                  <div className="grid grid-cols-2 gap-[8px]">
-                    {(
-                      [
-                        { id: "direct", en: "Direct", ar: "مباشر" },
-                        { id: "transit", en: "Transit", ar: "ترانزيت" },
-                      ] as const
-                    ).map((opt) => {
-                      const active = routingType === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => setRoutingType(opt.id)}
-                          className={`h-[34px] rounded-[8px] flex items-center justify-center gap-[8px] text-[14px] font-bold transition-colors cursor-pointer ${
-                            active
-                              ? "bg-[#0062e6] text-white"
-                              : "bg-white border border-[#aabacf] text-[#061426] hover:bg-[#f2f5fa]"
-                          }`}
-                        >
-                          {active && (
-                            <img
-                              src={providerRfqAsset("icon-check.svg")}
-                              alt=""
-                              width={14}
-                              height={14}
-                              className="w-[14px] h-[14px] shrink-0"
-                            />
-                          )}
-                          <span>{lang === "ar" ? opt.ar : opt.en}</span>
-                        </button>
-                      );
-                    })}
                   </div>
                 </div>
-
-                {/* Service */}
-                <div className="flex flex-col gap-[8px]">
-                  <span className="text-[13px] font-semibold leading-[18px] text-[#4e5e75]">
-                    {t("Service", "الخدمة")}
-                  </span>
-                  <div className="grid grid-cols-2 gap-[8px]">
-                    {(
-                      [
-                        { id: "liner", en: "Liner", ar: "خط ملاحي" },
-                        { id: "nvocc", en: "NVOCC", ar: "NVOCC" },
-                      ] as const
-                    ).map((opt) => {
-                      const active = serviceType === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => setServiceType(opt.id)}
-                          className={`h-[34px] rounded-[8px] flex items-center justify-center gap-[8px] text-[14px] font-bold transition-colors cursor-pointer ${
-                            active
-                              ? "bg-[#0062e6] text-white"
-                              : "bg-white border border-[#aabacf] text-[#061426] hover:bg-[#f2f5fa]"
-                          }`}
-                        >
-                          {active && (
-                            <img
-                              src={providerRfqAsset("icon-check.svg")}
-                              alt=""
-                              width={14}
-                              height={14}
-                              className="w-[14px] h-[14px] shrink-0"
-                            />
-                          )}
-                          <span>{lang === "ar" ? opt.ar : opt.en}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                <span className="text-[18px] sm:text-[20px] font-bold text-white shrink-0">
+                  {t("Closed", "مغلق")}
+                </span>
               </div>
-
-              {/* Field: Shipping Line * */}
-              <div className="flex flex-col gap-[6px]">
-                <label className="text-[13px] font-semibold leading-[18px] text-[#061426] flex items-center gap-[4px]">
-                  <span>{t("Shipping line", "الخط الملاحي")}</span>
-                  <span className="text-[#b42318]">*</span>
-                </label>
-                <div className="relative h-[40px] bg-white border-[1.5px] border-[#aabacf] focus-within:border-[#0062e6] rounded-[8px] px-[14px] flex items-center gap-[10px]">
-                  <img
-                    src={providerRfqAsset("icon-anchor.svg")}
-                    alt=""
-                    width={16}
-                    height={16}
-                    className="w-[16px] h-[16px] shrink-0"
-                  />
-                  <select
-                    required
-                    value={shippingLine}
-                    onChange={(e) => setShippingLine(e.target.value)}
-                    className="w-full h-full bg-transparent text-[14px] font-bold text-[#061426] appearance-none focus:outline-none cursor-pointer pe-5"
-                  >
-                    {SHIPPING_LINES.map((line) => (
-                      <option key={line} value={line}>
-                        {line}
-                      </option>
-                    ))}
-                  </select>
-                  <img
-                    src={providerRfqAsset("icon-select-chevron.svg")}
-                    alt=""
-                    width={16}
-                    height={16}
-                    className="w-[16px] h-[16px] shrink-0 pointer-events-none"
-                  />
-                </div>
-              </div>
-
-              {/* Row: Departure Port * + Arrival Port * */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-[12px]">
-                <div className="flex flex-col gap-[6px]">
-                  <label className="text-[13px] font-semibold leading-[18px] text-[#061426] flex items-center gap-[4px]">
-                    <span>{t("Departure port", "ميناء التحرك")}</span>
-                    <span className="text-[#b42318]">*</span>
-                  </label>
-                  <div className="relative h-[40px] bg-white border-[1.5px] border-[#aabacf] focus-within:border-[#0062e6] rounded-[8px] px-[14px] flex items-center gap-[10px]">
-                    <img
-                      src={providerRfqAsset("icon-anchor.svg")}
-                      alt=""
-                      width={16}
-                      height={16}
-                      className="w-[16px] h-[16px] shrink-0"
-                    />
-                    <select
-                      required
-                      value={departurePort}
-                      onChange={(e) => setDeparturePort(e.target.value)}
-                      className="w-full h-full bg-transparent text-[14px] font-bold text-[#061426] appearance-none focus:outline-none cursor-pointer pe-4 truncate"
-                    >
-                      {departureOptions.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                    </select>
-                    <img
-                      src={providerRfqAsset("icon-select-chevron.svg")}
-                      alt=""
-                      width={16}
-                      height={16}
-                      className="w-[16px] h-[16px] shrink-0 pointer-events-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex flex-col gap-[6px]">
-                  <label className="text-[13px] font-semibold leading-[18px] text-[#061426] flex items-center gap-[4px]">
-                    <span>{t("Arrival port", "ميناء الوصول")}</span>
-                    <span className="text-[#b42318]">*</span>
-                  </label>
-                  <div className="relative h-[40px] bg-white border-[1.5px] border-[#aabacf] focus-within:border-[#0062e6] rounded-[8px] px-[14px] flex items-center gap-[10px]">
-                    <img
-                      src={providerRfqAsset("icon-anchor.svg")}
-                      alt=""
-                      width={16}
-                      height={16}
-                      className="w-[16px] h-[16px] shrink-0"
-                    />
-                    <select
-                      required
-                      value={arrivalPort}
-                      onChange={(e) => setArrivalPort(e.target.value)}
-                      className="w-full h-full bg-transparent text-[14px] font-bold text-[#061426] appearance-none focus:outline-none cursor-pointer pe-4 truncate"
-                    >
-                      {arrivalOptions.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                    </select>
-                    <img
-                      src={providerRfqAsset("icon-select-chevron.svg")}
-                      alt=""
-                      width={16}
-                      height={16}
-                      className="w-[16px] h-[16px] shrink-0 pointer-events-none"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Field: Vessel Name (optional) */}
-              <div className="flex flex-col gap-[6px]">
-                <label className="text-[13px] font-semibold leading-[18px] text-[#061426]">
-                  {t("Vessel name (optional)", "اسم السفينة (اختياري)")}
-                </label>
-                <input
-                  type="text"
-                  value={vesselName}
-                  onChange={(e) => setVesselName(e.target.value)}
-                  placeholder="MSC Aurora"
-                  className="w-full h-[40px] bg-white border-[1.5px] border-[#aabacf] focus:border-[#0062e6] rounded-[8px] px-[14px] text-[14px] font-bold text-[#061426] placeholder:font-medium placeholder:text-[#94a3b8] focus:outline-none"
+            ) : !isSelectedExecution && viewMode === "composer" ? (
+              <div className="bg-[#061529] rounded-[14px] px-[18px] sm:px-[20px] py-[16px] flex items-center gap-[14px] text-white">
+                <img
+                  src={providerRfqAsset("icon-final-call.svg")}
+                  alt=""
+                  width={24}
+                  height={24}
+                  className="w-[24px] h-[24px] shrink-0"
                 />
-                <p className="text-[12.5px] font-medium leading-[18px] text-[#4e5e75]">
+                <div className="flex-1 min-w-0">
+                  <p className="text-[14px] font-bold leading-[22px] text-white">
+                    {rfq.finalCallLockLabel ||
+                      t(
+                        "Final Call — pricing locks 27 Oct, 18:00",
+                        "الجولة النهائية — يُغلق التسعير 27 أكتوبر، 18:00"
+                      )}
+                  </p>
+                  <p className="text-[13px] font-medium leading-[18px] text-[#94aac8] mt-0.5">
+                    {t(
+                      "You can revise or withdraw until the Final Call closes.",
+                      "يمكنك التعديل أو السحب حتى انتهاء الجولة النهائية."
+                    )}
+                  </p>
+                </div>
+                <div className="flex flex-col items-end shrink-0 whitespace-nowrap">
+                  <span
+                    className="font-mono font-semibold text-[22px] sm:text-[26px] leading-[30px] text-white"
+                    dir="ltr"
+                  >
+                    {countdownText}
+                  </span>
+                  <span className="text-[12px] font-semibold leading-[16px] text-[#94aac8]">
+                    {t("left", "متبقٍ")}
+                  </span>
+                </div>
+              </div>
+            ) : null}
+
+            {/* Withdrawn Banner (1393:16447) */}
+            {wasWithdrawnBanner && localOffers.length === 0 && (
+              <div className="bg-[#eef2f7] border border-[#cbd5e1] rounded-[12px] px-4 py-3 flex items-center justify-between gap-3">
+                <p className="text-[13px] font-semibold text-[#33445c]">
                   {t(
-                    "Providing the vessel name will make your offer more credible.",
-                    "إضافة اسم السفينة تعزز مصداقية عرضك."
+                    "Your offer was withdrawn. You can submit a new offer while the RFQ is open.",
+                    "تم سحب عرضك. يمكنك تقديم عرض جديد طالما الطلب مفتوح."
                   )}
                 </p>
+                {!isPricingLocked && (
+                  <button
+                    type="button"
+                    onClick={handleStartNewOffer}
+                    className="text-[13px] font-bold text-[#0050c4] hover:underline shrink-0 cursor-pointer"
+                  >
+                    {t("+ Add New Offer", "+ إضافة عرض جديد")}
+                  </button>
+                )}
               </div>
+            )}
 
-              {/* Row: ETD * + Transit time * */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-[12px]">
-                <div className="flex flex-col gap-[6px]">
-                  <label className="text-[13px] font-semibold leading-[18px] text-[#061426] flex items-center gap-[4px]">
-                    <span>{t("ETD", "موعد المغادرة ETD")}</span>
-                    <span className="text-[#b42318]">*</span>
-                  </label>
-                  <div className="h-[40px] bg-white border-[1.5px] border-[#aabacf] focus-within:border-[#0062e6] rounded-[8px] px-[14px] flex items-center gap-[10px]">
-                    <img
-                      src={providerRfqAsset("icon-etd.svg")}
-                      alt=""
-                      width={16}
-                      height={16}
-                      className="w-[16px] h-[16px] shrink-0"
-                    />
-                    <input
-                      type="date"
-                      required
-                      value={etd}
-                      onChange={(e) => setEtd(e.target.value)}
-                      className="w-full bg-transparent text-[14px] font-bold text-[#061426] focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex flex-col gap-[6px]">
-                  <label className="text-[13px] font-semibold leading-[18px] text-[#061426] flex items-center gap-[4px]">
-                    <span>{t("Transit time", "مدة النقل")}</span>
-                    <span className="text-[#b42318]">*</span>
-                  </label>
-                  <div className="h-[40px] bg-white border-[1.5px] border-[#aabacf] focus-within:border-[#0062e6] rounded-[8px] px-[14px] flex items-center gap-[10px]">
-                    <img
-                      src={providerRfqAsset("icon-transit.svg")}
-                      alt=""
-                      width={16}
-                      height={16}
-                      className="w-[16px] h-[16px] shrink-0"
-                    />
-                    <input
-                      type="number"
-                      required
-                      min={1}
-                      max={180}
-                      value={transitDays}
-                      onChange={(e) => setTransitDays(e.target.value)}
-                      className="w-full bg-transparent text-[14px] font-bold text-[#061426] focus:outline-none"
-                    />
-                    <span className="text-[13px] font-semibold text-[#4e5e75] whitespace-nowrap">
-                      {t("days", "يومًا")}
+            {/* ═══════════════════════════════════════════════════════════
+                MODE A: SUBMITTED OFFERS LIST VIEW (1393:15472 / 4235:195861)
+            ═══════════════════════════════════════════════════════════ */}
+            {viewMode === "offers" && (
+              <div className="flex flex-col gap-[14px]">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <span className="text-[11px] font-bold leading-[16px] tracking-[0.88px] uppercase text-[#0f64ae]">
+                      {t("Quotation terminal", "منصة التسعير")}
                     </span>
+                    <h2 className="text-[20px] font-bold leading-[28px] tracking-[-0.1px] text-[#061426]">
+                      {t("Offers", "العروض المقدمة")}
+                    </h2>
+                    <p className="text-[12.5px] font-medium text-[#4e5e75] mt-0.5">
+                      {t(
+                        "Each submitted offer is one independent route, service, schedule, and price.",
+                        "كل عرض مقدم يمثل مسارًا وخدمة وجدولًا وسعرًا مستقلًا."
+                      )}
+                    </p>
                   </div>
-                </div>
-              </div>
 
-              {/* Row: Free time * + Valid until * */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-[12px]">
-                <div className="flex flex-col gap-[6px]">
-                  <label className="text-[13px] font-semibold leading-[18px] text-[#061426] flex items-center gap-[4px]">
-                    <span>{t("Free time", "فترة السماح")}</span>
-                    <span className="text-[#b42318]">*</span>
-                  </label>
-                  <div className="h-[40px] bg-white border-[1.5px] border-[#aabacf] focus-within:border-[#0062e6] rounded-[8px] px-[14px] flex items-center gap-[10px]">
-                    <img
-                      src={providerRfqAsset("icon-freetime.svg")}
-                      alt=""
-                      width={16}
-                      height={16}
-                      className="w-[16px] h-[16px] shrink-0"
-                    />
-                    <input
-                      type="number"
-                      required
-                      min={0}
-                      max={90}
-                      value={freeTimeDays}
-                      onChange={(e) => setFreeTimeDays(e.target.value)}
-                      className="w-full bg-transparent text-[14px] font-bold text-[#061426] focus:outline-none"
-                    />
-                    <span className="text-[13px] font-semibold text-[#4e5e75] whitespace-nowrap">
-                      {t("days", "يومًا")}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex flex-col gap-[6px]">
-                  <label className="text-[13px] font-semibold leading-[18px] text-[#061426] flex items-center gap-[4px]">
-                    <span>{t("Valid until", "صالح حتى")}</span>
-                    <span className="text-[#b42318]">*</span>
-                  </label>
-                  <div className="h-[40px] bg-white border-[1.5px] border-[#aabacf] focus-within:border-[#0062e6] rounded-[8px] px-[14px] flex items-center gap-[10px]">
-                    <img
-                      src={providerRfqAsset("icon-validuntil.svg")}
-                      alt=""
-                      width={16}
-                      height={16}
-                      className="w-[16px] h-[16px] shrink-0"
-                    />
-                    <input
-                      type="date"
-                      required
-                      value={validUntil}
-                      onChange={(e) => setValidUntil(e.target.value)}
-                      className="w-full bg-transparent text-[14px] font-bold text-[#061426] focus:outline-none"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* ── PRICE BOARD (FCL Pricing · Per Container) ── */}
-              <div className="rounded-[14px] border border-[#d0d9e6] bg-white/75 overflow-hidden">
-                {/* Board Header */}
-                <div className="bg-[#f2f5fa]/80 px-[16px] py-[12px] flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold leading-[16px] tracking-[0.88px] uppercase text-[#0f64ae]">
-                    {t(
-                      "FCL pricing · per container",
-                      "تسعير FCL · لكل حاوية"
-                    )}
-                  </span>
-                  <span className="text-[12px] font-semibold leading-[16px] text-[#4e5e75]">
-                    {t(
-                      "Each line keeps its own currency",
-                      "لكل بند عملته الخاصة"
-                    )}
-                  </span>
-                </div>
-
-                {/* Container Pricing Lines */}
-                {containerRows.map((row) => {
-                  const freightSub = parseNumeric(row.freightRate) * row.quantity;
-                  const disPrimarySub =
-                    parseNumeric(row.dischargePrimaryRate) * row.quantity;
-                  const disSecondarySub =
-                    parseNumeric(row.dischargeSecondaryRate) * row.quantity;
-
-                  return (
-                    <div
-                      key={row.id}
-                      className="border-t border-[#d0d9e6] p-[16px] flex flex-col gap-[12px]"
+                  {!isPricingLocked && (
+                    <button
+                      type="button"
+                      onClick={handleStartNewOffer}
+                      className="h-[40px] px-[18px] rounded-[8px] bg-[#f1a037] hover:bg-[#e59225] text-[#061529] text-[14px] font-bold transition-all cursor-pointer whitespace-nowrap shadow-[0_2px_8px_rgba(241,160,55,0.28)]"
                     >
-                      <div className="flex items-center gap-[8px]">
-                        <span className="text-[14px] font-bold text-[#061426]">
-                          {row.label}
-                        </span>
-                        <span className="font-mono text-[14px] font-medium text-[#182436]">
-                          × {row.quantity}
-                        </span>
-                        <span className="text-[12px] font-semibold text-[#4e5e75]">
-                          {t("requested by the client", "طلب العميل")}
-                        </span>
-                      </div>
-
-                      <div className="flex flex-col xl:flex-row items-stretch xl:items-start gap-[16px]">
-                        {/* Freight / container * */}
-                        <div className="flex-1 min-w-0 flex flex-col gap-[6px]">
-                          <span className="text-[13.5px] font-semibold text-[#061426]">
-                            {t("Freight / container *", "الشحن / حاوية *")}
-                          </span>
-                          <div className="flex items-center gap-[12px]">
-                            <div className="flex-1 min-w-0 h-[48px] bg-white border border-[#aabacf] focus-within:border-[#0062e6] rounded-[8px] px-[8px] flex items-center gap-[8px]">
-                              <div className="relative bg-[#f2f5fa] rounded-[6px] px-[8px] py-[4px] flex items-center gap-[4px] shrink-0">
-                                <select
-                                  value={row.freightCurrency}
-                                  onChange={(e) =>
-                                    updateContainerRow(row.id, {
-                                      freightCurrency: e.target.value,
-                                    })
-                                  }
-                                  aria-label="Freight currency"
-                                  className="bg-transparent font-mono text-[13px] font-medium text-[#061426] appearance-none focus:outline-none cursor-pointer pe-3"
-                                >
-                                  {CURRENCIES.map((c) => (
-                                    <option key={c} value={c}>
-                                      {c}
-                                    </option>
-                                  ))}
-                                </select>
-                                <img
-                                  src={providerRfqAsset("icon-currency-chevron.svg")}
-                                  alt=""
-                                  width={12}
-                                  height={12}
-                                  className="w-[12px] h-[12px] pointer-events-none -ms-3"
-                                />
-                              </div>
-                              <input
-                                type="number"
-                                step="any"
-                                min={0}
-                                value={row.freightRate}
-                                onChange={(e) =>
-                                  updateContainerRow(row.id, {
-                                    freightRate: e.target.value,
-                                  })
-                                }
-                                dir="ltr"
-                                className="flex-1 min-w-0 bg-transparent font-mono text-[17px] font-medium text-[#061426] text-right focus:outline-none"
-                              />
-                            </div>
-
-                            <div className="flex flex-col items-end shrink-0 whitespace-nowrap">
-                              <span className="text-[12px] font-semibold text-[#4e5e75]">
-                                {t("Subtotal", "الإجمالي الفرعي")}
-                              </span>
-                              <span className="font-mono text-[14px] font-medium text-[#061426]" dir="ltr">
-                                {row.freightCurrency} {formatMoney(freightSub)}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Discharge / container * (dual currency lines: USD + EGP) */}
-                        <div className="w-full xl:w-[258px] shrink-0 flex flex-col gap-[8px]">
-                          <span className="text-[13px] font-semibold text-[#061426]">
-                            {t("Discharge / container *", "التفريغ / حاوية *")}
-                          </span>
-
-                          {/* Line 1 (USD) */}
-                          <div className="flex items-center gap-[10px]">
-                            <div className="flex-1 min-w-0 h-[34px] bg-white border border-[#aabacf] focus-within:border-[#0062e6] rounded-[8px] px-[6px] flex items-center gap-[6px]">
-                              <div className="relative bg-[#f2f5fa] rounded-[6px] px-[6px] py-[2px] flex items-center gap-[3px] shrink-0">
-                                <select
-                                  value={row.dischargePrimaryCurrency}
-                                  onChange={(e) =>
-                                    updateContainerRow(row.id, {
-                                      dischargePrimaryCurrency: e.target.value,
-                                    })
-                                  }
-                                  aria-label="Primary discharge currency"
-                                  className="bg-transparent font-mono text-[11px] font-medium text-[#061426] appearance-none focus:outline-none cursor-pointer pe-3"
-                                >
-                                  {CURRENCIES.map((c) => (
-                                    <option key={c} value={c}>
-                                      {c}
-                                    </option>
-                                  ))}
-                                </select>
-                                <img
-                                  src={providerRfqAsset("icon-currency-chevron.svg")}
-                                  alt=""
-                                  width={12}
-                                  height={12}
-                                  className="w-[11px] h-[11px] pointer-events-none -ms-3"
-                                />
-                              </div>
-                              <input
-                                type="number"
-                                step="any"
-                                min={0}
-                                value={row.dischargePrimaryRate}
-                                onChange={(e) =>
-                                  updateContainerRow(row.id, {
-                                    dischargePrimaryRate: e.target.value,
-                                  })
-                                }
-                                dir="ltr"
-                                className="flex-1 min-w-0 bg-transparent font-mono text-[13px] font-medium text-[#061426] text-right focus:outline-none"
-                              />
-                            </div>
-
-                            <div className="flex flex-col items-end shrink-0 whitespace-nowrap text-[11px]">
-                              <span className="font-semibold text-[#4e5e75]">
-                                {t("Subtotal", "فرعي")}
-                              </span>
-                              <span className="font-mono font-medium text-[#061426]" dir="ltr">
-                                {row.dischargePrimaryCurrency}{" "}
-                                {formatMoney(disPrimarySub)}
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Line 2 (EGP) */}
-                          <div className="flex items-center gap-[10px]">
-                            <div className="flex-1 min-w-0 h-[34px] bg-white border border-[#aabacf] focus-within:border-[#0062e6] rounded-[8px] px-[6px] flex items-center gap-[6px]">
-                              <div className="relative bg-[#f2f5fa] rounded-[6px] px-[6px] py-[2px] flex items-center gap-[3px] shrink-0">
-                                <select
-                                  value={row.dischargeSecondaryCurrency}
-                                  onChange={(e) =>
-                                    updateContainerRow(row.id, {
-                                      dischargeSecondaryCurrency: e.target.value,
-                                    })
-                                  }
-                                  aria-label="Secondary discharge currency"
-                                  className="bg-transparent font-mono text-[11px] font-medium text-[#061426] appearance-none focus:outline-none cursor-pointer pe-3"
-                                >
-                                  {CURRENCIES.map((c) => (
-                                    <option key={c} value={c}>
-                                      {c}
-                                    </option>
-                                  ))}
-                                </select>
-                                <img
-                                  src={providerRfqAsset("icon-currency-chevron.svg")}
-                                  alt=""
-                                  width={12}
-                                  height={12}
-                                  className="w-[11px] h-[11px] pointer-events-none -ms-3"
-                                />
-                              </div>
-                              <input
-                                type="number"
-                                step="any"
-                                min={0}
-                                value={row.dischargeSecondaryRate}
-                                onChange={(e) =>
-                                  updateContainerRow(row.id, {
-                                    dischargeSecondaryRate: e.target.value,
-                                  })
-                                }
-                                dir="ltr"
-                                className="flex-1 min-w-0 bg-transparent font-mono text-[13px] font-medium text-[#061426] text-right focus:outline-none"
-                              />
-                            </div>
-
-                            <div className="flex flex-col items-end shrink-0 whitespace-nowrap text-[11px]">
-                              <span className="font-semibold text-[#4e5e75]">
-                                {t("Subtotal", "فرعي")}
-                              </span>
-                              <span className="font-mono font-medium text-[#061426]" dir="ltr">
-                                {row.dischargeSecondaryCurrency}{" "}
-                                {formatMoney(disSecondarySub)}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-
-                {/* Totals Grouped by Currency */}
-                <div className="bg-[#eef6ff] border-t border-[#d0d9e6] p-[16px] grid grid-cols-1 sm:grid-cols-2 gap-[16px]">
-                  <div className="flex flex-col items-start">
-                    <span className="text-[12px] font-semibold text-[#4e5e75]">
-                      {t("Freight total", "إجمالي الشحن")}
-                    </span>
-                    {Object.entries(freightTotalsByCurrency).map(
-                      ([curr, sum]) => (
-                        <span
-                          key={curr}
-                          dir="ltr"
-                          className="font-mono font-semibold text-[24px] sm:text-[26px] leading-[32px] text-[#061426]"
-                        >
-                          {curr} {formatMoney(sum)}
-                        </span>
-                      )
-                    )}
-                  </div>
-
-                  <div className="flex flex-col items-start">
-                    <span className="text-[12px] font-semibold text-[#4e5e75]">
-                      {t("Discharge total", "إجمالي التفريغ")}
-                    </span>
-                    {Object.entries(dischargeTotalsByCurrency).map(
-                      ([curr, sum]) => (
-                        <span
-                          key={curr}
-                          dir="ltr"
-                          className="font-mono font-medium text-[14px] leading-[20px] text-[#061426]"
-                        >
-                          {curr} {formatMoney(sum)}
-                        </span>
-                      )
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* ── ADDITIONAL CHARGES · OPTIONAL ── */}
-              <div className="bg-white/65 border border-[#d0d9e6] rounded-[12px] px-[16px] py-[14px] flex flex-col gap-[12px]">
-                <div className="flex flex-col gap-[2px]">
-                  <span className="text-[13px] font-semibold text-[#4e5e75]">
-                    {t(
-                      "Additional charges · optional",
-                      "رسوم إضافية · اختيارية"
-                    )}
-                  </span>
-                  <span className="text-[12px] font-medium text-[#707f95]">
-                    {t(
-                      "Fill only what applies to this offer. All fields are optional.",
-                      "املأ فقط ما ينطبق على هذا العرض. كل الحقول اختيارية."
-                    )}
-                  </span>
+                      {t("+ Add New Offer", "+ إضافة عرض جديد")}
+                    </button>
+                  )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-[12px]">
-                  {(["BL", "EUR.1", "Courier", "VGM"] as const).map((key) => {
-                    const entry = fixedCharges[key];
-                    return (
-                      <div key={key} className="flex flex-col gap-[6px]">
-                        <label className="text-[13px] font-semibold text-[#061426]">
-                          {key}
-                        </label>
-                        <div className="h-[40px] bg-white border-[1.5px] border-[#aabacf] focus-within:border-[#0062e6] rounded-[8px] px-[10px] flex items-center gap-[8px]">
-                          <div className="relative bg-[#f2f5fa] border border-[#d0d9e6] rounded-[6px] px-[8px] py-[2px] flex items-center gap-[4px] shrink-0">
-                            <select
-                              value={entry.currency}
-                              onChange={(e) =>
-                                setFixedCharges((prev) => ({
-                                  ...prev,
-                                  [key]: { ...prev[key], currency: e.target.value },
-                                }))
-                              }
-                              aria-label={`${key} currency`}
-                              className="bg-transparent font-mono text-[13px] font-medium text-[#061426] appearance-none focus:outline-none cursor-pointer pe-3"
-                            >
-                              {CURRENCIES.map((c) => (
-                                <option key={c} value={c}>
-                                  {c}
-                                </option>
-                              ))}
-                            </select>
-                            <img
-                              src={providerRfqAsset("icon-chevron-down.svg")}
-                              alt=""
-                              width={12}
-                              height={12}
-                              className="w-[12px] h-[12px] pointer-events-none -ms-3"
-                            />
-                          </div>
-                          <input
-                            type="number"
-                            step="any"
-                            min={0}
-                            value={entry.amount}
-                            onChange={(e) =>
-                              setFixedCharges((prev) => ({
-                                ...prev,
-                                [key]: { ...prev[key], amount: e.target.value },
-                              }))
-                            }
-                            dir="ltr"
-                            className="flex-1 min-w-0 bg-transparent font-mono text-[14px] font-medium text-[#061426] text-right focus:outline-none"
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Dynamic Other Charges */}
-                {otherCharges.length > 0 && (
-                  <div className="flex flex-col gap-2 pt-1">
-                    {otherCharges.map((oc) => (
-                      <div
-                        key={oc.id}
-                        className="flex flex-wrap sm:flex-nowrap items-center gap-2"
+                {localOffers.length === 0 ? (
+                  <div className="bg-white/80 border border-[#d0d9e6] rounded-[14px] p-8 text-center flex flex-col items-center gap-3">
+                    <p className="text-[14px] font-bold text-[#061426]">
+                      {t("No active offers on this RFQ", "لا توجد عروض نشطة على هذا الطلب")}
+                    </p>
+                    {!isPricingLocked && (
+                      <button
+                        type="button"
+                        onClick={handleStartNewOffer}
+                        className="h-[40px] px-5 rounded-[8px] bg-[#f1a037] hover:bg-[#e59225] text-[#061529] text-[13.5px] font-bold cursor-pointer"
                       >
-                        <input
-                          type="text"
-                          value={oc.label}
-                          onChange={(e) =>
-                            setOtherCharges((prev) =>
-                              prev.map((x) =>
-                                x.id === oc.id
-                                  ? { ...x, label: e.target.value }
-                                  : x
-                              )
-                            )
-                          }
-                          placeholder={t("Charge name (e.g. Seal fee)", "اسم البند (مثال: رسوم سيل)")}
-                          className="flex-1 min-w-[140px] h-[38px] bg-white border-[1.5px] border-[#aabacf] focus:border-[#0062e6] rounded-[8px] px-3 text-[13px] font-semibold text-[#061426] focus:outline-none"
-                        />
-                        <div className="w-full sm:w-[190px] h-[38px] bg-white border-[1.5px] border-[#aabacf] focus-within:border-[#0062e6] rounded-[8px] px-2 flex items-center gap-2">
-                          <select
-                            value={oc.currency}
-                            onChange={(e) =>
-                              setOtherCharges((prev) =>
-                                prev.map((x) =>
-                                  x.id === oc.id
-                                    ? { ...x, currency: e.target.value }
-                                    : x
-                                )
-                              )
-                            }
-                            className="bg-[#f2f5fa] rounded px-1.5 py-0.5 font-mono text-[12px] font-medium text-[#061426] focus:outline-none cursor-pointer"
-                          >
-                            {CURRENCIES.map((c) => (
-                              <option key={c} value={c}>
-                                {c}
-                              </option>
-                            ))}
-                          </select>
-                          <input
-                            type="number"
-                            step="any"
-                            min={0}
-                            value={oc.amount}
-                            onChange={(e) =>
-                              setOtherCharges((prev) =>
-                                prev.map((x) =>
-                                  x.id === oc.id
-                                    ? { ...x, amount: e.target.value }
-                                    : x
-                                )
-                              )
-                            }
-                            dir="ltr"
-                            className="flex-1 min-w-0 bg-transparent font-mono text-[13px] font-medium text-[#061426] text-right focus:outline-none"
-                          />
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveOtherCharge(oc.id)}
-                          aria-label={t("Remove charge", "حذف البند")}
-                          className="w-[34px] h-[38px] rounded-[8px] border border-[#d0d9e6] bg-white hover:bg-rose-50 hover:text-[#b42318] text-[#4e5e75] font-bold flex items-center justify-center shrink-0 cursor-pointer"
+                        {t("+ Add New Offer", "+ إضافة عرض جديد")}
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-[12px]">
+                    {localOffers.map((offer, idx) => {
+                      const offerNum = localOffers.length - idx;
+                      const isExpanded = expandedOfferId === (offer.id || String(idx));
+                      const isWin = offer.status === "selected";
+                      const offerRoute =
+                        offer.departurePort && offer.arrivalPort
+                          ? `${offer.departurePort.split(",")[0]} ${isArabic ? "إلى" : "to"} ${offer.arrivalPort.split(",")[0]}`
+                          : `${rfq.origin} ${isArabic ? "إلى" : "to"} ${rfq.destination}`;
+
+                      return (
+                        <div
+                          key={offer.id || idx}
+                          className="bg-white border border-[#d0d9e6] rounded-[14px] shadow-[0_2px_10px_rgba(10,31,61,0.05)] overflow-hidden"
                         >
-                          ×
-                        </button>
+                          {/* Card Summary Header */}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedOfferId(
+                                isExpanded ? null : offer.id || String(idx)
+                              )
+                            }
+                            className="w-full px-[16px] py-[14px] flex items-start justify-between gap-3 text-start hover:bg-[#f8fbff] transition-colors cursor-pointer"
+                          >
+                            <div className="flex items-start gap-[10px] min-w-0">
+                              <span className="text-[13px] font-extrabold text-[#4e5e75] mt-0.5 shrink-0">
+                                #{offerNum}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="text-[14px] font-extrabold text-[#061426] truncate">
+                                  {offerRoute}
+                                </p>
+                                <p className="text-[12px] font-medium text-[#4e5e75] mt-0.5">
+                                  {offer.routingType === "direct"
+                                    ? t("Direct", "مباشر")
+                                    : t("Transit", "ترانزيت")}{" "}
+                                  ·{" "}
+                                  {offer.serviceType === "nvocc"
+                                    ? "NVOCC"
+                                    : t("Liner", "خط ملاحي")}
+                                </p>
+                                <span
+                                  className={`mt-1.5 inline-flex items-center gap-[6px] px-[10px] py-[2px] rounded-full text-[10.5px] font-bold uppercase tracking-[0.6px] ${
+                                    isWin
+                                      ? "bg-[#e8f7ee] text-[#13734d]"
+                                      : "bg-[#f3ece7] text-[#6e523f]"
+                                  }`}
+                                >
+                                  <span
+                                    className={`w-[5px] h-[5px] ${
+                                      isWin ? "bg-[#1f9d55]" : "bg-[#c4a28b]"
+                                    }`}
+                                  />
+                                  {isWin
+                                    ? t("SELECTED", "مختار")
+                                    : t("SUBMITTED", "تم التقديم")}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="text-end shrink-0">
+                              <p
+                                className="font-mono text-[15px] font-bold text-[#061426]"
+                                dir="ltr"
+                              >
+                                {offer.currency || "USD"}{" "}
+                                {formatMoney(offer.freightRate)}
+                              </p>
+                              <p className="text-[12px] font-medium text-[#4e5e75] mt-0.5">
+                                ETD {offer.etd || "1 Nov 2026"} · {offer.transitDays}{" "}
+                                {t("days", "يومًا")}
+                              </p>
+                            </div>
+                          </button>
+
+                          {/* Expanded Offer Details */}
+                          {isExpanded && (
+                            <div className="border-t border-[#e8edf4] px-[16px] py-[14px] flex flex-col gap-[12px] bg-[#fcfdff]">
+                              <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3 text-[12.5px]">
+                                <div>
+                                  <p className="text-[#4e5e75] font-medium">
+                                    {t("Route", "المسار")}
+                                  </p>
+                                  <p className="text-[#061426] font-bold mt-0.5">
+                                    {offerRoute}
+                                  </p>
+                                </div>
+                                <div>
+                                  <p className="text-[#4e5e75] font-medium">
+                                    {t("Routing / service", "المسار / الخدمة")}
+                                  </p>
+                                  <p className="text-[#061426] font-bold mt-0.5">
+                                    {offer.routingType === "direct"
+                                      ? t("Direct", "مباشر")
+                                      : t("Transit", "ترانزيت")}{" "}
+                                    ·{" "}
+                                    {offer.serviceType === "nvocc"
+                                      ? "NVOCC"
+                                      : t("Liner", "خط ملاحي")}
+                                  </p>
+                                </div>
+                                <div>
+                                  <p className="text-[#4e5e75] font-medium">
+                                    {rfq.mode === "air"
+                                      ? t("Airline", "شركة الطيران")
+                                      : t("Shipping Line", "الخط الملاحي")}
+                                  </p>
+                                  <p className="text-[#061426] font-bold mt-0.5">
+                                    {offer.shippingLine || "Shipping Line A"}
+                                  </p>
+                                </div>
+                                <div>
+                                  <p className="text-[#4e5e75] font-medium">ETD</p>
+                                  <p className="text-[#061426] font-bold mt-0.5">
+                                    {offer.etd || "1 Nov 2026"}
+                                  </p>
+                                </div>
+                                <div>
+                                  <p className="text-[#4e5e75] font-medium">
+                                    {t("Transit Time", "مدة النقل")}
+                                  </p>
+                                  <p className="text-[#061426] font-bold mt-0.5">
+                                    {offer.transitDays} {t("days", "يومًا")}
+                                  </p>
+                                </div>
+                                <div>
+                                  <p className="text-[#4e5e75] font-medium">
+                                    {t("Freight Price", "سعر الشحن")}
+                                  </p>
+                                  <p
+                                    className="font-mono text-[#061426] font-bold mt-0.5"
+                                    dir="ltr"
+                                  >
+                                    {offer.currency || "USD"}{" "}
+                                    {formatMoney(offer.freightRate)}
+                                  </p>
+                                </div>
+                                {!isSinglePriceMode && (
+                                  <div>
+                                    <p className="text-[#4e5e75] font-medium">
+                                      {t("Discharge Cost", "رسوم التفريغ")}
+                                    </p>
+                                    <p
+                                      className="font-mono text-[#061426] font-bold mt-0.5"
+                                      dir="ltr"
+                                    >
+                                      USD {formatMoney(offer.destCharges || 420)}
+                                    </p>
+                                  </div>
+                                )}
+                                <div>
+                                  <p className="text-[#4e5e75] font-medium">
+                                    {t("Free Time", "فترة السماح")}
+                                  </p>
+                                  <p className="text-[#061426] font-bold mt-0.5">
+                                    {offer.freeTimeDays ?? 14}{" "}
+                                    {t("days", "يومًا")}
+                                  </p>
+                                </div>
+                                <div>
+                                  <p className="text-[#4e5e75] font-medium">
+                                    {t("Validity", "الصلاحية")}
+                                  </p>
+                                  <p className="text-[#061426] font-bold mt-0.5">
+                                    {offer.validUntil}
+                                  </p>
+                                </div>
+                              </div>
+
+                              {offer.carrierNotes && (
+                                <div className="text-[12.5px]">
+                                  <p className="text-[#4e5e75] font-medium">
+                                    {t("Notes", "ملاحظات")}
+                                  </p>
+                                  <p className="text-[#061426] font-semibold mt-0.5">
+                                    {offer.carrierNotes}
+                                  </p>
+                                </div>
+                              )}
+
+                              {!isPricingLocked && (
+                                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleLoadExistingOffer(offer)}
+                                    className="h-[36px] px-4 rounded-[8px] bg-white border border-[#aabacf] hover:border-[#061529] text-[13px] font-bold text-[#061426] cursor-pointer"
+                                  >
+                                    {t("Edit Offer", "تعديل العرض")}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setWithdrawTarget({
+                                        offer,
+                                        indexNum: offerNum,
+                                      })
+                                    }
+                                    className="h-[36px] px-4 rounded-[8px] bg-white border border-[#e4b4b0] hover:bg-rose-50 text-[13px] font-bold text-[#b42318] cursor-pointer"
+                                  >
+                                    {t("Withdraw offer", "سحب العرض")}
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ═══════════════════════════════════════════════════════════
+                MODE B: QUOTATION COMPOSER FORM (FCL or Single-Price)
+            ═══════════════════════════════════════════════════════════ */}
+            {viewMode === "composer" && !isPricingLocked && (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-col gap-[2px]">
+                    <span className="text-[11px] font-bold leading-[16px] tracking-[0.88px] uppercase text-[#0f64ae]">
+                      {editingOfferId
+                        ? t("Quotation terminal", "منصة التسعير")
+                        : t("New independent offer", "عرض مستقل جديد")}
+                    </span>
+                    <h2 className="text-[20px] font-bold leading-[28px] tracking-[-0.1px] text-[#061426]">
+                      {editingOfferId
+                        ? t("Revise your offer", "تعديل عرضك")
+                        : localOffers.length > 0
+                        ? t("Add New Offer", "إضافة عرض جديد")
+                        : t("Build your offer", "أنشئ عرضك")}
+                    </h2>
+                  </div>
+
+                  <div className="flex items-center gap-[10px]">
+                    <span className="text-[13px] font-medium text-[#4e5e75] whitespace-nowrap">
+                      {t(
+                        `Draft saved ${draftSavedAt}`,
+                        `تم حفظ المسودة ${draftSavedAt}`
+                      )}
+                    </span>
+                    {localOffers.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setViewMode("offers")}
+                        className="h-[38px] px-4 rounded-[8px] bg-white border-[1.5px] border-[#061529] text-[13px] font-bold text-[#061426] hover:bg-[#f2f5fa] cursor-pointer"
+                      >
+                        {t("View offers", "عرض العروض")}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Collapsible "Your offers · N" */}
+                {localOffers.length > 0 && (
+                  <div className="flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setOffersExpanded((prev) => !prev)}
+                      className="self-start inline-flex items-center gap-[6px] px-[4px] py-[4px] rounded-[6px] text-[13px] font-semibold text-[#4e5e75] hover:text-[#061426] transition-colors cursor-pointer"
+                    >
+                      <span>
+                        {t(
+                          `Your offers · ${localOffers.length}`,
+                          `عروضك · ${localOffers.length}`
+                        )}
+                      </span>
+                      <img
+                        src={providerRfqAsset("icon-chevron-collapsed.svg")}
+                        alt=""
+                        width={16}
+                        height={16}
+                        className={`w-[16px] h-[16px] transition-transform duration-200 ${
+                          offersExpanded ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+
+                    {offersExpanded && (
+                      <div className="rounded-[12px] border border-[#d0d9e6] bg-white/85 divide-y divide-[#e8edf4] overflow-hidden">
+                        {localOffers.map((off, idx) => (
+                          <div
+                            key={off.id || idx}
+                            className="px-4 py-2.5 flex items-center justify-between gap-2 text-[12.5px]"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-bold text-[#061426]">
+                                {off.shippingLine || t("Carrier Offer", "عرض شحن")}{" "}
+                                <span className="font-mono text-[#0050c4] ms-1">
+                                  {off.currency || "USD"} {formatMoney(off.freightRate)}
+                                </span>
+                              </p>
+                              <p className="text-[#4e5e75]">
+                                {off.transitDays} {t("days", "يومًا")} ·{" "}
+                                {off.validUntil}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleLoadExistingOffer(off)}
+                              className="px-2.5 py-1 rounded-[6px] bg-[#e8f1ff] text-[#0050c4] font-bold cursor-pointer"
+                            >
+                              {t("Revise", "تعديل")}
+                            </button>
+                          </div>
+                        ))}
                       </div>
-                    ))}
+                    )}
                   </div>
                 )}
 
-                <button
-                  type="button"
-                  onClick={handleAddOtherCharge}
-                  className="self-start px-[12px] py-[8px] rounded-[8px] border border-dashed border-[#aabacf] hover:border-[#0050c4] hover:bg-[#eef6ff]/50 text-[13px] font-semibold text-[#0050c4] transition-colors cursor-pointer"
-                >
-                  {t("+ Other charge", "+ بند آخر")}
-                </button>
-              </div>
+                <form onSubmit={handleSubmitOffer} className="flex flex-col gap-[14px]">
+                  {/* Routing + Service */}
+                  <div
+                    className={`grid grid-cols-1 ${
+                      rfq.mode === "air" ? "" : "sm:grid-cols-2"
+                    } gap-[12px]`}
+                  >
+                    <div className="flex flex-col gap-[8px]">
+                      <span className="text-[13px] font-semibold leading-[18px] text-[#4e5e75]">
+                        {t("Routing", "المسار")}
+                      </span>
+                      <div className="grid grid-cols-2 gap-[8px]">
+                        {(
+                          [
+                            { id: "direct", en: "Direct", ar: "مباشر" },
+                            { id: "transit", en: "Transit", ar: "ترانزيت" },
+                          ] as const
+                        ).map((opt) => {
+                          const active = routingType === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setRoutingType(opt.id)}
+                              className={`h-[34px] rounded-[8px] flex items-center justify-center gap-[8px] text-[14px] font-bold transition-colors cursor-pointer ${
+                                active
+                                  ? "bg-[#0062e6] text-white"
+                                  : "bg-white border border-[#aabacf] text-[#061426] hover:bg-[#f2f5fa]"
+                              }`}
+                            >
+                              {active && (
+                                <img
+                                  src={providerRfqAsset("icon-check.svg")}
+                                  alt=""
+                                  width={14}
+                                  height={14}
+                                  className="w-[14px] h-[14px] shrink-0"
+                                />
+                              )}
+                              <span>{lang === "ar" ? opt.ar : opt.en}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
 
-              {/* ── PROVIDER NOTES ── */}
-              <div className="flex flex-col gap-[6px]">
-                <label className="text-[13px] font-semibold leading-[18px] text-[#4e5e75]">
-                  {t("Provider notes", "ملاحظات مقدم الخدمة")}
-                </label>
-                <textarea
-                  rows={2}
-                  value={providerNotes}
-                  onChange={(e) => setProviderNotes(e.target.value)}
-                  placeholder={t(
-                    "Weekly sailing; space confirmed for 3 containers.",
-                    "إبحار أسبوعي؛ تم تأكيد المساحة لـ 3 حاويات."
+                    {rfq.mode !== "air" && (
+                      <div className="flex flex-col gap-[8px]">
+                        <span className="text-[13px] font-semibold leading-[18px] text-[#4e5e75]">
+                          {t("Service", "الخدمة")}
+                        </span>
+                        <div className="grid grid-cols-2 gap-[8px]">
+                          {(
+                            [
+                              { id: "liner", en: "Liner", ar: "خط ملاحي" },
+                              { id: "nvocc", en: "NVOCC", ar: "NVOCC" },
+                            ] as const
+                          ).map((opt) => {
+                            const active = serviceType === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => setServiceType(opt.id)}
+                                className={`h-[34px] rounded-[8px] flex items-center justify-center gap-[8px] text-[14px] font-bold transition-colors cursor-pointer ${
+                                  active
+                                    ? "bg-[#0062e6] text-white"
+                                    : "bg-white border border-[#aabacf] text-[#061426] hover:bg-[#f2f5fa]"
+                                }`}
+                              >
+                                {active && (
+                                  <img
+                                    src={providerRfqAsset("icon-check.svg")}
+                                    alt=""
+                                    width={14}
+                                    height={14}
+                                    className="w-[14px] h-[14px] shrink-0"
+                                  />
+                                )}
+                                <span>{lang === "ar" ? opt.ar : opt.en}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Shipping Line / Airline */}
+                  <div className="flex flex-col gap-[6px]">
+                    <label className="text-[13px] font-semibold leading-[18px] text-[#061426] flex items-center gap-[4px]">
+                      <span>
+                        {rfq.mode === "air"
+                          ? t("Airline", "شركة الطيران")
+                          : rfq.mode === "road"
+                          ? t("Carrier / Fleet", "الناقل / الأسطول")
+                          : t("Shipping line", "الخط الملاحي")}
+                      </span>
+                      <span className="text-[#b42318]">*</span>
+                    </label>
+                    <div className="relative h-[40px] bg-white border-[1.5px] border-[#aabacf] focus-within:border-[#0062e6] rounded-[8px] px-[14px] flex items-center gap-[10px]">
+                      <img
+                        src={providerRfqAsset("icon-anchor.svg")}
+                        alt=""
+                        width={16}
+                        height={16}
+                        className="w-[16px] h-[16px] shrink-0"
+                      />
+                      <select
+                        required
+                        value={shippingLine}
+                        onChange={(e) => setShippingLine(e.target.value)}
+                        className="w-full h-full bg-transparent text-[14px] font-bold text-[#061426] appearance-none focus:outline-none cursor-pointer pe-5"
+                      >
+                        {(rfq.mode === "air" ? AIRLINES : SHIPPING_LINES).map(
+                          (line) => (
+                            <option key={line} value={line}>
+                              {line}
+                            </option>
+                          )
+                        )}
+                      </select>
+                      <img
+                        src={providerRfqAsset("icon-select-chevron.svg")}
+                        alt=""
+                        width={16}
+                        height={16}
+                        className="w-[16px] h-[16px] shrink-0 pointer-events-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Departure + Arrival */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-[12px]">
+                    <div className="flex flex-col gap-[6px]">
+                      <label className="text-[13px] font-semibold leading-[18px] text-[#061426] flex items-center gap-[4px]">
+                        <span>
+                          {rfq.mode === "air"
+                            ? t("Departure airport", "مطار الإقلاع")
+                            : t("Departure port", "ميناء التحرك")}
+                        </span>
+                        <span className="text-[#b42318]">*</span>
+                      </label>
+                      <div className="relative h-[40px] bg-white border-[1.5px] border-[#aabacf] focus-within:border-[#0062e6] rounded-[8px] px-[14px] flex items-center gap-[10px]">
+                        <img
+                          src={providerRfqAsset("icon-anchor.svg")}
+                          alt=""
+                          width={16}
+                          height={16}
+                          className="w-[16px] h-[16px] shrink-0"
+                        />
+                        <select
+                          required
+                          value={departurePort}
+                          onChange={(e) => setDeparturePort(e.target.value)}
+                          className="w-full h-full bg-transparent text-[14px] font-bold text-[#061426] appearance-none focus:outline-none cursor-pointer pe-4 truncate"
+                        >
+                          {departureOptions.map((opt) => (
+                            <option key={opt} value={opt}>
+                              {opt}
+                            </option>
+                          ))}
+                        </select>
+                        <img
+                          src={providerRfqAsset("icon-select-chevron.svg")}
+                          alt=""
+                          width={16}
+                          height={16}
+                          className="w-[16px] h-[16px] shrink-0 pointer-events-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-[6px]">
+                      <label className="text-[13px] font-semibold leading-[18px] text-[#061426] flex items-center gap-[4px]">
+                        <span>
+                          {rfq.mode === "air"
+                            ? t("Arrival airport", "مطار الوصول")
+                            : t("Arrival port", "ميناء الوصول")}
+                        </span>
+                        <span className="text-[#b42318]">*</span>
+                      </label>
+                      <div className="relative h-[40px] bg-white border-[1.5px] border-[#aabacf] focus-within:border-[#0062e6] rounded-[8px] px-[14px] flex items-center gap-[10px]">
+                        <img
+                          src={providerRfqAsset("icon-anchor.svg")}
+                          alt=""
+                          width={16}
+                          height={16}
+                          className="w-[16px] h-[16px] shrink-0"
+                        />
+                        <select
+                          required
+                          value={arrivalPort}
+                          onChange={(e) => setArrivalPort(e.target.value)}
+                          className="w-full h-full bg-transparent text-[14px] font-bold text-[#061426] appearance-none focus:outline-none cursor-pointer pe-4 truncate"
+                        >
+                          {arrivalOptions.map((opt) => (
+                            <option key={opt} value={opt}>
+                              {opt}
+                            </option>
+                          ))}
+                        </select>
+                        <img
+                          src={providerRfqAsset("icon-select-chevron.svg")}
+                          alt=""
+                          width={16}
+                          height={16}
+                          className="w-[16px] h-[16px] shrink-0 pointer-events-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Vessel Name / Route details */}
+                  <div className="flex flex-col gap-[6px]">
+                    <label className="text-[13px] font-semibold leading-[18px] text-[#061426]">
+                      {rfq.mode === "air"
+                        ? t("Route / Transit details", "تفاصيل المسار / الترانزيت")
+                        : t("Vessel name (optional)", "اسم السفينة (اختياري)")}
+                    </label>
+                    <input
+                      type="text"
+                      value={vesselName}
+                      onChange={(e) => setVesselName(e.target.value)}
+                      placeholder={rfq.mode === "air" ? "Direct flight" : "MSC Aurora"}
+                      className="w-full h-[40px] bg-white border-[1.5px] border-[#aabacf] focus:border-[#0062e6] rounded-[8px] px-[14px] text-[14px] font-bold text-[#061426] placeholder:font-medium placeholder:text-[#94a3b8] focus:outline-none"
+                    />
+                  </div>
+
+                  {/* ETD + Transit time */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-[12px]">
+                    <div className="flex flex-col gap-[6px]">
+                      <label className="text-[13px] font-semibold leading-[18px] text-[#061426] flex items-center gap-[4px]">
+                        <span>{t("ETD", "موعد المغادرة ETD")}</span>
+                        <span className="text-[#b42318]">*</span>
+                      </label>
+                      <div className="h-[40px] bg-white border-[1.5px] border-[#aabacf] focus-within:border-[#0062e6] rounded-[8px] px-[14px] flex items-center gap-[10px]">
+                        <img
+                          src={providerRfqAsset("icon-etd.svg")}
+                          alt=""
+                          width={16}
+                          height={16}
+                          className="w-[16px] h-[16px] shrink-0"
+                        />
+                        <input
+                          type="date"
+                          required
+                          value={etd}
+                          onChange={(e) => setEtd(e.target.value)}
+                          className="w-full bg-transparent text-[14px] font-bold text-[#061426] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-[6px]">
+                      <label className="text-[13px] font-semibold leading-[18px] text-[#061426] flex items-center gap-[4px]">
+                        <span>{t("Transit time", "مدة النقل")}</span>
+                        <span className="text-[#b42318]">*</span>
+                      </label>
+                      <div className="h-[40px] bg-white border-[1.5px] border-[#aabacf] focus-within:border-[#0062e6] rounded-[8px] px-[14px] flex items-center gap-[10px]">
+                        <img
+                          src={providerRfqAsset("icon-transit.svg")}
+                          alt=""
+                          width={16}
+                          height={16}
+                          className="w-[16px] h-[16px] shrink-0"
+                        />
+                        <input
+                          type="number"
+                          required
+                          min={1}
+                          max={180}
+                          value={transitDays}
+                          onChange={(e) => setTransitDays(e.target.value)}
+                          className="w-full bg-transparent text-[14px] font-bold text-[#061426] focus:outline-none"
+                        />
+                        <span className="text-[13px] font-semibold text-[#4e5e75] whitespace-nowrap">
+                          {t("days", "يومًا")}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Free time + Valid until */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-[12px]">
+                    <div className="flex flex-col gap-[6px]">
+                      <label className="text-[13px] font-semibold leading-[18px] text-[#061426] flex items-center gap-[4px]">
+                        <span>{t("Free time", "فترة السماح")}</span>
+                        <span className="text-[#b42318]">*</span>
+                      </label>
+                      <div className="h-[40px] bg-white border-[1.5px] border-[#aabacf] focus-within:border-[#0062e6] rounded-[8px] px-[14px] flex items-center gap-[10px]">
+                        <img
+                          src={providerRfqAsset("icon-freetime.svg")}
+                          alt=""
+                          width={16}
+                          height={16}
+                          className="w-[16px] h-[16px] shrink-0"
+                        />
+                        <input
+                          type="number"
+                          required
+                          min={0}
+                          max={90}
+                          value={freeTimeDays}
+                          onChange={(e) => setFreeTimeDays(e.target.value)}
+                          className="w-full bg-transparent text-[14px] font-bold text-[#061426] focus:outline-none"
+                        />
+                        <span className="text-[13px] font-semibold text-[#4e5e75] whitespace-nowrap">
+                          {t("days", "يومًا")}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-[6px]">
+                      <label className="text-[13px] font-semibold leading-[18px] text-[#061426] flex items-center gap-[4px]">
+                        <span>{t("Valid until", "صالح حتى")}</span>
+                        <span className="text-[#b42318]">*</span>
+                      </label>
+                      <div className="h-[40px] bg-white border-[1.5px] border-[#aabacf] focus-within:border-[#0062e6] rounded-[8px] px-[14px] flex items-center gap-[10px]">
+                        <img
+                          src={providerRfqAsset("icon-validuntil.svg")}
+                          alt=""
+                          width={16}
+                          height={16}
+                          className="w-[16px] h-[16px] shrink-0"
+                        />
+                        <input
+                          type="date"
+                          required
+                          value={validUntil}
+                          onChange={(e) => setValidUntil(e.target.value)}
+                          className="w-full bg-transparent text-[14px] font-bold text-[#061426] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* ── PRICING: SINGLE-PRICE MODE (Air/Road/LCL) OR FCL PER-CONTAINER ── */}
+                  {isSinglePriceMode ? (
+                    <div className="flex flex-col gap-[6px]">
+                      <span className="text-[11px] font-bold tracking-[0.88px] uppercase text-[#0f64ae]">
+                        {t("Pricing", "التسعير")}
+                      </span>
+                      <label className="text-[13px] font-semibold text-[#061426]">
+                        {t("Freight Price *", "سعر الشحن *")}
+                      </label>
+                      <div className="h-[44px] bg-white border-[1.5px] border-[#aabacf] focus-within:border-[#0062e6] rounded-[8px] px-[12px] flex items-center gap-[10px]">
+                        <select
+                          value={singleCurrency}
+                          onChange={(e) => setSingleCurrency(e.target.value)}
+                          className="bg-[#f2f5fa] border border-[#d0d9e6] rounded-[6px] px-2 py-1 font-mono text-[13px] font-medium focus:outline-none cursor-pointer"
+                        >
+                          {CURRENCIES.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="number"
+                          step="any"
+                          min={0}
+                          required
+                          value={singleFreightPrice}
+                          onChange={(e) => setSingleFreightPrice(e.target.value)}
+                          dir="ltr"
+                          className="flex-1 min-w-0 bg-transparent font-mono text-[16px] font-semibold text-[#061426] text-right focus:outline-none"
+                        />
+                      </div>
+                      <p className="text-[12px] font-medium text-[#4e5e75]">
+                        {t(
+                          "Freight Price only. No discharge cost applies to this mode.",
+                          "سعر الشحن فقط. لا تنطبق رسوم تفريغ على هذا النمط."
+                        )}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="rounded-[14px] border border-[#d0d9e6] bg-white/75 overflow-hidden">
+                      <div className="bg-[#f2f5fa]/80 px-[16px] py-[12px] flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold leading-[16px] tracking-[0.88px] uppercase text-[#0f64ae]">
+                          {t(
+                            "FCL pricing · per container",
+                            "تسعير FCL · لكل حاوية"
+                          )}
+                        </span>
+                        <span className="text-[12px] font-semibold leading-[16px] text-[#4e5e75]">
+                          {t(
+                            "Each line keeps its own currency",
+                            "لكل بند عملته الخاصة"
+                          )}
+                        </span>
+                      </div>
+
+                      {containerRows.map((row) => {
+                        const freightSub =
+                          parseNumeric(row.freightRate) * row.quantity;
+                        const disPrimarySub =
+                          parseNumeric(row.dischargePrimaryRate) * row.quantity;
+                        const disSecondarySub =
+                          parseNumeric(row.dischargeSecondaryRate) * row.quantity;
+
+                        return (
+                          <div
+                            key={row.id}
+                            className="border-t border-[#d0d9e6] p-[16px] flex flex-col gap-[12px]"
+                          >
+                            <div className="flex items-center gap-[8px]">
+                              <span className="text-[14px] font-bold text-[#061426]">
+                                {row.label}
+                              </span>
+                              <span className="font-mono text-[14px] font-medium text-[#182436]">
+                                × {row.quantity}
+                              </span>
+                              <span className="text-[12px] font-semibold text-[#4e5e75]">
+                                {t("requested by the client", "طلب العميل")}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-col xl:flex-row items-stretch xl:items-start gap-[16px]">
+                              <div className="flex-1 min-w-0 flex flex-col gap-[6px]">
+                                <span className="text-[13.5px] font-semibold text-[#061426]">
+                                  {t("Freight / container *", "الشحن / حاوية *")}
+                                </span>
+                                <div className="flex items-center gap-[12px]">
+                                  <div className="flex-1 min-w-0 h-[48px] bg-white border border-[#aabacf] focus-within:border-[#0062e6] rounded-[8px] px-[8px] flex items-center gap-[8px]">
+                                    <select
+                                      value={row.freightCurrency}
+                                      onChange={(e) =>
+                                        updateContainerRow(row.id, {
+                                          freightCurrency: e.target.value,
+                                        })
+                                      }
+                                      className="bg-[#f2f5fa] rounded-[6px] px-2 py-1 font-mono text-[13px] font-medium focus:outline-none cursor-pointer"
+                                    >
+                                      {CURRENCIES.map((c) => (
+                                        <option key={c} value={c}>
+                                          {c}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <input
+                                      type="number"
+                                      step="any"
+                                      min={0}
+                                      value={row.freightRate}
+                                      onChange={(e) =>
+                                        updateContainerRow(row.id, {
+                                          freightRate: e.target.value,
+                                        })
+                                      }
+                                      dir="ltr"
+                                      className="flex-1 min-w-0 bg-transparent font-mono text-[17px] font-medium text-[#061426] text-right focus:outline-none"
+                                    />
+                                  </div>
+                                  <div className="flex flex-col items-end shrink-0 whitespace-nowrap">
+                                    <span className="text-[12px] font-semibold text-[#4e5e75]">
+                                      {t("Subtotal", "الإجمالي الفرعي")}
+                                    </span>
+                                    <span
+                                      className="font-mono text-[14px] font-medium text-[#061426]"
+                                      dir="ltr"
+                                    >
+                                      {row.freightCurrency} {formatMoney(freightSub)}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="w-full xl:w-[258px] shrink-0 flex flex-col gap-[8px]">
+                                <span className="text-[13px] font-semibold text-[#061426]">
+                                  {t("Discharge / container *", "التفريغ / حاوية *")}
+                                </span>
+
+                                <div className="flex items-center gap-[10px]">
+                                  <div className="flex-1 min-w-0 h-[34px] bg-white border border-[#aabacf] rounded-[8px] px-[6px] flex items-center gap-[6px]">
+                                    <select
+                                      value={row.dischargePrimaryCurrency}
+                                      onChange={(e) =>
+                                        updateContainerRow(row.id, {
+                                          dischargePrimaryCurrency: e.target.value,
+                                        })
+                                      }
+                                      className="bg-[#f2f5fa] rounded px-1.5 py-0.5 font-mono text-[11px] font-medium focus:outline-none cursor-pointer"
+                                    >
+                                      {CURRENCIES.map((c) => (
+                                        <option key={c} value={c}>
+                                          {c}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <input
+                                      type="number"
+                                      step="any"
+                                      min={0}
+                                      value={row.dischargePrimaryRate}
+                                      onChange={(e) =>
+                                        updateContainerRow(row.id, {
+                                          dischargePrimaryRate: e.target.value,
+                                        })
+                                      }
+                                      dir="ltr"
+                                      className="flex-1 min-w-0 bg-transparent font-mono text-[13px] font-medium text-right focus:outline-none"
+                                    />
+                                  </div>
+                                  <span
+                                    className="font-mono text-[11px] font-medium text-[#061426] shrink-0"
+                                    dir="ltr"
+                                  >
+                                    {row.dischargePrimaryCurrency}{" "}
+                                    {formatMoney(disPrimarySub)}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center gap-[10px]">
+                                  <div className="flex-1 min-w-0 h-[34px] bg-white border border-[#aabacf] rounded-[8px] px-[6px] flex items-center gap-[6px]">
+                                    <select
+                                      value={row.dischargeSecondaryCurrency}
+                                      onChange={(e) =>
+                                        updateContainerRow(row.id, {
+                                          dischargeSecondaryCurrency: e.target.value,
+                                        })
+                                      }
+                                      className="bg-[#f2f5fa] rounded px-1.5 py-0.5 font-mono text-[11px] font-medium focus:outline-none cursor-pointer"
+                                    >
+                                      {CURRENCIES.map((c) => (
+                                        <option key={c} value={c}>
+                                          {c}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <input
+                                      type="number"
+                                      step="any"
+                                      min={0}
+                                      value={row.dischargeSecondaryRate}
+                                      onChange={(e) =>
+                                        updateContainerRow(row.id, {
+                                          dischargeSecondaryRate: e.target.value,
+                                        })
+                                      }
+                                      dir="ltr"
+                                      className="flex-1 min-w-0 bg-transparent font-mono text-[13px] font-medium text-right focus:outline-none"
+                                    />
+                                  </div>
+                                  <span
+                                    className="font-mono text-[11px] font-medium text-[#061426] shrink-0"
+                                    dir="ltr"
+                                  >
+                                    {row.dischargeSecondaryCurrency}{" "}
+                                    {formatMoney(disSecondarySub)}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      <div className="bg-[#eef6ff] border-t border-[#d0d9e6] p-[16px] grid grid-cols-1 sm:grid-cols-2 gap-[16px]">
+                        <div className="flex flex-col items-start">
+                          <span className="text-[12px] font-semibold text-[#4e5e75]">
+                            {t("Freight total", "إجمالي الشحن")}
+                          </span>
+                          {Object.entries(freightTotalsByCurrency).map(
+                            ([curr, sum]) => (
+                              <span
+                                key={curr}
+                                dir="ltr"
+                                className="font-mono font-semibold text-[24px] sm:text-[26px] leading-[32px] text-[#061426]"
+                              >
+                                {curr} {formatMoney(sum)}
+                              </span>
+                            )
+                          )}
+                        </div>
+                        <div className="flex flex-col items-start">
+                          <span className="text-[12px] font-semibold text-[#4e5e75]">
+                            {t("Discharge total", "إجمالي التفريغ")}
+                          </span>
+                          {Object.entries(dischargeTotalsByCurrency).map(
+                            ([curr, sum]) => (
+                              <span
+                                key={curr}
+                                dir="ltr"
+                                className="font-mono font-medium text-[14px] leading-[20px] text-[#061426]"
+                              >
+                                {curr} {formatMoney(sum)}
+                              </span>
+                            )
+                          )}
+                        </div>
+                      </div>
+                    </div>
                   )}
-                  className="w-full min-h-[68px] bg-[#f2f5fa]/65 border border-[#d0d9e6] focus:border-[#0062e6] focus:bg-white rounded-[8px] p-[12px] text-[14px] font-medium leading-[22px] text-[#061426] focus:outline-none resize-y"
-                />
-              </div>
 
-              {/* ── STICKY ACTION BAR (Save draft + Submit offer) ── */}
-              <div className="sticky bottom-0 z-20 -mx-4 sm:-mx-[24px] px-4 sm:px-[24px] py-3 pb-[max(12px,env(safe-area-inset-bottom))] bg-white/92 backdrop-blur-md border-t border-[#d0d9e6]/70 grid grid-cols-2 gap-[12px]">
-                <button
-                  type="button"
-                  onClick={handleSaveDraft}
-                  className="h-[42px] px-[18px] rounded-[8px] bg-[#0062e6] hover:bg-[#0052c2] active:scale-[0.99] text-white text-[14px] font-bold flex items-center justify-center gap-[8px] shadow-[2px_8px_14px_rgba(10,31,61,0.12)] transition-all cursor-pointer"
-                >
-                  <img
-                    src={providerRfqAsset("icon-save-draft.svg")}
-                    alt=""
-                    width={16}
-                    height={16}
-                    className="w-[16px] h-[16px] shrink-0"
-                  />
-                  <span>{t("Save draft", "حفظ المسودة")}</span>
-                </button>
+                  {/* Additional Charges */}
+                  <div className="bg-white/65 border border-[#d0d9e6] rounded-[12px] px-[16px] py-[14px] flex flex-col gap-[12px]">
+                    <div className="flex flex-col gap-[2px]">
+                      <span className="text-[13px] font-semibold text-[#4e5e75]">
+                        {t(
+                          "Additional charges · optional",
+                          "رسوم إضافية · اختيارية"
+                        )}
+                      </span>
+                      <span className="text-[12px] font-medium text-[#707f95]">
+                        {t(
+                          "Fill only what applies to this offer. All fields are optional.",
+                          "املأ فقط ما ينطبق على هذا العرض. كل الحقول اختيارية."
+                        )}
+                      </span>
+                    </div>
 
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="h-[42px] px-[18px] rounded-[8px] bg-[#f1a037] hover:bg-[#e59225] active:scale-[0.99] disabled:opacity-60 text-[#061529] text-[14px] font-bold flex items-center justify-center gap-[8px] shadow-[2px_8px_14px_rgba(241,160,55,0.22)] transition-all cursor-pointer"
-                >
-                  <img
-                    src={providerRfqAsset("icon-submit-offer.svg")}
-                    alt=""
-                    width={16}
-                    height={16}
-                    className="w-[16px] h-[16px] shrink-0"
-                  />
-                  <span>
-                    {isSubmitting
-                      ? t("Submitting…", "جارٍ الإرسال…")
-                      : t("Submit offer", "إرسال العرض")}
-                  </span>
-                </button>
-              </div>
-            </form>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-[12px]">
+                      {(["BL", "EUR.1", "Courier", "VGM"] as const).map((key) => {
+                        const entry = fixedCharges[key];
+                        return (
+                          <div key={key} className="flex flex-col gap-[6px]">
+                            <label className="text-[13px] font-semibold text-[#061426]">
+                              {key}
+                            </label>
+                            <div className="h-[40px] bg-white border-[1.5px] border-[#aabacf] rounded-[8px] px-[10px] flex items-center gap-[8px]">
+                              <select
+                                value={entry.currency}
+                                onChange={(e) =>
+                                  setFixedCharges((prev) => ({
+                                    ...prev,
+                                    [key]: { ...prev[key], currency: e.target.value },
+                                  }))
+                                }
+                                className="bg-[#f2f5fa] border border-[#d0d9e6] rounded-[6px] px-2 py-0.5 font-mono text-[13px] font-medium focus:outline-none cursor-pointer"
+                              >
+                                {CURRENCIES.map((c) => (
+                                  <option key={c} value={c}>
+                                    {c}
+                                  </option>
+                                ))}
+                              </select>
+                              <input
+                                type="number"
+                                step="any"
+                                min={0}
+                                value={entry.amount}
+                                onChange={(e) =>
+                                  setFixedCharges((prev) => ({
+                                    ...prev,
+                                    [key]: { ...prev[key], amount: e.target.value },
+                                  }))
+                                }
+                                dir="ltr"
+                                className="flex-1 min-w-0 bg-transparent font-mono text-[14px] font-medium text-right focus:outline-none"
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {otherCharges.length > 0 && (
+                      <div className="flex flex-col gap-2 pt-1">
+                        {otherCharges.map((oc) => (
+                          <div key={oc.id} className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={oc.label}
+                              onChange={(e) =>
+                                setOtherCharges((prev) =>
+                                  prev.map((x) =>
+                                    x.id === oc.id ? { ...x, label: e.target.value } : x
+                                  )
+                                )
+                              }
+                              placeholder={t("Charge name", "اسم البند")}
+                              className="flex-1 h-[38px] bg-white border-[1.5px] border-[#aabacf] rounded-[8px] px-3 text-[13px] font-semibold focus:outline-none"
+                            />
+                            <input
+                              type="number"
+                              step="any"
+                              min={0}
+                              value={oc.amount}
+                              onChange={(e) =>
+                                setOtherCharges((prev) =>
+                                  prev.map((x) =>
+                                    x.id === oc.id ? { ...x, amount: e.target.value } : x
+                                  )
+                                )
+                              }
+                              dir="ltr"
+                              className="w-[110px] h-[38px] bg-white border-[1.5px] border-[#aabacf] rounded-[8px] px-2 font-mono text-[13px] text-right focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveOtherCharge(oc.id)}
+                              className="w-[34px] h-[38px] rounded-[8px] border border-[#d0d9e6] bg-white hover:bg-rose-50 text-[#b42318] font-bold cursor-pointer"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={handleAddOtherCharge}
+                      className="self-start px-[12px] py-[8px] rounded-[8px] border border-dashed border-[#aabacf] hover:border-[#0050c4] text-[13px] font-semibold text-[#0050c4] cursor-pointer"
+                    >
+                      {t("+ Other charge", "+ بند آخر")}
+                    </button>
+                  </div>
+
+                  {/* Notes */}
+                  <div className="flex flex-col gap-[6px]">
+                    <label className="text-[13px] font-semibold leading-[18px] text-[#4e5e75]">
+                      {t("Provider notes", "ملاحظات مقدم الخدمة")}
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={providerNotes}
+                      onChange={(e) => setProviderNotes(e.target.value)}
+                      className="w-full min-h-[68px] bg-[#f2f5fa]/65 border border-[#d0d9e6] focus:border-[#0062e6] focus:bg-white rounded-[8px] p-[12px] text-[14px] font-medium leading-[22px] text-[#061426] focus:outline-none resize-y"
+                    />
+                  </div>
+
+                  {/* Sticky Action Bar */}
+                  <div className="sticky bottom-0 z-20 -mx-4 sm:-mx-[24px] px-4 sm:px-[24px] py-3 pb-[max(12px,env(safe-area-inset-bottom))] bg-white/92 backdrop-blur-md border-t border-[#d0d9e6]/70 grid grid-cols-2 gap-[12px]">
+                    <button
+                      type="button"
+                      onClick={handleSaveDraft}
+                      className="h-[42px] px-[18px] rounded-[8px] bg-[#0062e6] hover:bg-[#0052c2] text-white text-[14px] font-bold flex items-center justify-center gap-[8px] cursor-pointer"
+                    >
+                      <img
+                        src={providerRfqAsset("icon-save-draft.svg")}
+                        alt=""
+                        width={16}
+                        height={16}
+                        className="w-[16px] h-[16px] shrink-0"
+                      />
+                      <span>{t("Save draft", "حفظ المسودة")}</span>
+                    </button>
+
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className="h-[42px] px-[18px] rounded-[8px] bg-[#f1a037] hover:bg-[#e59225] disabled:opacity-60 text-[#061529] text-[14px] font-bold flex items-center justify-center gap-[8px] cursor-pointer"
+                    >
+                      <img
+                        src={providerRfqAsset("icon-submit-offer.svg")}
+                        alt=""
+                        width={16}
+                        height={16}
+                        className="w-[16px] h-[16px] shrink-0"
+                      />
+                      <span>
+                        {isSubmitting
+                          ? t("Submitting…", "جارٍ الإرسال…")
+                          : t("Submit offer", "إرسال العرض")}
+                      </span>
+                    </button>
+                  </div>
+                </form>
+              </>
+            )}
           </section>
         </div>
       </div>

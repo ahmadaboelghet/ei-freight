@@ -74,7 +74,16 @@ export interface ProviderMatchedRfq {
   servicePreference?: string;
   documents?: Array<{ name: string; sizeLabel: string; url?: string }>;
   deadlineDays: number;
+  finalCallClosed?: boolean;
   finalCallLockLabel?: string;
+  tracking?: {
+    status: "scheduled" | "departed" | "arrived";
+    atdOrEtd: string;
+    plannedEtd?: string;
+    etaOrAta: string;
+    blStatus: "released" | "pending";
+    blDate?: string;
+  };
   hasSubmitted: boolean;
   mySubmittedPrice?: number;
   quote?: ProviderQuoteDetail;
