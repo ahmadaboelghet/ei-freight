@@ -22,6 +22,7 @@ interface OfferCompareCardProps {
   destinationLabel: string;
   isSelected?: boolean;
   hideAction?: boolean;
+  selectionDisabledReason?: string | null;
   onSelect: (offer: CompareOfferModel) => void;
 }
 
@@ -31,6 +32,7 @@ export function OfferCompareCard({
   destinationLabel,
   isSelected = false,
   hideAction = false,
+  selectionDisabledReason = null,
   onSelect,
 }: OfferCompareCardProps) {
   const { isArabic, t } = useLanguage();
@@ -337,16 +339,23 @@ export function OfferCompareCard({
           <span className="text-[14px] font-bold text-[#061426]">
             {offer.validUntil}
           </span>
-          {offer.expiresInDays && (
-            <span className="mt-0.5 inline-flex items-center gap-[6px] px-[10px] py-[2px] rounded-full bg-[#fff4dc] text-[#8a5a00] text-[10.5px] font-bold tracking-[0.7px] uppercase w-fit">
-              <span className="w-[5px] h-[5px] bg-[#8a5a00]" />
-              <span>
-                {t(
-                  `Expires in ${offer.expiresInDays} days`,
-                  `ينتهي خلال ${offer.expiresInDays} أيام`
-                )}
-              </span>
+          {offer.isExpired ? (
+            <span className="mt-0.5 inline-flex items-center gap-[6px] px-[10px] py-[2px] rounded-full bg-[#fee4e2] text-[#b42318] text-[10.5px] font-bold tracking-[0.7px] uppercase w-fit">
+              <span className="w-[5px] h-[5px] bg-[#b42318]" />
+              <span>{t("Expired", "منتهي الصلاحية")}</span>
             </span>
+          ) : (
+            offer.expiresInDays && (
+              <span className="mt-0.5 inline-flex items-center gap-[6px] px-[10px] py-[2px] rounded-full bg-[#fff4dc] text-[#8a5a00] text-[10.5px] font-bold tracking-[0.7px] uppercase w-fit">
+                <span className="w-[5px] h-[5px] bg-[#8a5a00]" />
+                <span>
+                  {t(
+                    `Expires in ${offer.expiresInDays} days`,
+                    `ينتهي خلال ${offer.expiresInDays} أيام`
+                  )}
+                </span>
+              </span>
+            )
           )}
         </div>
 
@@ -389,21 +398,33 @@ export function OfferCompareCard({
 
       {/* Amber CTA Action */}
       {!hideAction && (
-        <div className="px-[16px] pt-[6px] pb-[16px]">
+        <div className="px-[16px] pt-[6px] pb-[16px] flex flex-col gap-1.5">
           <button
             type="button"
+            disabled={Boolean(offer.isExpired || selectionDisabledReason)}
             onClick={() => onSelect(offer)}
-            className="w-full h-[40px] px-[24px] rounded-[8px] bg-[#f1a037] hover:bg-[#e59225] text-[#061529] text-[14px] font-bold leading-[22px] inline-flex items-center justify-center gap-[8px] transition-all active:scale-[0.98] cursor-pointer shadow-[0_4px_12px_rgba(241,160,55,0.28)]"
+            title={selectionDisabledReason || undefined}
+            className={`w-full h-[40px] px-[24px] rounded-[8px] text-[14px] font-bold leading-[22px] inline-flex items-center justify-center gap-[8px] transition-all ${
+              offer.isExpired || selectionDisabledReason
+                ? "bg-[#e2e8f0] text-[#64748b] cursor-not-allowed"
+                : "bg-[#f1a037] hover:bg-[#e59225] text-[#061529] active:scale-[0.98] cursor-pointer shadow-[0_4px_12px_rgba(241,160,55,0.28)]"
+            }`}
           >
-            <img
-              src={requestDetailAsset("icon-check-navy.svg")}
-              alt=""
-              width={16}
-              height={16}
-              className="w-[16px] h-[16px]"
-            />
+            {!offer.isExpired && !selectionDisabledReason && (
+              <img
+                src={requestDetailAsset("icon-check-navy.svg")}
+                alt=""
+                width={16}
+                height={16}
+                className="w-[16px] h-[16px]"
+              />
+            )}
             <span>
-              {t(`Select offer ${offer.indexNumber}`, `اختيار العرض ${offer.indexNumber}`)}
+              {offer.isExpired
+                ? t("Validity expired", "انتهت صلاحية العرض")
+                : selectionDisabledReason
+                ? t("Verification required", "يتطلب توثيق الحساب")
+                : t(`Select offer ${offer.indexNumber}`, `اختيار العرض ${offer.indexNumber}`)}
             </span>
           </button>
         </div>
@@ -428,7 +449,13 @@ const AXIS_TICKS = [
 
 export function SailingScheduleGantt({ offers }: SailingScheduleGanttProps) {
   const { isArabic, t } = useLanguage();
-  const totalSpanDays = 43; // 28 Oct -> 10 Dec
+  if (offers.length === 0) return null;
+
+  const maxSpan = Math.max(
+    43,
+    ...offers.map((o) => o.etdOffsetDays + o.transitDays + o.freeTimeDays + 4)
+  );
+  const totalSpanDays = maxSpan;
 
   return (
     <div

@@ -37,7 +37,7 @@ import {
   SpiderClientFooter,
   SpiderClientTopHeader,
 } from "../../pages/dashboard/client/home/ClientTopHeaderAndFooter";
-import { INITIAL_CLIENT_LIVE_NOTIFICATIONS } from "../../pages/dashboard/client/home/clientHome.types";
+import { useClientNotifications } from "../../pages/dashboard/client/shared/clientLogic";
 
 interface AppLayoutProps {
   children: ReactNode;
@@ -144,6 +144,13 @@ export function AppLayout({ children }: AppLayoutProps) {
     internalRole !== "super_admin" &&
     internalRole !== "operations";
 
+  const {
+    notifications: clientNotifications,
+    unreadCount: clientUnreadCount,
+    markOneRead: markClientNotifRead,
+    markAllRead: markAllClientNotifsRead,
+  } = useClientNotifications(isClientShell ? user?.uid : undefined, !isRealAccount);
+
   if (isClientShell) {
     return (
       <div
@@ -157,9 +164,17 @@ export function AppLayout({ children }: AppLayoutProps) {
         }}
       >
         <SpiderClientTopHeader
-          unreadCount={isRealAccount ? 0 : 2}
-          notifications={isRealAccount ? [] : INITIAL_CLIENT_LIVE_NOTIFICATIONS}
-          onNotificationClick={() => navigate("/dashboard?tab=dashboard")}
+          unreadCount={clientUnreadCount}
+          notifications={clientNotifications}
+          onMarkAllRead={markAllClientNotifsRead}
+          onNotificationClick={(n) => {
+            markClientNotifRead(n.id);
+            if (n.rfqId) {
+              navigate(`/dashboard?tab=requests&rfqId=${encodeURIComponent(n.rfqId)}`);
+            } else {
+              navigate("/dashboard?tab=dashboard");
+            }
+          }}
         />
 
         <main className="relative flex-1 w-full">{children}</main>

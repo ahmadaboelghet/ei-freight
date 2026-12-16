@@ -15,12 +15,14 @@ interface SpiderClientTopHeaderProps {
   unreadCount?: number;
   notifications?: ClientLiveNotification[];
   onNotificationClick?: (notif: ClientLiveNotification) => void;
+  onMarkAllRead?: () => void;
 }
 
 export function SpiderClientTopHeader({
   unreadCount = 2,
   notifications = [],
   onNotificationClick,
+  onMarkAllRead,
 }: SpiderClientTopHeaderProps) {
   const { user, firebaseUser, logout, loginAsDemo } = useAuth();
   const isRealAccount = Boolean(firebaseUser);
@@ -46,6 +48,7 @@ export function SpiderClientTopHeader({
 
   const handleMarkAllRead = () => {
     setLocalNotifs((prev) => prev.map((n) => ({ ...n, unread: false })));
+    onMarkAllRead?.();
   };
 
   useEffect(() => {

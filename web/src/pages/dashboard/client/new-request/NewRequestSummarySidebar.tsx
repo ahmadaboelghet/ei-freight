@@ -17,6 +17,7 @@ import {
 interface NewRequestSummarySidebarProps {
   draft: NewRequestDraftState;
   completeness: CompletenessResult;
+  isLimitReached?: boolean;
   onReviewAndSubmit: () => void;
   onSaveDraft: () => void;
 }
@@ -24,6 +25,7 @@ interface NewRequestSummarySidebarProps {
 export function NewRequestSummarySidebar({
   draft,
   completeness,
+  isLimitReached = false,
   onReviewAndSubmit,
   onSaveDraft,
 }: NewRequestSummarySidebarProps) {
@@ -79,7 +81,17 @@ export function NewRequestSummarySidebar({
     : "—";
 
   const termsLine = draft.operationType
-    ? `${draft.blType} · ${draft.paymentTerms === "cash" ? t("Cash", "كاش") : t("Credit", "آجل")}`
+    ? `${
+        draft.freightMode === "air"
+          ? "AWB"
+          : draft.freightMode === "road"
+          ? "CMR"
+          : draft.blType
+      } · ${
+        draft.paymentTerms === "cash"
+          ? t("Cash", "كاش")
+          : t(`Credit (${draft.creditDays || 30}d)`, `آجل (${draft.creditDays || 30} يوم)`)
+      }`
     : "—";
 
   const rows = [
@@ -155,14 +167,19 @@ export function NewRequestSummarySidebar({
         <div className="pt-1 flex flex-col gap-[10px]">
           <button
             type="button"
+            disabled={isLimitReached}
             onClick={onReviewAndSubmit}
-            className={`w-full h-[40px] rounded-[8px] text-[14px] font-bold transition-all cursor-pointer ${
-              completeness.isComplete
-                ? "bg-[#f1a037] hover:bg-[#e19127] text-[#061529] shadow-[0px_4px_12px_rgba(241,160,55,0.28)] active:scale-[0.985]"
-                : "bg-[#f5d5a7] text-[#8a6d43] hover:bg-[#f0c78b]"
+            className={`w-full h-[40px] rounded-[8px] text-[14px] font-bold transition-all ${
+              isLimitReached
+                ? "bg-[#e2e8f0] text-[#64748b] cursor-not-allowed"
+                : completeness.isComplete
+                ? "bg-[#f1a037] hover:bg-[#e19127] text-[#061529] shadow-[0px_4px_12px_rgba(241,160,55,0.28)] active:scale-[0.985] cursor-pointer"
+                : "bg-[#f5d5a7] text-[#8a6d43] hover:bg-[#f0c78b] cursor-pointer"
             }`}
           >
-            {t("Review & submit", "مراجعة وإرسال")}
+            {isLimitReached
+              ? t("Monthly limit reached", "تم بلوغ الحد الشهري")
+              : t("Review & submit", "مراجعة وإرسال")}
           </button>
           <button
             type="button"

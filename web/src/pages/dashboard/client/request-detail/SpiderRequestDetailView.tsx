@@ -12,7 +12,7 @@
  *              - Full EN (LTR) & AR (RTL) support
  */
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useLanguage } from "../../../../contexts/LanguageContext";
 import {
   cancelClientRequestApi,
@@ -43,7 +43,11 @@ import {
 export interface SpiderRequestDetailViewProps {
   rfqId: string;
   liveRfq?: RfqRecord | null;
+  isDemoMode?: boolean;
+  accountStatus?: string;
   onBack: () => void;
+  onNavigateToAccount?: () => void;
+  onQuickSearch?: (query: string) => void;
   onAwardQuote?: (rfqId: string, quoteId: string) => Promise<void> | void;
 }
 
@@ -126,14 +130,18 @@ const STATUS_BADGE_MAP: Record<
 export function SpiderRequestDetailView({
   rfqId,
   liveRfq,
+  isDemoMode = false,
+  accountStatus = "approved",
   onBack,
+  onNavigateToAccount,
+  onQuickSearch,
   onAwardQuote,
 }: SpiderRequestDetailViewProps) {
   const { isArabic, t } = useLanguage();
 
   const initialData = useMemo(
-    () => buildRequestDetailData(rfqId, liveRfq),
-    [rfqId, liveRfq]
+    () => buildRequestDetailData(rfqId, liveRfq, isDemoMode),
+    [rfqId, liveRfq, isDemoMode]
   );
 
   const [lifecycle, setLifecycle] = useState<RequestDetailLifecycle>(
@@ -142,6 +150,21 @@ export function SpiderRequestDetailView({
   const [selectedOfferId, setSelectedOfferId] = useState<string | undefined>(
     initialData.selectedOfferId
   );
+
+  // Keep local lifecycle & selectedOfferId in sync with live Firestore updates or RFQ switches
+  useEffect(() => {
+    setLifecycle(initialData.lifecycle);
+    setSelectedOfferId(initialData.selectedOfferId);
+  }, [initialData.id, initialData.lifecycle, initialData.selectedOfferId]);
+
+  const isVerificationLocked =
+    Boolean(accountStatus) && accountStatus !== "approved";
+  const selectionDisabledReason = isVerificationLocked
+    ? t(
+        "Complete your company verification documents in Account before selecting an offer.",
+        "استكمل مستندات توثيق الشركة في صفحة الحساب قبل اختيار عرض السعر."
+      )
+    : null;
   const [sortBy, setSortBy] = useState<OfferSortKey>("lowest_price");
   const [quickSearch, setQuickSearch] = useState("");
 
@@ -237,10 +260,11 @@ export function SpiderRequestDetailView({
       : t("Request details", "تفاصيل الطلب");
 
   const showOffersSection =
-    lifecycle === "offers_ready" ||
-    lifecycle === "approved" ||
-    lifecycle === "in_progress" ||
-    lifecycle === "completed";
+    initialData.offers.length > 0 &&
+    (lifecycle === "offers_ready" ||
+      lifecycle === "approved" ||
+      lifecycle === "in_progress" ||
+      lifecycle === "completed");
 
   const showActiveTracking =
     lifecycle === "approved" ||
@@ -253,6 +277,7 @@ export function SpiderRequestDetailView({
     lifecycle === "pending_access";
 
   const handleConfirmOffer = async (offer: CompareOfferModel) => {
+    if (offer.isExpired || isVerificationLocked) return;
     setSubmittingOffer(true);
     try {
       const targetRfqId = liveRfq?.id || rfqId;
@@ -267,8 +292,8 @@ export function SpiderRequestDetailView({
       triggerToast(
         t("Offer selected", "تم اختيار العرض بنجاح"),
         t(
-          `${offer.labelEn} (${offer.carrierName}) has been confirmed for ${initialData.code}.`,
-          `تم تأكيد ${offer.labelAr} (${offer.carrierName}) للطلب ${initialData.code}.`
+          `${offer.labelEn} has been confirmed for ${initialData.code}. Execution will proceed offline via EI Freight.`,
+          `تم تأكيد ${offer.labelAr} للطلب ${initialData.code}. سيتم استكمال التنفيذ عبر فريق EI Freight.`
         )
       );
     } finally {
@@ -314,9 +339,14 @@ export function SpiderRequestDetailView({
             type="text"
             value={quickSearch}
             onChange={(e) => setQuickSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && quickSearch.trim() && onQuickSearch) {
+                onQuickSearch(quickSearch.trim());
+              }
+            }}
             placeholder={t(
-              "Search ID, client, route…",
-              "ابحث بالرقم أو المسار…"
+              "Search ID, route, cargo… (Enter)",
+              "ابحث بالرقم أو المسار… (Enter)"
             )}
             className="flex-1 min-w-0 bg-transparent text-[12.5px] font-medium text-white placeholder:text-[#dce6f3]/80 focus:outline-none"
           />
@@ -476,17 +506,25 @@ export function SpiderRequestDetailView({
             </div>
 
             {/* Bottom 3-Column Metrics Strip */}
-            {showOffersSection ? (
+            {showOffersSection && lowestFreight && fastestTransit ? (
               <div className="flex flex-wrap items-center gap-y-3">
                 <div className="pe-[20px] flex flex-col gap-[4px]">
                   <span className="text-[11px] font-bold tracking-[0.88px] uppercase text-[#94aac8]">
                     {t("Offers", "العروض")}
                   </span>
                   <span className="text-[16px] font-bold text-white">
-                    {t(
-                      `${initialData.offers.length} · all can be selected`,
-                      `${initialData.offers.length} عروض متاحة للاختيار`
-                    )}
+                    {(() => {
+                      const selectableCount = initialData.offers.filter((o) => !o.isExpired).length;
+                      return selectableCount === initialData.offers.length
+                        ? t(
+                            `${initialData.offers.length} · all can be selected`,
+                            `${initialData.offers.length} عروض متاحة للاختيار`
+                          )
+                        : t(
+                            `${initialData.offers.length} · ${selectableCount} valid`,
+                            `${initialData.offers.length} عروض · ${selectableCount} ساري`
+                          );
+                    })()}
                   </span>
                 </div>
                 <div className="border-s border-[#1c375c] px-[20px] flex flex-col gap-[4px]">
@@ -674,6 +712,35 @@ export function SpiderRequestDetailView({
               </div>
             </div>
 
+            {/* Client Verification Gate Banner (Prototype Rule: unverified clients can view offers but cannot select until approved) */}
+            {lifecycle === "offers_ready" && isVerificationLocked && (
+              <div className="rounded-[14px] bg-[#fffbeb] border border-[#f5d08b] px-[18px] py-[14px] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex flex-col gap-0.5">
+                  <p className="text-[14px] font-bold text-[#8a5a00]">
+                    {t(
+                      "Account verification required to select an offer",
+                      "يلزم توثيق الحساب لاختيار عرض السعر"
+                    )}
+                  </p>
+                  <p className="text-[12.5px] font-medium text-[#6f5212]">
+                    {t(
+                      "You can compare all reviewed offers now. Upload your company documents in Account so our team can approve your file and unlock offer selection.",
+                      "يمكنك مقارنة جميع العروض المراجَعة الآن. ارفع مستندات شركتك في صفحة الحساب ليقوم فريقنا باعتماد ملفك وتفعيل اختيار العروض."
+                    )}
+                  </p>
+                </div>
+                {onNavigateToAccount && (
+                  <button
+                    type="button"
+                    onClick={onNavigateToAccount}
+                    className="h-[36px] px-4 rounded-[8px] bg-[#8a5a00] hover:bg-[#714900] text-white text-[13px] font-bold shrink-0 cursor-pointer transition-colors"
+                  >
+                    {t("Complete your file", "استكمال ملف الشركة")}
+                  </button>
+                )}
+              </div>
+            )}
+
             {/* Offer Cards Row (3-up grid / horizontal scroll if > 3) */}
             <div className="flex flex-col lg:flex-row gap-[16px] items-stretch overflow-x-auto pb-1">
               {sortedOffers.map((offer) => (
@@ -684,6 +751,7 @@ export function SpiderRequestDetailView({
                   destinationLabel={destLabel}
                   isSelected={selectedOfferId === offer.id}
                   hideAction={lifecycle !== "offers_ready"}
+                  selectionDisabledReason={selectionDisabledReason}
                   onSelect={(o) => setConfirmOffer(o)}
                 />
               ))}
@@ -881,12 +949,15 @@ export function SpiderRequestDetailView({
       <RequestClarificationDialog
         open={clarificationOpen}
         onClose={() => setClarificationOpen(false)}
-        onSubmit={(note) => {
+        onSubmit={(reason, comment) => {
           setClarificationOpen(false);
           setLifecycle("clarification_required");
+          const fullMessage = comment
+            ? `[${reason}] ${comment}`
+            : `[${reason}] Client requested clarification`;
           void requestOfferClarificationApi(
             liveRfq?.id || rfqId,
-            note || "Client requested clarification"
+            fullMessage
           ).catch((err) =>
             console.warn("[RequestDetail] Clarification sync failed:", err)
           );

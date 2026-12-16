@@ -1,7 +1,8 @@
 /**
  * @file src/pages/dashboard/client/new-request/newRequestPopup.types.ts
- * @description Clean domain types, helpers & completeness calculator for the
- *              Spider Client New Freight Request Popup (Figma Section 1248:64424 EN + AR).
+ * @description Clean domain types, dynamic Incoterm rules, dimensions/CBM helpers &
+ *              completeness calculator for the Spider Client New Freight Request Popup
+ *              (Figma Section 1248:64424 EN + AR).
  */
 
 export type NewRequestPopupView =
@@ -14,9 +15,19 @@ export type OperationType = "import" | "export" | "";
 export type FreightMode = "sea" | "air" | "road" | "";
 export type ShipmentSubtype = "FCL" | "LCL" | "FTL" | "LTL" | "";
 
+export type ContainerSizeOption =
+  | "20' GP"
+  | "40' GP"
+  | "40' HC"
+  | "20' Reefer"
+  | "40' Reefer"
+  | "Flat Rack"
+  | "Open Top"
+  | "RORO";
+
 export interface ContainerSpecRow {
   id: string;
-  size: "20' GP" | "40' GP" | "40' HC" | "40' Reefer";
+  size: ContainerSizeOption;
   qty: number;
 }
 
@@ -25,27 +36,45 @@ export interface NewRequestDraftState {
   operationType: OperationType;
   freightMode: FreightMode;
   shipmentSubtype: ShipmentSubtype;
-  companyLocation: string;
+  companyLocation: string; // Country English name (e.g. "Egypt")
   destinationType: "port" | "address";
+  originCountry: string; // ISO-2 code (e.g. "CN")
+  destinationCountry: string; // ISO-2 code (e.g. "EG")
   originLocation: string;
   destinationLocation: string;
+  originCodes: string[];
+  destinationCodes: string[];
   incoterm: string;
   commodity: string;
   hsCode: string;
   cargoReadyDate: string;
   containers: ContainerSpecRow[];
+  overweight: boolean;
+  freeTimeDays: string;
   weightKg: string;
   volumeCbm: string;
+  dimLength: string;
+  dimWidth: string;
+  dimHeight: string;
+  dimUnit: "cm" | "mm" | "m";
+  packagingType: "Pallets" | "Cartons" | "Crates" | "Drums" | "";
+  stackable: boolean;
+  airPriority: "high" | "medium" | "low";
   truckType: string;
+  pickupDate: string;
+  deliveryDate: string;
   isDangerous: boolean;
   dgUnClass: string;
   isRefrigerated: boolean;
   temperatureC: string;
   routingPreference: "direct" | "transit" | "both";
   paymentTerms: "cash" | "credit";
+  creditDays: string;
   blType: "Original B/L" | "Telex Release" | "Sea Waybill";
   notes: string;
   packingListFileName: string;
+  packingListExtracted: boolean;
+  packingListExtractedFields: string[];
 }
 
 export const INITIAL_NEW_REQUEST_DRAFT: NewRequestDraftState = {
@@ -55,25 +84,43 @@ export const INITIAL_NEW_REQUEST_DRAFT: NewRequestDraftState = {
   shipmentSubtype: "",
   companyLocation: "Egypt",
   destinationType: "port",
+  originCountry: "CN",
+  destinationCountry: "EG",
   originLocation: "",
-  destinationLocation: "Alexandria Port",
+  destinationLocation: "",
+  originCodes: [],
+  destinationCodes: [],
   incoterm: "FOB",
   commodity: "",
   hsCode: "",
   cargoReadyDate: "",
   containers: [{ id: "c-1", size: "40' HC", qty: 1 }],
+  overweight: false,
+  freeTimeDays: "",
   weightKg: "",
   volumeCbm: "",
+  dimLength: "",
+  dimWidth: "",
+  dimHeight: "",
+  dimUnit: "cm",
+  packagingType: "",
+  stackable: true,
+  airPriority: "medium",
   truckType: "Curtainsider",
+  pickupDate: "",
+  deliveryDate: "",
   isDangerous: false,
   dgUnClass: "",
   isRefrigerated: false,
   temperatureC: "",
   routingPreference: "both",
   paymentTerms: "cash",
+  creditDays: "30",
   blType: "Original B/L",
   notes: "",
   packingListFileName: "",
+  packingListExtracted: false,
+  packingListExtractedFields: [],
 };
 
 export const PACKING_LIST_PREFILL: Partial<NewRequestDraftState> = {
@@ -82,26 +129,73 @@ export const PACKING_LIST_PREFILL: Partial<NewRequestDraftState> = {
   shipmentSubtype: "FCL",
   companyLocation: "Egypt",
   destinationType: "port",
-  originLocation: "Shanghai Port, Ningbo Port",
-  destinationLocation: "Alexandria Port",
+  originCountry: "CN",
+  destinationCountry: "EG",
+  originLocation: "Shanghai Port (CNSHA), Ningbo Port (CNNGB)",
+  destinationLocation: "Alexandria Port (EGALY)",
+  originCodes: ["CNSHA", "CNNGB"],
+  destinationCodes: ["EGALY"],
   incoterm: "FOB",
   commodity: "Furniture components",
   hsCode: "9403.60",
   cargoReadyDate: "2026-10-20",
-  containers: [
-    { id: "c-1", size: "40' HC", qty: 2 },
-    { id: "c-2", size: "20' GP", qty: 1 },
-  ],
   volumeCbm: "54",
   isDangerous: false,
   isRefrigerated: false,
   routingPreference: "both",
-  paymentTerms: "cash",
-  blType: "Original B/L",
+  packingListExtracted: true,
+  packingListExtractedFields: ["Commodity", "HS Code", "Origin", "Destination", "Volume"],
 };
 
 export const newRequestAsset = (name: string) =>
   `${import.meta.env.BASE_URL}spider/new-request/${name}`;
+
+/**
+ * Computes allowed Incoterms dynamically per EI Freight prototype rules (mirroring rfqLogic.ts):
+ * - Import Sea / Air: EXW, FCA, FAS, FOB
+ * - Import Road: EXW, FCA, FAS, FOB, CFR, CIF, CPT, CIP (excludes DPU, DAP, DDP)
+ * - Export (same country): Hub (port/airport) -> FAS, FOB | Non-hub -> FCA
+ * - Export (cross-border): Hub (port/airport) -> CFR, CIF | Non-hub -> CPT, CIP, DPU, DAP, DDP
+ */
+export function getAllowedIncotermsForDraft(d: NewRequestDraftState): string[] {
+  if (d.operationType === "export") {
+    const isHub = d.destinationType === "port" && d.freightMode !== "road";
+    const sameCountry =
+      Boolean(d.originCountry) &&
+      Boolean(d.destinationCountry) &&
+      d.originCountry === d.destinationCountry;
+    if (sameCountry) {
+      return isHub ? ["FAS", "FOB"] : ["FCA"];
+    }
+    return isHub
+      ? ["CFR", "CIF", "FOB"]
+      : ["CPT", "CIP", "DPU", "DAP", "DDP"];
+  }
+
+  // Import rules
+  if (d.freightMode === "road") {
+    return ["EXW", "FCA", "FAS", "FOB", "CFR", "CIF", "CPT", "CIP"];
+  }
+  return ["EXW", "FCA", "FAS", "FOB"];
+}
+
+/** Calculates CBM from L × W × H dimensions and unit. */
+export function computeCbmFromDimensions(
+  length: string,
+  width: string,
+  height: string,
+  unit: "mm" | "cm" | "m"
+): number | null {
+  const l = parseFloat(length);
+  const w = parseFloat(width);
+  const h = parseFloat(height);
+  if (!Number.isFinite(l) || !Number.isFinite(w) || !Number.isFinite(h) || l <= 0 || w <= 0 || h <= 0) {
+    return null;
+  }
+  const factor = unit === "mm" ? 0.001 : unit === "cm" ? 0.01 : 1;
+  const cbm = l * factor * (w * factor) * (h * factor);
+  return Math.round(cbm * 1000) / 1000;
+}
 
 export interface CompletenessResult {
   percent: number;
@@ -161,6 +255,8 @@ export function computeRequestCompleteness(
   ) {
     missing.push("weightKg");
   }
+  if (d.isDangerous && !d.dgUnClass.trim()) missing.push("dgUnClass");
+  if (d.isRefrigerated && !d.temperatureC.trim()) missing.push("temperatureC");
 
   if (missing.length === 0) {
     return {
@@ -172,13 +268,24 @@ export function computeRequestCompleteness(
     };
   }
 
-  const filledCore = 3 + (3 - Math.min(3, missing.length));
-  const percent = Math.min(92, Math.round((filledCore / 6) * 100));
+  const totalCore = 6;
+  const filledCore = Math.max(3, totalCore - Math.min(3, missing.length));
+  const percent = Math.min(92, Math.round((filledCore / totalCore) * 100));
   return {
     percent,
     isComplete: false,
-    hintEn: "Complete route & cargo details",
-    hintAr: "استكمل تفاصيل المسار والبضاعة",
+    hintEn:
+      missing.includes("dgUnClass")
+        ? "Add UN Number / IMO Class for DG cargo"
+        : missing.includes("temperatureC")
+        ? "Specify required temperature for refrigerated cargo"
+        : "Complete route & cargo details",
+    hintAr:
+      missing.includes("dgUnClass")
+        ? "أدخل رقم UN / فئة الخطورة للبضاعة الخطرة"
+        : missing.includes("temperatureC")
+        ? "حدد درجة الحرارة المطلوبة للبضاعة المبردة"
+        : "استكمل تفاصيل المسار والبضاعة",
     missingFields: missing,
   };
 }
@@ -194,7 +301,7 @@ export function formatContainersSummary(d: NewRequestDraftState): string {
     return parts.join(" · ") || "—";
   }
   if (d.freightMode === "road" && d.shipmentSubtype === "FTL") {
-    return d.truckType || "FTL Truck";
+    return d.weightKg ? `${d.truckType || "FTL"} · ${d.weightKg} kg` : d.truckType || "FTL Truck";
   }
   const parts: string[] = [];
   if (d.weightKg) parts.push(`${d.weightKg} kg`);

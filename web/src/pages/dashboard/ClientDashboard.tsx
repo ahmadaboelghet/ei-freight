@@ -11,21 +11,35 @@
  */
 
 import React, { useState, useEffect, useMemo, Suspense, lazy } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 import { useLanguage } from "../../contexts/LanguageContext";
 import {
   subscribeToRfqs,
+  subscribeToLocations,
   awardQuote,
   INITIAL_SEEDED_RFQS,
 } from "../../services/rfqService";
+import { registerMasterLocations } from "../../services/portAirportService";
 import { RfqRecord } from "../../types/domain";
 import { SpiderClientHomeView } from "./client/home/SpiderClientHomeView";
+import {
+  FIGMA_CLIENT_HOME_REQUESTS,
+  mapRfqToClientCard,
+} from "./client/home/clientHome.types";
 import { ClientHomeToastKind } from "./client/home/ClientHomeStateOverlays";
 import {
   ClientHomeLoadingSkeleton,
   ClientRequestDetailSkeleton,
 } from "./client/shared/ClientSystemStates";
+import {
+  computeClientMonthlyQuota,
+  computeClientValidSavings,
+  getClientVisibleQuotes,
+  loadClientDrafts,
+  SavedClientDraft,
+  useClientNotifications,
+} from "./client/shared/clientLogic";
 
 const SpiderMyRequestsView = lazy(() =>
   import("./client/my-requests/SpiderMyRequestsView").then((m) => ({
@@ -52,29 +66,19 @@ const SpiderNewRequestPopup = lazy(() =>
     default: m.SpiderNewRequestPopup,
   }))
 );
-import {
-  IconShip,
-  IconPlane,
-  IconTruck,
-  IconSearch,
-  IconArrowLeft,
-  IconArrowRight,
-  IconCheck,
-  IconClose,
-  IconClock,
-  IconStar,
-} from "../../components/ui/Icons";
+import { IconClose, IconClock, IconStar } from "../../components/ui/Icons";
 import { clsx } from "clsx";
 
 export function ClientDashboard() {
-  const { user, firebaseUser } = useAuth();
+  const { user, firebaseUser, refreshProfile } = useAuth();
   const isRealAccount = Boolean(firebaseUser);
-  const { t, isArabic } = useLanguage();
+  const { t } = useLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
 
   // ── Tab Management ──
-  // 4 tabs: dashboard (الرئيسية), requests (طلباتي), analytics (لوحة المعلومات), account (الحساب)
+  // 5 tabs: dashboard (الرئيسية), requests (طلباتي), offers (عروض لك), analytics (لوحة المعلومات), account (الحساب)
   const activeTab = searchParams.get("tab") || "dashboard";
+  const initialSearchQuery = searchParams.get("q") || "";
 
   const setTab = (
     tab: "dashboard" | "requests" | "offers" | "analytics" | "account"
@@ -82,7 +86,13 @@ export function ClientDashboard() {
     setSearchParams({ tab });
   };
 
-  const ArrowIcon = isArabic ? IconArrowLeft : IconArrowRight;
+  // Sync live Firestore Master Locations into portAirportService
+  useEffect(() => {
+    const unsub = subscribeToLocations((locs) => {
+      registerMasterLocations(locs);
+    });
+    return unsub;
+  }, []);
 
   // ── Live Firestore RFQs ──
   const [allRfqs, setAllRfqs] = useState<RfqRecord[]>(() =>
@@ -160,37 +170,93 @@ export function ClientDashboard() {
   // ── Modals & Interactive State ──
   const [selectedRfqModal, setSelectedRfqModal] = useState<RfqRecord | null>(null);
   const [showCreateRfqModal, setShowCreateRfqModal] = useState(false);
+  const [resumingDraft, setResumingDraft] = useState<SavedClientDraft | null>(null);
+  const [savedDrafts, setSavedDrafts] = useState<SavedClientDraft[]>(() =>
+    loadClientDrafts(user?.uid)
+  );
   const [quotesModalOpen, setQuotesModalOpen] = useState(false);
   const [awardingQuoteId, setAwardingQuoteId] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [homeToastKind, setHomeToastKind] = useState<ClientHomeToastKind | null>(null);
 
-  // Filters inside "طلباتي"
-  const [requestSearchQuery, setRequestSearchQuery] = useState("");
-  const [requestModeFilter, setRequestModeFilter] = useState<string>("all");
+  // Reload drafts when active user changes
+  useEffect(() => {
+    setSavedDrafts(loadClientDrafts(user?.uid));
+  }, [user?.uid]);
+
+  // Live Firestore notifications synced with Cloud Function markNotificationsRead
+  const {
+    notifications: clientNotifications,
+    markOneRead: markNotificationRead,
+    markAllRead: markAllNotificationsRead,
+  } = useClientNotifications(user?.uid, !isRealAccount);
 
   // Savings time filter in "لوحة المعلومات"
   const [savingsTimeFilter, setSavingsTimeFilter] = useState<"all" | "year" | "month">("all");
 
-  // Quota calculation
-  const limitMax = 2;
-  const limitUsed = 2; // Exact from user's screenshot: 2/0 (0 available)
-  const limitAvailable = Math.max(0, limitMax - limitUsed);
+  // Real dynamic Monthly Quota & Savings calculations (Prototype Business Rules)
+  const quota = useMemo(
+    () => computeClientMonthlyQuota(user, clientRfqs, isRealAccount),
+    [user, clientRfqs, isRealAccount]
+  );
 
-  // Filtered requests for "طلباتي"
-  const filteredRequests = useMemo(() => {
-    return clientRfqs.filter((r) => {
-      const matchMode = requestModeFilter === "all" || r.mode === requestModeFilter;
-      const q = requestSearchQuery.trim().toLowerCase();
-      const matchQuery =
-        !q ||
-        r.id.toLowerCase().includes(q) ||
-        (r.route || "").toLowerCase().includes(q) ||
-        (r.cargo || "").toLowerCase().includes(q) ||
-        (r.clientCompany || "").toLowerCase().includes(q);
-      return matchMode && matchQuery;
-    });
-  }, [clientRfqs, requestModeFilter, requestSearchQuery]);
+  const allTimeSavings = useMemo(
+    () => computeClientValidSavings(clientRfqs, "all"),
+    [clientRfqs]
+  );
+
+  const filteredSavings = useMemo(
+    () => computeClientValidSavings(clientRfqs, savingsTimeFilter),
+    [clientRfqs, savingsTimeFilter]
+  );
+
+  // Live KPI counts for Insights tab
+  const quotesReadyCount = useMemo(
+    () =>
+      clientRfqs.filter(
+        (r) =>
+          (r.status === "offers_sent" || r.offersSentToClient) &&
+          getClientVisibleQuotes(r).length > 0 &&
+          r.status !== "selected" &&
+          r.status !== "awarded" &&
+          r.status !== "in_progress" &&
+          r.status !== "completed" &&
+          r.status !== "cancelled"
+      ).length,
+    [clientRfqs]
+  );
+
+  const inProgressCount = useMemo(
+    () =>
+      clientRfqs.filter(
+        (r) =>
+          r.status === "selected" ||
+          r.status === "awarded" ||
+          r.status === "in_progress"
+      ).length,
+    [clientRfqs]
+  );
+
+  // Previous shipments for cloning inside New Request Popup (real RFQs for real users; showcase in demo)
+  const previousShipmentsForPopup = useMemo(() => {
+    const liveMapped = clientRfqs.map(mapRfqToClientCard);
+    if (isRealAccount) return liveMapped;
+    const ids = new Set(liveMapped.map((c) => c.id));
+    return [
+      ...liveMapped,
+      ...FIGMA_CLIENT_HOME_REQUESTS.filter((f) => !ids.has(f.id)),
+    ];
+  }, [clientRfqs, isRealAccount]);
+
+  const handleOpenNewRequest = () => {
+    setResumingDraft(null);
+    setShowCreateRfqModal(true);
+  };
+
+  const handleResumeDraft = (draft: SavedClientDraft) => {
+    setResumingDraft(draft);
+    setShowCreateRfqModal(true);
+  };
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -255,7 +321,11 @@ export function ClientDashboard() {
             <SpiderRequestDetailView
               rfqId={selectedRfqId}
               liveRfq={selectedRfq}
+              isDemoMode={!isRealAccount}
+              accountStatus={user?.status}
               onBack={closeRfqDetail}
+              onNavigateToAccount={() => setSearchParams({ tab: "account" })}
+              onQuickSearch={(q) => setSearchParams({ tab: "requests", q })}
               onAwardQuote={handleAwardQuote}
             />
           </Suspense>
@@ -271,22 +341,17 @@ export function ClientDashboard() {
             ) : (
               <SpiderClientHomeView
                 liveRfqs={clientRfqs}
+                savedDrafts={savedDrafts}
+                notifications={clientNotifications}
                 isDemoMode={!isRealAccount}
                 onOpenRfq={openRfqDetail}
-                onNewRequest={() => setShowCreateRfqModal(true)}
+                onResumeDraft={handleResumeDraft}
+                onMarkNotificationRead={markNotificationRead}
+                onNewRequest={handleOpenNewRequest}
                 onViewAllRequests={() => setTab("requests")}
-                remainingRequests={Math.max(
-                  0,
-                  (user?.monthlyShipmentLimit && user.monthlyShipmentLimit > 0
-                    ? user.monthlyShipmentLimit
-                    : 2) -
-                    (user?.monthlyShipmentUsed ?? (isRealAccount ? 0 : 1))
-                )}
-                monthlyLimit={
-                  user?.monthlyShipmentLimit && user.monthlyShipmentLimit > 0
-                    ? user.monthlyShipmentLimit
-                    : 2
-                }
+                remainingRequests={quota.remainingRequests}
+                monthlyLimit={quota.monthlyLimit}
+                validSavingsLabel={allTimeSavings.formattedLabel}
                 accountStatus={user?.status}
                 toastKind={homeToastKind}
                 onDismissToast={() => setHomeToastKind(null)}
@@ -303,9 +368,15 @@ export function ClientDashboard() {
           <Suspense fallback={<ClientHomeLoadingSkeleton />}>
             <SpiderMyRequestsView
               liveRfqs={clientRfqs}
+              savedDrafts={savedDrafts}
+              notifications={clientNotifications}
               isDemoMode={!isRealAccount}
               onOpenRfq={openRfqDetail}
-              onNewRequest={() => setShowCreateRfqModal(true)}
+              onResumeDraft={handleResumeDraft}
+              onMarkNotificationRead={markNotificationRead}
+              onMarkAllNotificationsRead={markAllNotificationsRead}
+              onNewRequest={handleOpenNewRequest}
+              initialSearchQuery={initialSearchQuery}
             />
           </Suspense>
         ))}
@@ -316,6 +387,8 @@ export function ClientDashboard() {
       {activeTab === "offers" && (
         <Suspense fallback={<ClientHomeLoadingSkeleton />}>
           <SpiderOffersForYouView
+            userId={user?.uid}
+            isDemoMode={!isRealAccount}
             onEditPreferences={() =>
               setSearchParams({ tab: "account", editPrefs: "1" })
             }
@@ -338,17 +411,24 @@ export function ClientDashboard() {
             </p>
           </div>
 
-          {/* 4 Metric Cards (Exact Match) */}
+          {/* 4 Live Metric Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs">
               <span className="text-xs font-bold text-slate-500 block mb-2">
                 {t("Monthly Limit", "الحد الشهري")}
               </span>
               <div className="text-3xl font-black text-slate-900 tracking-tight">
-                {limitUsed} / {limitAvailable}
+                {quota.isUnlimited
+                  ? t("Unlimited", "غير محدود")
+                  : `${quota.monthlyUsed} / ${quota.monthlyLimit}`}
               </div>
               <span className="text-[11px] text-slate-400 mt-1 block">
-                {t("Free requests available", "طلبات غير ممولة متاحة")}
+                {quota.isUnlimited
+                  ? t("No monthly cap active", "لا يوجد حد شهري مفعل")
+                  : t(
+                      `${quota.remainingRequests} non-converted requests available`,
+                      `${quota.remainingRequests} طلبات غير محوّلة متاحة`
+                    )}
               </span>
             </div>
 
@@ -368,7 +448,9 @@ export function ClientDashboard() {
               <span className="text-xs font-bold text-slate-500 block mb-2">
                 {t("Quotes Ready", "العروض جاهزة")}
               </span>
-              <div className="text-3xl font-black text-slate-900 tracking-tight">0</div>
+              <div className="text-3xl font-black text-slate-900 tracking-tight">
+                {quotesReadyCount}
+              </div>
               <span className="text-[11px] text-slate-400 mt-1 block">
                 {t("Anonymized & reviewed", "مجهولة الهوية وتمت مراجعتها")}
               </span>
@@ -378,45 +460,59 @@ export function ClientDashboard() {
               <span className="text-xs font-bold text-slate-500 block mb-2">
                 {t("In Progress", "قيد التنفيذ")}
               </span>
-              <div className="text-3xl font-black text-slate-900 tracking-tight">0</div>
+              <div className="text-3xl font-black text-slate-900 tracking-tight">
+                {inProgressCount}
+              </div>
               <span className="text-[11px] text-slate-400 mt-1 block">
                 {t("Executed outside platform via EI Freight", "تُستكمل خارج المنصة عبر EI Freight")}
               </span>
             </div>
           </div>
 
-          {/* Section: النشاط الأخير (Recent Activity) */}
+          {/* Section: النشاط الأخير (Live Recent Activity) */}
           <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-4">
             <h3 className="text-base font-extrabold text-slate-900">
               {t("Recent Activity", "النشاط الأخير")}
             </h3>
 
-            <div className="space-y-3">
-              <div className="flex items-center justify-between text-xs py-2 border-b border-slate-100">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-blue-600" />
-                  <span className="font-bold text-slate-800">
-                    REQ-P-1792591729749-E0ZB · vdlldfvcxfdfcf. dffdldlkdl
-                  </span>
-                </div>
-                <span className="text-slate-400">Matching · {t("Today", "اليوم")}</span>
+            {clientRfqs.length === 0 ? (
+              <p className="text-xs text-slate-400 py-3">
+                {t(
+                  "No freight requests yet. Submit your first request to track live activity here.",
+                  "لا توجد طلبات شحن بعد. أرسل أول طلب شحن لمتابعة النشاط المباشر هنا."
+                )}
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {clientRfqs.slice(0, 6).map((rfq) => {
+                  const mapped = mapRfqToClientCard(rfq);
+                  return (
+                    <button
+                      key={rfq.id}
+                      type="button"
+                      onClick={() => openRfqDetail(rfq.id)}
+                      className="w-full flex items-center justify-between gap-3 text-xs py-2.5 hover:bg-slate-50 px-2 rounded-lg transition-colors text-start cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0" />
+                        <span className="font-bold text-slate-800 truncate">
+                          {rfq.id} · {rfq.cargo || t("General cargo", "بضائع عامة")}
+                        </span>
+                      </div>
+                      <span className="text-slate-500 shrink-0 font-semibold">
+                        {t(mapped.statusLabelEn, mapped.statusLabelAr)} ·{" "}
+                        {rfq.createdAt ? rfq.createdAt.slice(0, 10) : rfq.created}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
-
-              <div className="flex items-center justify-between text-xs py-2">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-blue-600" />
-                  <span className="font-bold text-slate-800">
-                    RFQ-1048 · Furniture components
-                  </span>
-                </div>
-                <span className="text-slate-400">24 سبتمبر · Client Declined All</span>
-              </div>
-            </div>
+            )}
           </div>
 
-          {/* Section: وفرت مع EI Freight with time tabs */}
+          {/* Section: وفرت مع EI Freight with live multi-currency calculation */}
           <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between flex-wrap gap-3">
               <div>
                 <h3 className="text-base font-extrabold text-slate-900">
                   {t("Saved with EI Freight", "وفرت مع EI Freight")}
@@ -436,7 +532,7 @@ export function ClientDashboard() {
                     key={filter}
                     onClick={() => setSavingsTimeFilter(filter)}
                     className={clsx(
-                      "px-3 py-1 rounded-lg text-xs font-bold transition",
+                      "px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer",
                       savingsTimeFilter === filter
                         ? "bg-white text-slate-900 shadow-2xs"
                         : "text-slate-500 hover:text-slate-800"
@@ -458,7 +554,7 @@ export function ClientDashboard() {
                   {t("Total Valid Savings", "إجمالي التوفير الصالح")}
                 </span>
                 <span className="text-2xl font-black text-emerald-600">
-                  {t("Not Available", "غير متاح")}
+                  {filteredSavings.formattedLabel || t("Not Available", "غير متاح")}
                 </span>
               </div>
 
@@ -500,8 +596,12 @@ export function ClientDashboard() {
               user?.email || (isRealAccount ? "—" : "omar.farouk@example.com")
             }
             country={user?.country || t("Egypt", "مصر")}
+            accountStatus={user?.status}
             isEmailVerified
             initialEditPreferences={searchParams.get("editPrefs") === "1"}
+            onProfileUpdated={() => {
+              void refreshProfile();
+            }}
           />
         </Suspense>
       )}
@@ -663,13 +763,25 @@ export function ClientDashboard() {
         <Suspense fallback={null}>
           <SpiderNewRequestPopup
             open={showCreateRfqModal}
-            onClose={() => setShowCreateRfqModal(false)}
+            previousShipments={previousShipmentsForPopup}
+            initialDraft={resumingDraft}
+            isLimitReached={quota.isLimitReached}
+            monthlyLimit={quota.monthlyLimit}
+            onClose={() => {
+              setShowCreateRfqModal(false);
+              setResumingDraft(null);
+            }}
             onSubmitted={() => {
               setShowCreateRfqModal(false);
+              setResumingDraft(null);
+              setSavedDrafts(loadClientDrafts(user?.uid));
               setHomeToastKind("request_submitted");
+              void refreshProfile();
             }}
             onDraftSaved={() => {
               setShowCreateRfqModal(false);
+              setResumingDraft(null);
+              setSavedDrafts(loadClientDrafts(user?.uid));
               setHomeToastKind("draft_saved");
             }}
           />

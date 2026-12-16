@@ -27,15 +27,21 @@ import {
   ClientHomeStatusBanner,
   ClientHomeToastKind,
 } from "./ClientHomeStateOverlays";
+import { mapSavedDraftToCard, SavedClientDraft } from "../shared/clientLogic";
 
 interface SpiderClientHomeViewProps {
   liveRfqs: RfqRecord[];
+  savedDrafts?: SavedClientDraft[];
+  notifications?: ClientLiveNotification[];
   isDemoMode?: boolean;
   onOpenRfq: (rfqId: string) => void;
+  onResumeDraft?: (draft: SavedClientDraft) => void;
+  onMarkNotificationRead?: (notifId: string) => void;
   onNewRequest: () => void;
   onViewAllRequests: () => void;
   remainingRequests?: number;
   monthlyLimit?: number;
+  validSavingsLabel?: string | null;
   accountStatus?: string;
   toastKind?: ClientHomeToastKind | null;
   onDismissToast?: () => void;
@@ -43,12 +49,17 @@ interface SpiderClientHomeViewProps {
 
 export function SpiderClientHomeView({
   liveRfqs,
+  savedDrafts = [],
+  notifications: propNotifications,
   isDemoMode = false,
   onOpenRfq,
+  onResumeDraft,
+  onMarkNotificationRead,
   onNewRequest,
   onViewAllRequests,
   remainingRequests = 1,
   monthlyLimit = 2,
+  validSavingsLabel = null,
   accountStatus,
   toastKind,
   onDismissToast,
@@ -56,21 +67,23 @@ export function SpiderClientHomeView({
   const { t } = useLanguage();
   const [viewMode, setViewMode] = useState<ClientViewMode>("medium");
   const [stageFilter, setStageFilter] = useState<ClientStage | "all">("all");
-  const [notifications, setNotifications] = useState<ClientLiveNotification[]>(() =>
+  const [fallbackNotifications, setFallbackNotifications] = useState<ClientLiveNotification[]>(() =>
     isDemoMode ? INITIAL_CLIENT_LIVE_NOTIFICATIONS : []
   );
+  const notifications = propNotifications ?? fallbackNotifications;
 
-  // Real accounts see ONLY their own live Firestore RFQs; demo mode shows the Figma showcase cards
+  // Real accounts see ONLY their own live Firestore RFQs + local saved drafts; demo mode merges Figma showcase cards
   const requestCards: ClientHomeRequestCardModel[] = useMemo(() => {
+    const draftCards = savedDrafts.map(mapSavedDraftToCard);
     if (!isDemoMode) {
-      return liveRfqs.map(mapRfqToClientCard);
+      return [...draftCards, ...liveRfqs.map(mapRfqToClientCard)];
     }
     const showcaseIds = new Set(FIGMA_CLIENT_HOME_REQUESTS.map((r) => r.id));
     const userCreatedLive = liveRfqs
       .filter((r) => !showcaseIds.has(r.id) && r.id.startsWith("REQ-"))
       .map(mapRfqToClientCard);
-    return [...userCreatedLive, ...FIGMA_CLIENT_HOME_REQUESTS];
-  }, [liveRfqs, isDemoMode]);
+    return [...draftCards, ...userCreatedLive, ...FIGMA_CLIENT_HOME_REQUESTS];
+  }, [liveRfqs, savedDrafts, isDemoMode]);
 
   // Folder counts computed dynamically for real accounts (0/0/0/0 when brand new)
   const folderCounts: Record<ClientStage, number> = useMemo(() => {
@@ -105,21 +118,32 @@ export function SpiderClientHomeView({
   };
 
   const handleCardAction = (card: ClientHomeRequestCardModel) => {
+    if (card.isDraft && card.savedDraft && onResumeDraft) {
+      onResumeDraft(card.savedDraft);
+      return;
+    }
     if (card.rawRfq) {
       onOpenRfq(card.rawRfq.id);
       return;
     }
-    // Map showcase card to an existing seeded RFQ detail workspace so clicking always opens a real interactive view
-    const fallbackId = liveRfqs[0]?.id || "RFQ-1048";
-    onOpenRfq(fallbackId);
+    // Map showcase card to its own ID or an existing seeded RFQ detail workspace
+    onOpenRfq(card.id || liveRfqs[0]?.id || "RFQ-1048");
   };
 
   const handleNotificationClick = (notif: ClientLiveNotification) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === notif.id ? { ...n, unread: false } : n))
-    );
+    if (onMarkNotificationRead) {
+      onMarkNotificationRead(notif.id);
+    } else {
+      setFallbackNotifications((prev) =>
+        prev.map((n) => (n.id === notif.id ? { ...n, unread: false } : n))
+      );
+    }
     const matching = liveRfqs.find((r) => r.id === notif.rfqId);
-    onOpenRfq(matching ? matching.id : liveRfqs[0]?.id || "RFQ-1048");
+    if (matching) {
+      onOpenRfq(matching.id);
+    } else if (notif.rfqId) {
+      onOpenRfq(notif.rfqId);
+    }
   };
 
   const isPendingApproval = accountStatus === "pending_approval";
@@ -340,6 +364,7 @@ export function SpiderClientHomeView({
           onViewAllNotifications={onViewAllRequests}
           remainingRequests={remainingRequests}
           monthlyLimit={monthlyLimit}
+          validSavingsLabel={validSavingsLabel}
         />
       </div>
     </div>

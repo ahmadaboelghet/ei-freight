@@ -10,16 +10,16 @@ import {
   clientHomeAsset,
   ClientHomeRequestCardModel,
   ClientTransportMode,
-  FIGMA_CLIENT_HOME_REQUESTS,
 } from "../home/clientHome.types";
 import { newRequestAsset } from "./newRequestPopup.types";
 
 interface ChooseStartProps {
   onStartManual: () => void;
-  onUploadPackingList: (fileName: string) => void;
+  onUploadPackingList: (file: File | null) => void;
   onChoosePrevious: () => void;
   onClose: () => void;
   mostRecent?: ClientHomeRequestCardModel;
+  hasPreviousShipments?: boolean;
 }
 
 export function NewRequestChooseStart({
@@ -27,15 +27,15 @@ export function NewRequestChooseStart({
   onUploadPackingList,
   onChoosePrevious,
   onClose,
-  mostRecent = FIGMA_CLIENT_HOME_REQUESTS[1],
+  mostRecent,
+  hasPreviousShipments = true,
 }: ChooseStartProps) {
   const { isArabic, t } = useLanguage();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
 
   const handleFilePick = (file?: File | null) => {
-    const name = file?.name || "PL_Atlas_Homeware_Oct.pdf";
-    onUploadPackingList(name);
+    onUploadPackingList(file || null);
   };
 
   return (
@@ -180,7 +180,7 @@ export function NewRequestChooseStart({
 
           <button
             type="button"
-            onClick={() => handleFilePick(null)}
+            onClick={() => fileInputRef.current?.click()}
             className="mt-6 w-full h-[40px] rounded-[8px] bg-[#f1a037] hover:bg-[#e19127] active:scale-[0.985] text-[14px] font-bold text-[#061529] shadow-[0px_4px_12px_rgba(241,160,55,0.28)] transition-all cursor-pointer"
           >
             {t("Upload packing list", "رفع قائمة التعبئة")}
@@ -218,22 +218,46 @@ export function NewRequestChooseStart({
             </div>
 
             {/* Most recent shipment preview pill */}
-            <div className="rounded-[10px] border border-[#dce4ef] bg-[#f8fafd] px-[13px] py-[11px]">
-              <p className="text-[12px] font-bold text-[#061426]">
-                {t(`Most recent: ${mostRecent.code}`, `الأحدث: ${mostRecent.code}`)}
-              </p>
-              <p className="text-[11.5px] font-medium text-[#4e5e75] mt-0.5 truncate">
-                {isArabic
-                  ? `${mostRecent.originAr} ← ${mostRecent.destinationAr} · بحري ${mostRecent.subMode || ""}`
-                  : `${mostRecent.originEn} → ${mostRecent.destinationEn} · Sea ${mostRecent.subMode || ""}`}
-              </p>
-            </div>
+            {mostRecent ? (
+              <div className="rounded-[10px] border border-[#dce4ef] bg-[#f8fafd] px-[13px] py-[11px]">
+                <p className="text-[12px] font-bold text-[#061426]">
+                  {t(`Most recent: ${mostRecent.code}`, `الأحدث: ${mostRecent.code}`)}
+                </p>
+                <p className="text-[11.5px] font-medium text-[#4e5e75] mt-0.5 truncate">
+                  {isArabic
+                    ? `${mostRecent.originAr} ← ${mostRecent.destinationAr} · ${
+                        mostRecent.mode === "air"
+                          ? "جوي"
+                          : mostRecent.mode === "road"
+                          ? "بري"
+                          : "بحري"
+                      } ${mostRecent.subMode || ""}`
+                    : `${mostRecent.originEn} → ${mostRecent.destinationEn} · ${
+                        mostRecent.mode === "air"
+                          ? "Air"
+                          : mostRecent.mode === "road"
+                          ? "Road"
+                          : "Sea"
+                      } ${mostRecent.subMode || ""}`}
+                </p>
+              </div>
+            ) : (
+              <div className="rounded-[10px] border border-dashed border-[#dce4ef] bg-[#f8fafd] px-[13px] py-[11px]">
+                <p className="text-[12px] font-semibold text-[#4e5e75]">
+                  {t(
+                    "Your past shipments will appear here after your first request.",
+                    "ستظهر شحناتك السابقة هنا بعد إرسال أول طلب شحن."
+                  )}
+                </p>
+              </div>
+            )}
           </div>
 
           <button
             type="button"
+            disabled={!hasPreviousShipments || !mostRecent}
             onClick={onChoosePrevious}
-            className="mt-6 w-full h-[40px] rounded-[8px] border-[1.5px] border-[#061529] bg-white hover:bg-slate-50 text-[14px] font-bold text-[#061426] transition-colors cursor-pointer"
+            className="mt-6 w-full h-[40px] rounded-[8px] border-[1.5px] border-[#061529] bg-white hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed text-[14px] font-bold text-[#061426] transition-colors cursor-pointer"
           >
             {t("Choose a shipment", "اختر شحنة")}
           </button>

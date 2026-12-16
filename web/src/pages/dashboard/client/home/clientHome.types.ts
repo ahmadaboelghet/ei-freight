@@ -6,6 +6,7 @@
  */
 
 import { RfqRecord } from "../../../../types/domain";
+import { getClientVisibleQuotes, SavedClientDraft } from "../shared/clientLogic";
 
 export type ClientStage = "request" | "quotation" | "active" | "history";
 export type ClientViewMode = "medium" | "small" | "grid";
@@ -42,6 +43,8 @@ export interface ClientHomeRequestCardModel {
   eta?: string;
   ata?: string;
   rawRfq?: RfqRecord;
+  isDraft?: boolean;
+  savedDraft?: SavedClientDraft;
 }
 
 export interface ClientLiveNotification {
@@ -259,9 +262,7 @@ export function mapRfqToClientCard(r: RfqRecord): ClientHomeRequestCardModel {
       ? "road"
       : "sea";
 
-  const publishedQuotes = (r.quotes || []).filter(
-    (q) => q.status === "active" || q.status === "selected"
-  );
+  const publishedQuotes = getClientVisibleQuotes(r);
 
   let stage: ClientStage = "request";
   if (
@@ -276,7 +277,11 @@ export function mapRfqToClientCard(r: RfqRecord): ClientHomeRequestCardModel {
     r.status === "in_progress"
   ) {
     stage = "active";
-  } else if (r.status === "offers_sent" || publishedQuotes.length > 0) {
+  } else if (
+    r.status === "offers_sent" ||
+    r.status === "client_declined_all" ||
+    (r.offersSentToClient && publishedQuotes.length > 0)
+  ) {
     stage = "quotation";
   }
 
@@ -285,21 +290,39 @@ export function mapRfqToClientCard(r: RfqRecord): ClientHomeRequestCardModel {
     ClientStage,
     { en: string; ar: string; ctaEn: string; ctaAr: string }
   > = {
-    quotation: {
-      en: "Offers ready",
-      ar: "العروض جاهزة",
-      ctaEn: `View ${offersCount || 1} ${offersCount === 1 ? "offer" : "offers"}`,
-      ctaAr: `عرض ${offersCount || 1} عروض`,
-    },
+    quotation:
+      r.status === "client_declined_all"
+        ? {
+            en: "All offers declined",
+            ar: "تم رفض العروض",
+            ctaEn: "View request",
+            ctaAr: "عرض الطلب",
+          }
+        : {
+            en: "Offers ready",
+            ar: "العروض جاهزة",
+            ctaEn: `View ${offersCount || 1} ${offersCount === 1 ? "offer" : "offers"}`,
+            ctaAr: `عرض ${offersCount || 1} ${offersCount === 1 ? "عرض" : "عروض"}`,
+          },
     active: {
-      en: "Shipment in progress",
-      ar: "الشحنة قيد التنفيذ",
-      ctaEn: "Track shipment",
+      en: r.status === "in_progress" ? "Running" : "Approved",
+      ar: r.status === "in_progress" ? "قيد التنفيذ" : "تمت الموافقة",
+      ctaEn: "View shipment",
       ctaAr: "متابعة الشحنة",
     },
     history: {
-      en: "Completed",
-      ar: "مكتمل",
+      en:
+        r.status === "cancelled"
+          ? "Cancelled"
+          : r.status === "expired"
+          ? "Expired"
+          : "Completed",
+      ar:
+        r.status === "cancelled"
+          ? "ملغي"
+          : r.status === "expired"
+          ? "منتهي الصلاحية"
+          : "مكتمل",
       ctaEn: "View summary",
       ctaAr: "عرض الملخص",
     },
@@ -307,43 +330,62 @@ export function mapRfqToClientCard(r: RfqRecord): ClientHomeRequestCardModel {
       en:
         r.status === "clarification_required"
           ? "Clarification required"
+          : r.status === "draft"
+          ? "Draft"
           : "Collecting the best offers for you",
       ar:
         r.status === "clarification_required"
           ? "مطلوب توضيح"
+          : r.status === "draft"
+          ? "مسودة"
           : "نجمع لك أفضل العروض",
-      ctaEn: "View request",
-      ctaAr: "عرض الطلب",
+      ctaEn: r.status === "draft" ? "Continue draft" : "View request",
+      ctaAr: r.status === "draft" ? "استكمال المسودة" : "عرض الطلب",
     },
   };
 
   const st = statusMap[stage];
+  const rawSubtype = (r.shipmentType || r.shipment?.specific?.shipmentType || "").toUpperCase();
   const subMode =
     mode === "sea"
-      ? r.shipmentType === "LCL"
+      ? rawSubtype === "LCL"
         ? "LCL"
         : "FCL"
       : mode === "road"
-      ? r.shipmentType === "LTL"
+      ? rawSubtype === "LTL"
         ? "LTL"
         : "FTL"
       : undefined;
 
-  const specs = [r.containerType, r.weight].filter(Boolean) as string[];
+  const containerSummary =
+    r.shipment?.specific?.containers && r.shipment.specific.containers.length > 0
+      ? r.shipment.specific.containers
+          .map((c) => `${c.quantity || 1} × ${c.type}`)
+          .join(" + ")
+      : r.containerType;
+
+  const specs = [
+    containerSummary,
+    r.weight && r.weight !== "0 kg" ? r.weight : undefined,
+    r.volumeCbm ? `${r.volumeCbm} CBM` : undefined,
+  ].filter(Boolean) as string[];
+
+  const isExport =
+    r.shipment?.common?.operationType === "export" ||
+    Boolean(r.shipment?.common?.exportDepartureType);
 
   return {
     id: r.id,
     code: r.id,
-    reference: `Ref · ${r.id.replace(/[^A-Z0-9]/gi, "").slice(0, 8)}`,
+    reference: `Ref · ${(r.requestId || r.id).replace(/[^A-Z0-9-]/gi, "").slice(0, 12)}`,
     stage,
     mode,
-    direction:
-      r.shipment?.common?.exportDepartureType ? "Export" : "Import",
+    direction: isExport ? "Export" : "Import",
     subMode,
     specsLines: specs.length > 0 ? specs : [r.cargo || "Standard cargo"],
     cargoNameEn: r.cargo || "General cargo",
     cargoNameAr: r.cargo || "بضائع عامة",
-    crd: r.ready || "—",
+    crd: r.ready || r.shipment?.common?.ready || "—",
     originEn: r.origin || "Origin Port",
     originAr: r.origin || "ميناء التحميل",
     destinationEn: r.destination || "Destination Port",
@@ -353,6 +395,9 @@ export function mapRfqToClientCard(r: RfqRecord): ClientHomeRequestCardModel {
     ctaLabelEn: st.ctaEn,
     ctaLabelAr: st.ctaAr,
     offersCount,
+    needsAction:
+      (stage === "quotation" && r.status !== "client_declined_all") ||
+      r.status === "clarification_required",
     rawRfq: r,
   };
 }
