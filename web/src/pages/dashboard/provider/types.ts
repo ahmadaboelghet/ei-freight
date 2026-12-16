@@ -33,7 +33,7 @@ export interface ProviderQuoteDetail {
   validUntil: string;
   carrierNotes?: string;
   submittedAt?: string;
-  status: "active" | "selected" | "declined";
+  status: "active" | "selected" | "declined" | "withdrawn";
   offerVersion?: number;
   submittedAgainstVersion?: number;
   reconfirmedVersion?: number;
@@ -91,6 +91,14 @@ export interface ProviderMatchedRfq {
   deadlineDays: number;
   finalCallClosed?: boolean;
   finalCallLockLabel?: string;
+  finalCall?: {
+    active: boolean;
+    status?: "active" | "closed";
+    endsAt?: string;
+    visibleFields?: string[];
+    note?: string;
+    bestOfferSummary?: string;
+  };
   versionNumber?: number;
   amendment?: {
     publishedAtEn: string;
