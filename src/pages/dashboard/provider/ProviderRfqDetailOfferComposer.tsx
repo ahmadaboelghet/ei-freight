@@ -28,6 +28,9 @@ import {
   OfferHistoryDialog,
   RequestVersionHistoryDialog,
 } from "./ProviderRequestAmendmentModals";
+import { ProviderShipmentTrackingCard } from "./ProviderShipmentTrackingCard";
+import { ProviderFinalCallBanner } from "./ProviderFinalCallBanner";
+import { ProviderWithdrawOfferDialog } from "./ProviderWithdrawOfferDialog";
 
 const CURRENCIES = ["USD", "EUR", "EGP", "AED", "SAR"] as const;
 
@@ -202,20 +205,6 @@ export function ProviderRfqDetailOfferComposer({
   );
   const isSelectedExecution = rfq.quote?.status === "selected";
   const isPricingLocked = isAccountLocked || isFinalCallClosed || isSelectedExecution;
-
-  // Interactive Tracking / B/L editor state (for selected/awarded offers)
-  const [localTracking, setLocalTracking] = useState<
-    NonNullable<ProviderMatchedRfq["tracking"]>
-  >(() => ({
-    status: rfq.tracking?.status || "departed",
-    atdOrEtd: rfq.tracking?.atdOrEtd || "02 Nov 2026",
-    plannedEtd: rfq.tracking?.plannedEtd || rfq.quote?.etd || "01 Nov 2026",
-    etaOrAta: rfq.tracking?.etaOrAta || "22 Nov 2026",
-    blStatus: rfq.tracking?.blStatus || "pending",
-    blDate: rfq.tracking?.blDate || "",
-  }));
-  const [isEditingTracking, setIsEditingTracking] = useState(false);
-  const [savingTracking, setSavingTracking] = useState(false);
 
   const isSinglePriceMode =
     rfq.mode === "air" ||
@@ -431,15 +420,6 @@ export function ProviderRfqDetailOfferComposer({
           ? "إبحار أسبوعي؛ تم تأكيد المساحة لـ 3 حاويات."
           : "Weekly sailing; space confirmed for 3 containers.")
     );
-    setLocalTracking({
-      status: rfq.tracking?.status || "departed",
-      atdOrEtd: rfq.tracking?.atdOrEtd || "02 Nov 2026",
-      plannedEtd: rfq.tracking?.plannedEtd || rfq.quote?.etd || "01 Nov 2026",
-      etaOrAta: rfq.tracking?.etaOrAta || "22 Nov 2026",
-      blStatus: rfq.tracking?.blStatus || "pending",
-      blDate: rfq.tracking?.blDate || "",
-    });
-    setIsEditingTracking(false);
 
     // Restore local draft if no offer has been submitted yet on this RFQ
     if (initialOffers.length === 0) {
@@ -638,30 +618,6 @@ export function ProviderRfqDetailOfferComposer({
       }
     }
     showToast(t("Offer withdrawn.", "تم سحب العرض."));
-  };
-
-  const handleSaveTracking = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingTracking(true);
-    try {
-      await onUpdateTracking?.(rfq.id, localTracking);
-      setIsEditingTracking(false);
-      showToast(
-        t(
-          "Shipment dates & B/L status updated.",
-          "تم تحديث تواريخ الشحنة وحالة البوليصة."
-        )
-      );
-    } catch {
-      showToast(
-        t(
-          "Could not save tracking update. Please try again.",
-          "تعذر حفظ التحديث. حاول مرة أخرى."
-        )
-      );
-    } finally {
-      setSavingTracking(false);
-    }
   };
 
   const handleConfirmReconfirm = async () => {
@@ -976,35 +932,12 @@ export function ProviderRfqDetailOfferComposer({
 
       {/* ── Withdraw Offer Confirmation Modal (1393:16286) ── */}
       {withdrawTarget && (
-        <div className="fixed inset-0 z-[70] bg-[#061529]/55 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-[440px] bg-white rounded-[20px] p-6 sm:p-7 shadow-[0_28px_64px_rgba(6,20,38,0.35)] border border-[#d0d9e6] flex flex-col gap-4">
-            <h3 className="text-[19px] font-extrabold text-[#061426]">
-              {t("Withdraw this quotation?", "سحب هذا العرض؟")}
-            </h3>
-            <p className="text-[13.5px] font-medium text-[#4e5e75] leading-[20px]">
-              {t(
-                `Offer #${withdrawTarget.indexNum} will be withdrawn from ${rfq.id} and no longer considered. Your other offers are not affected.`,
-                `سيتم سحب العرض #${withdrawTarget.indexNum} من الطلب ${rfq.id} ولن يُؤخذ في الاعتبار. لن تتأثر عروضك الأخرى.`
-              )}
-            </p>
-            <div className="flex items-center justify-end gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setWithdrawTarget(null)}
-                className="h-[40px] px-5 rounded-[8px] bg-white border-[1.5px] border-[#061529] text-[13.5px] font-bold text-[#061426] hover:bg-[#f2f5fa] cursor-pointer"
-              >
-                {t("Keep offer", "الإبقاء على العرض")}
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmWithdraw}
-                className="h-[40px] px-5 rounded-[8px] bg-white border-[1.5px] border-[#b42318] text-[13.5px] font-bold text-[#b42318] hover:bg-rose-50 cursor-pointer"
-              >
-                {t("Withdraw offer", "سحب العرض")}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ProviderWithdrawOfferDialog
+          rfqId={rfq.id}
+          offerIndex={withdrawTarget.indexNum}
+          onCancel={() => setWithdrawTarget(null)}
+          onConfirm={handleConfirmWithdraw}
+        />
       )}
 
       {/* ─────────────────────────────────────────────────────────────
@@ -1551,313 +1484,23 @@ export function ProviderRfqDetailOfferComposer({
           >
             {/* ── SELECTED / IN EXECUTION: SHIPMENT TRACKING CARD (4235:195861) ── */}
             {isSelectedExecution && (
-              <div className="bg-white/90 border border-[#d0d9e6] rounded-[16px] p-[18px] shadow-[2px_8px_22px_rgba(10,31,61,0.06)] flex flex-col gap-[14px]">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2.5">
-                    <h3 className="text-[15px] font-extrabold text-[#061426]">
-                      {t("Shipment dates", "تواريخ الشحنة")}
-                    </h3>
-                    <span className="inline-flex items-center gap-[6px] px-[10px] py-[3px] rounded-full bg-[#e8f1ff] text-[#0050c4] text-[11px] font-bold uppercase tracking-[0.6px]">
-                      <span className="w-[6px] h-[6px] bg-[#0062e6]" />
-                      {localTracking.status === "arrived"
-                        ? t("ARRIVED", "وصلت")
-                        : localTracking.status === "scheduled"
-                        ? t("SCHEDULED", "مجدولة")
-                        : t("DEPARTED", "غادرت")}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsEditingTracking((v) => !v)}
-                    className="h-[30px] px-3 rounded-[8px] border border-[#aabacf] bg-white hover:border-[#061529] text-[12px] font-bold text-[#061426] cursor-pointer"
-                  >
-                    {isEditingTracking
-                      ? t("Cancel", "إلغاء")
-                      : t("Update dates / B/L", "تحديث التواريخ / البوليصة")}
-                  </button>
-                </div>
-
-                {isEditingTracking ? (
-                  <form
-                    onSubmit={handleSaveTracking}
-                    className="flex flex-col gap-3 pt-1"
-                  >
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <label className="flex flex-col gap-1">
-                        <span className="text-[11.5px] font-semibold text-[#4e5e75]">
-                          {t("Shipment Status", "حالة الشحنة")}
-                        </span>
-                        <select
-                          value={localTracking.status}
-                          onChange={(e) =>
-                            setLocalTracking((prev) => ({
-                              ...prev,
-                              status: e.target.value as
-                                | "scheduled"
-                                | "departed"
-                                | "arrived",
-                            }))
-                          }
-                          className="h-[36px] px-2.5 rounded-[8px] border border-[#c6d1e0] bg-white text-[13px] font-semibold text-[#061426]"
-                        >
-                          <option value="scheduled">
-                            {t("Scheduled", "مجدولة")}
-                          </option>
-                          <option value="departed">
-                            {t("Departed", "غادرت")}
-                          </option>
-                          <option value="arrived">
-                            {t("Arrived", "وصلت")}
-                          </option>
-                        </select>
-                      </label>
-                      <label className="flex flex-col gap-1">
-                        <span className="text-[11.5px] font-semibold text-[#4e5e75]">
-                          {t("B/L Release Status", "حالة بوليصة الشحن")}
-                        </span>
-                        <select
-                          value={localTracking.blStatus}
-                          onChange={(e) =>
-                            setLocalTracking((prev) => ({
-                              ...prev,
-                              blStatus: e.target.value as "pending" | "released",
-                            }))
-                          }
-                          className="h-[36px] px-2.5 rounded-[8px] border border-[#c6d1e0] bg-white text-[13px] font-semibold text-[#061426]"
-                        >
-                          <option value="pending">
-                            {t("Pending release", "بانتظار الإصدار")}
-                          </option>
-                          <option value="released">
-                            {t("Released", "صادرة")}
-                          </option>
-                        </select>
-                      </label>
-                      <label className="flex flex-col gap-1">
-                        <span className="text-[11.5px] font-semibold text-[#4e5e75]">
-                          {t("Departure · ATD / ETD", "المغادرة · ATD / ETD")}
-                        </span>
-                        <input
-                          type="text"
-                          value={localTracking.atdOrEtd}
-                          onChange={(e) =>
-                            setLocalTracking((prev) => ({
-                              ...prev,
-                              atdOrEtd: e.target.value,
-                            }))
-                          }
-                          className="h-[36px] px-2.5 rounded-[8px] border border-[#c6d1e0] bg-white text-[13px] font-semibold text-[#061426]"
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1">
-                        <span className="text-[11.5px] font-semibold text-[#4e5e75]">
-                          {t("Arrival · ETA / ATA", "الوصول · ETA / ATA")}
-                        </span>
-                        <input
-                          type="text"
-                          value={localTracking.etaOrAta}
-                          onChange={(e) =>
-                            setLocalTracking((prev) => ({
-                              ...prev,
-                              etaOrAta: e.target.value,
-                            }))
-                          }
-                          className="h-[36px] px-2.5 rounded-[8px] border border-[#c6d1e0] bg-white text-[13px] font-semibold text-[#061426]"
-                        />
-                      </label>
-                      {localTracking.blStatus === "released" && (
-                        <label className="flex flex-col gap-1 sm:col-span-2">
-                          <span className="text-[11.5px] font-semibold text-[#4e5e75]">
-                            {t("B/L Release Date", "تاريخ إصدار البوليصة")}
-                          </span>
-                          <input
-                            type="text"
-                            placeholder="18 Nov 2026"
-                            value={localTracking.blDate || ""}
-                            onChange={(e) =>
-                              setLocalTracking((prev) => ({
-                                ...prev,
-                                blDate: e.target.value,
-                              }))
-                            }
-                            className="h-[36px] px-2.5 rounded-[8px] border border-[#c6d1e0] bg-white text-[13px] font-semibold text-[#061426]"
-                          />
-                        </label>
-                      )}
-                    </div>
-                    <div className="flex justify-end gap-2 pt-1">
-                      <button
-                        type="submit"
-                        disabled={savingTracking}
-                        className="h-[34px] px-4 rounded-[8px] bg-[#061529] hover:bg-[#0d2444] text-[12.5px] font-bold text-white cursor-pointer disabled:opacity-60"
-                      >
-                        {savingTracking
-                          ? t("Saving...", "جاري الحفظ...")
-                          : t("Save tracking update", "حفظ التحديث")}
-                      </button>
-                    </div>
-                  </form>
-                ) : (
-                  <>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-3 border-b border-[#e8edf4]">
-                      <div>
-                        <p className="text-[12px] font-medium text-[#4e5e75]">
-                          {t("Departure · ATD", "المغادرة · ATD")}
-                        </p>
-                        <p className="text-[14px] font-extrabold text-[#061426] mt-0.5">
-                          {localTracking.atdOrEtd}
-                        </p>
-                        <p className="text-[12px] font-medium text-[#4e5e75]">
-                          {t("Actual · planned", "فعلي · مخطط")}{" "}
-                          {localTracking.plannedEtd || "01 Nov 2026"}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-[12px] font-medium text-[#4e5e75]">
-                          {t("Arrival · ETA", "الوصول · ETA")}
-                        </p>
-                        <p className="text-[14px] font-extrabold text-[#061426] mt-0.5">
-                          {localTracking.etaOrAta}
-                        </p>
-                        <p className="text-[12px] font-medium text-[#4e5e75]">
-                          {t("Estimated", "تقديري")}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <p className="text-[12px] font-medium text-[#4e5e75]">
-                          {t("B/L release status", "حالة إصدار بوليصة الشحن")}
-                        </p>
-                        <p className="text-[13.5px] font-bold text-[#061426] mt-0.5">
-                          {localTracking.blStatus === "pending"
-                            ? t("Pending release", "بانتظار الإصدار")
-                            : t(
-                                `Released on ${localTracking.blDate || "18 Nov 2026"}`,
-                                `صدرت بتاريخ ${localTracking.blDate || "18 نوفمبر 2026"}`
-                              )}
-                        </p>
-                      </div>
-                      <span
-                        className={`inline-flex items-center gap-[6px] px-[10px] py-[3px] rounded-full text-[11px] font-bold uppercase tracking-[0.6px] ${
-                          localTracking.blStatus === "pending"
-                            ? "bg-[#fff4dc] text-[#8a5a00]"
-                            : "bg-[#e8f7ee] text-[#13734d]"
-                        }`}
-                      >
-                        <span
-                          className={`w-[6px] h-[6px] ${
-                            localTracking.blStatus === "pending"
-                              ? "bg-[#8a5a00]"
-                              : "bg-[#1f9d55]"
-                          }`}
-                        />
-                        {localTracking.blStatus === "pending"
-                          ? t("PENDING", "معلق")
-                          : t("RELEASED", "صادرة")}
-                      </span>
-                    </div>
-                  </>
-                )}
-              </div>
+              <ProviderShipmentTrackingCard
+                rfq={rfq}
+                onUpdateTracking={onUpdateTracking}
+                onToast={showToast}
+              />
             )}
 
-            {/* ── PRICING LOCKED: ACCOUNT GATE OR FINAL CALL CLOSED ── */}
-            {isAccountLocked ? (
-              <div className="bg-[#fffbeb] border border-[#f59e0b]/45 rounded-[14px] px-[18px] py-[14px] flex items-start gap-3">
-                <span className="text-amber-600 text-lg leading-none">⚠</span>
-                <div>
-                  <p className="text-[14px] font-bold text-[#061426]">
-                    {t("Offers locked", "العروض مقفولة")}
-                  </p>
-                  <p className="text-[13px] font-medium text-[#4e5e75] mt-0.5">
-                    {user?.status === "suspended" || user?.status === "blocked"
-                      ? t(
-                          "Your provider account is currently restricted. Submitting or editing quotes is disabled.",
-                          "حساب مقدم الخدمة مقيد حاليًا. تقديم أو تعديل العروض معطل."
-                        )
-                      : t(
-                          "Your account is pending verification. Submitting or editing quotes is disabled.",
-                          "حسابك قيد المراجعة. تقديم أو تعديل العروض معطل مؤقتًا."
-                        )}
-                  </p>
-                </div>
-              </div>
-            ) : isFinalCallClosed && !isSelectedExecution ? (
-              <div className="bg-[#061529] rounded-[14px] px-[18px] sm:px-[20px] py-[16px] flex items-center justify-between gap-[14px] text-white">
-                <div className="flex items-center gap-[12px] min-w-0">
-                  <img
-                    src={providerRfqAsset("icon-final-call.svg")}
-                    alt=""
-                    width={24}
-                    height={24}
-                    className="w-[24px] h-[24px] shrink-0"
-                  />
-                  <div className="min-w-0">
-                    <p className="text-[14px] font-bold text-white">
-                      {t("Final call · Closed", "الجولة النهائية · مغلقة")}
-                    </p>
-                    <p className="text-[12.5px] font-medium text-[#94aac8] truncate">
-                      {rfq.finalCall?.bestOfferSummary
-                        ? t(
-                            `Best commercial benchmark: ${rfq.finalCall.bestOfferSummary}`,
-                            `أفضل معيار تجاري حالي: ${rfq.finalCall.bestOfferSummary}`
-                          )
-                        : t(
-                            "Pricing window has closed. Offers are now under commercial review.",
-                            "تم إغلاق نافذة التسعير. العروض الآن قيد المراجعة التجارية."
-                          )}
-                    </p>
-                  </div>
-                </div>
-                <span className="text-[18px] sm:text-[20px] font-bold text-white shrink-0">
-                  {t("Closed", "مغلق")}
-                </span>
-              </div>
-            ) : !isSelectedExecution && (viewMode === "composer" || rfq.finalCall?.active) ? (
-              <div className="bg-[#061529] rounded-[14px] px-[18px] sm:px-[20px] py-[16px] flex items-center gap-[14px] text-white">
-                <img
-                  src={providerRfqAsset("icon-final-call.svg")}
-                  alt=""
-                  width={24}
-                  height={24}
-                  className="w-[24px] h-[24px] shrink-0"
-                />
-                <div className="flex-1 min-w-0">
-                  <p className="text-[14px] font-bold leading-[22px] text-white">
-                    {rfq.finalCallLockLabel ||
-                      t(
-                        "Final Call — pricing locks 27 Oct, 18:00",
-                        "الجولة النهائية — يُغلق التسعير 27 أكتوبر، 18:00"
-                      )}
-                  </p>
-                  <p className="text-[13px] font-medium leading-[18px] text-[#94aac8] mt-0.5">
-                    {rfq.finalCall?.bestOfferSummary
-                      ? t(
-                          `Best current benchmark: ${rfq.finalCall.bestOfferSummary}`,
-                          `أفضل معيار تجاري حالي: ${rfq.finalCall.bestOfferSummary}`
-                        )
-                      : rfq.finalCall?.note ||
-                        t(
-                          "You can revise or withdraw until the Final Call closes.",
-                          "يمكنك التعديل أو السحب حتى انتهاء الجولة النهائية."
-                        )}
-                  </p>
-                </div>
-                <div className="flex flex-col items-end shrink-0 whitespace-nowrap">
-                  <span
-                    className="font-mono font-semibold text-[22px] sm:text-[26px] leading-[30px] text-white"
-                    dir="ltr"
-                  >
-                    {countdownText}
-                  </span>
-                  <span className="text-[12px] font-semibold leading-[16px] text-[#94aac8]">
-                    {t("left", "متبقٍ")}
-                  </span>
-                </div>
-              </div>
-            ) : null}
+            {/* ── PRICING LOCKED: ACCOUNT GATE OR FINAL CALL ── */}
+            <ProviderFinalCallBanner
+              rfq={rfq}
+              userStatus={user?.status}
+              isAccountLocked={isAccountLocked}
+              isFinalCallClosed={isFinalCallClosed}
+              isSelectedExecution={isSelectedExecution}
+              viewMode={viewMode}
+              countdownText={countdownText}
+            />
 
             {/* Withdrawn Banner (1393:16447) */}
             {wasWithdrawnBanner && localOffers.length === 0 && (

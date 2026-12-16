@@ -381,8 +381,20 @@ export function AdminDashboard() {
   // ── 5. Actions Handlers ──
   async function handleDispatch(rfqId: string) {
     try {
-      await dispatchRfq(rfqId, ["provider-bluewave", "provider-silkroute", "provider-falcon"]);
-      showToast(t("Dispatched to 3 Carriers.", "تم إرسال المناقصة لـ ٣ ناقلين بنجاح."));
+      const approvedIds = providers
+        .filter((p) => p.status === "approved")
+        .map((p) => p.id);
+      const targetIds =
+        approvedIds.length > 0
+          ? approvedIds
+          : ["provider-bluewave", "provider-silkroute", "provider-falcon"];
+      await dispatchRfq(rfqId, targetIds);
+      showToast(
+        t(
+          `Dispatched to ${targetIds.length} approved carriers.`,
+          `تم إرسال المناقصة إلى ${targetIds.length} من مقدمي الخدمة المعتمدين.`
+        )
+      );
     } catch {
       alert("Error dispatching RFQ");
     }
@@ -868,33 +880,19 @@ export function AdminDashboard() {
             </div>
 
             <div className="pt-4 space-y-3">
-              {[
-                {
-                  id: "provider-bluewave",
-                  name: "BlueWave Logistics",
-                  cov: t("Full international coverage", "تغطية دولية كاملة"),
-                  match: t("Exact match · 100", "مطابق تماماً"),
-                  note: t("Offered sea freight in the same geographic region...", "وفّر شحن بحري في نفس المنطقة الجغرافية وحاصل على ترخيص خط ملاحي كامل"),
-                },
-                {
-                  id: "provider-falcon",
-                  name: "Falcon Air Cargo",
-                  cov: t("Full international coverage", "تغطية دولية كاملة"),
-                  match: t("Exact match · 100", "مطابق تماماً"),
-                },
-                {
-                  id: "provider-silkroute",
-                  name: "SilkRoute Forwarding",
-                  cov: t("Full international coverage", "تغطية دولية كاملة"),
-                  match: t("Exact match · 100", "مطابق تماماً"),
-                },
-                {
-                  id: "provider-transmena",
-                  name: "TransMENA Road Freight",
-                  cov: t("Full international coverage", "تغطية دولية كاملة"),
-                  match: t("Exact match · 100", "مطابق تماماً"),
-                },
-              ].map((p) => {
+              {providers.map((prov) => {
+                const isRealAccount = !prov.id.startsWith("provider-");
+                const p = {
+                  id: prov.id,
+                  name: prov.company || prov.name,
+                  cov: `${prov.modes.map((m) => m.toUpperCase()).join(" · ")} — ${prov.countries.join(", ") || t("International", "دولي")}`,
+                  match: isRealAccount
+                    ? t("Live Registered Account", "حساب مسجل حقيقي")
+                    : prov.status === "approved"
+                    ? t("Approved · Match", "معتمد · مطابق")
+                    : t("Pending KYC", "بانتظار الاعتماد"),
+                  note: prov.email ? `${prov.name} (${prov.email})` : undefined,
+                };
                 const isChecked = selectedCarriers.includes(p.id);
                 return (
                   <label
