@@ -8,6 +8,7 @@ import React, { Suspense, lazy } from "react";
 import { HashRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider } from "./contexts/AuthContext";
 import { LanguageProvider } from "./contexts/LanguageContext";
+import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import { ProtectedRoute } from "./components/layout/ProtectedRoute";
 import { LandingPage } from "./pages/landing/LandingPage";
 
@@ -36,11 +37,12 @@ function RouteLoader() {
 
 export default function App() {
   return (
-    <LanguageProvider>
-      <AuthProvider>
-        <HashRouter>
-          <Suspense fallback={<RouteLoader />}>
-            <Routes>
+    <ErrorBoundary>
+      <LanguageProvider>
+        <AuthProvider>
+          <HashRouter>
+            <Suspense fallback={<RouteLoader />}>
+              <Routes>
               {/* Public routes */}
               <Route path="/" element={<LandingPage />} />
               <Route path="/landing" element={<LandingPage />} />
@@ -97,5 +99,6 @@ export default function App() {
         </HashRouter>
       </AuthProvider>
     </LanguageProvider>
+    </ErrorBoundary>
   );
 }

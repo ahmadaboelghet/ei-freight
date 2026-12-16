@@ -85,8 +85,8 @@ export function ProviderQuoteModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 font-['Cairo',sans-serif] animate-fade-in">
-      <div className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl border border-slate-200 overflow-hidden relative">
+    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain font-['Cairo',sans-serif] animate-fade-in">
+      <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[92dvh] my-auto overflow-y-auto overscroll-contain spider-scroll p-5 sm:p-8 pb-[max(20px,env(safe-area-inset-bottom))] shadow-2xl border border-slate-200 relative">
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
           <div>

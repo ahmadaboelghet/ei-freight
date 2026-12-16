@@ -10,6 +10,7 @@ import { useAuth } from "../../../../contexts/AuthContext";
 import { useLanguage } from "../../../../contexts/LanguageContext";
 import { DEMO_ACCOUNTS } from "../../../auth/LoginPage";
 import { clientHomeAsset, ClientLiveNotification } from "./clientHome.types";
+import { prefetchClientTab } from "../../../../utils/prefetch";
 
 interface SpiderClientTopHeaderProps {
   unreadCount?: number;
@@ -150,6 +151,8 @@ export function SpiderClientTopHeader({
               <button
                 key={item.id}
                 type="button"
+                onMouseEnter={() => prefetchClientTab(item.id)}
+                onFocus={() => prefetchClientTab(item.id)}
                 onClick={() => navigate(`/dashboard?tab=${item.id}`)}
                 className={`h-[64px] px-[12px] flex items-center text-[14px] font-bold leading-[22px] whitespace-nowrap transition-colors relative cursor-pointer focus:outline-none ${
                   isActive

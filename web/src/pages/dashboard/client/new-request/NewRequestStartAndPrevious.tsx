@@ -39,9 +39,9 @@ export function NewRequestChooseStart({
   };
 
   return (
-    <div className="w-full max-w-[1180px] rounded-[20px] overflow-hidden bg-[#f4f7fb] shadow-[0px_24px_64px_rgba(6,21,41,0.32)] border border-white/80 flex flex-col">
+    <div className="w-full max-w-[1180px] max-h-[100dvh] sm:max-h-[92dvh] rounded-none sm:rounded-[20px] overflow-hidden bg-[#f4f7fb] shadow-[0px_24px_64px_rgba(6,21,41,0.32)] border-0 sm:border border-white/80 flex flex-col my-auto">
       {/* Header */}
-      <div className="bg-white px-6 sm:px-[28px] py-[20px] border-b border-[#e2e8f0] flex items-center justify-between gap-4">
+      <div className="shrink-0 bg-white px-5 sm:px-[28px] py-[16px] sm:py-[20px] border-b border-[#e2e8f0] flex items-center justify-between gap-4">
         <div className="flex flex-col gap-[2px]">
           <h2 className="text-[20px] font-bold leading-[28px] text-[#061426]">
             {t("New freight request", "طلب شحن جديد")}
@@ -63,8 +63,8 @@ export function NewRequestChooseStart({
         </button>
       </div>
 
-      {/* Body: 3 Option Cards */}
-      <div className="p-6 sm:p-[28px] grid grid-cols-1 md:grid-cols-3 gap-[20px]">
+      {/* Body: 3 Option Cards (Scrollable on Mobile/Small Screens) */}
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain spider-scroll p-4 sm:p-[28px] pb-[max(24px,env(safe-area-inset-bottom))] grid grid-cols-1 md:grid-cols-3 gap-[16px] sm:gap-[20px]">
         {/* Option 1: Fill in manually */}
         <div className="bg-white rounded-[16px] border border-[#dce4ef] p-[24px] shadow-[0px_4px_14px_rgba(10,31,61,0.04)] flex flex-col justify-between min-h-[340px]">
           <div className="flex flex-col gap-[14px]">
@@ -317,9 +317,9 @@ export function NewRequestPreviousPicker({
   };
 
   return (
-    <div className="w-full max-w-[1180px] max-h-[88vh] rounded-[20px] overflow-hidden bg-[#f4f7fb] shadow-[0px_24px_64px_rgba(6,21,41,0.32)] border border-white/80 flex flex-col">
+    <div className="w-full max-w-[1180px] h-[100dvh] sm:h-auto sm:max-h-[90dvh] rounded-none sm:rounded-[20px] overflow-hidden bg-[#f4f7fb] shadow-[0px_24px_64px_rgba(6,21,41,0.32)] border-0 sm:border border-white/80 flex flex-col my-auto">
       {/* Header */}
-      <div className="bg-white px-6 sm:px-[28px] py-[18px] border-b border-[#e2e8f0] flex items-center gap-4">
+      <div className="shrink-0 bg-white px-4 sm:px-[28px] py-[14px] sm:py-[18px] border-b border-[#e2e8f0] flex items-center gap-3 sm:gap-4">
         <button
           type="button"
           onClick={onBack}
@@ -390,7 +390,7 @@ export function NewRequestPreviousPicker({
       </div>
 
       {/* Selectable Shipment List */}
-      <div className="flex-1 overflow-y-auto px-6 sm:px-[28px] pb-4 space-y-2.5">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain spider-scroll px-4 sm:px-[28px] pb-4 space-y-2.5">
         <p className="text-[12px] font-semibold text-[#4e5e75]">
           {t("Recent shipments", "الشحنات الأخيرة")}
         </p>
@@ -475,7 +475,7 @@ export function NewRequestPreviousPicker({
       </div>
 
       {/* Footer */}
-      <div className="bg-white px-6 sm:px-[28px] py-[16px] border-t border-[#e2e8f0] flex flex-wrap items-center justify-between gap-3">
+      <div className="shrink-0 bg-white px-4 sm:px-[28px] py-[14px] pb-[max(14px,env(safe-area-inset-bottom))] border-t border-[#e2e8f0] flex flex-wrap items-center justify-between gap-3">
         <p className="text-[13px] font-semibold text-[#4e5e75]">
           {selectedItem
             ? t(

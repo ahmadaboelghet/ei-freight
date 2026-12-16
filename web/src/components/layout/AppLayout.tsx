@@ -37,15 +37,66 @@ import {
   SpiderClientFooter,
   SpiderClientTopHeader,
 } from "../../pages/dashboard/client/home/ClientTopHeaderAndFooter";
-import { useClientNotifications } from "../../pages/dashboard/client/shared/clientLogic";
+import {
+  ClientWorkspaceProvider,
+  useClientWorkspace,
+} from "../../contexts/ClientWorkspaceContext";
+
+function ClientShellChrome({
+  lang,
+  children,
+}: {
+  lang: "en" | "ar";
+  children: ReactNode;
+}) {
+  const navigate = useNavigate();
+  const {
+    notifications,
+    unreadCount,
+    markNotificationRead,
+    markAllNotificationsRead,
+  } = useClientWorkspace();
+
+  return (
+    <div
+      dir={lang === "ar" ? "rtl" : "ltr"}
+      data-lang={lang}
+      className="spider-landing spider-client-fast-glass min-h-[100dvh] w-full relative flex flex-col pt-[64px] text-[#061426]"
+      style={{
+        backgroundColor: "#e8edf4",
+        backgroundImage:
+          "radial-gradient(circle at 12% 8%, rgba(63, 155, 235, 0.14) 0%, rgba(232, 237, 244, 0) 42%), radial-gradient(circle at 88% 18%, rgba(255, 255, 255, 0.72) 0%, rgba(232, 237, 244, 0) 48%), linear-gradient(180deg, #eef3f9 0%, #e6ecf4 55%, #dfe7f2 100%)",
+      }}
+    >
+      <SpiderClientTopHeader
+        unreadCount={unreadCount}
+        notifications={notifications}
+        onMarkAllRead={markAllNotificationsRead}
+        onNotificationClick={(n) => {
+          markNotificationRead(n.id);
+          if (n.rfqId) {
+            navigate(`/dashboard?tab=requests&rfqId=${encodeURIComponent(n.rfqId)}`);
+          } else {
+            navigate("/dashboard?tab=dashboard");
+          }
+        }}
+      />
+
+      <main className="relative flex-1 w-full">{children}</main>
+
+      <div className="relative z-10">
+        <SpiderClientFooter />
+      </div>
+    </div>
+  );
+}
 
 interface AppLayoutProps {
   children: ReactNode;
 }
 
 export function AppLayout({ children }: AppLayoutProps) {
-  const { user, firebaseUser, logout, loginAsDemo } = useAuth();
-  const isRealAccount = Boolean(firebaseUser);
+  const { user, logout, loginAsDemo } = useAuth();
   const { lang, toggleLanguage, t } = useLanguage();
   const location = useLocation();
   const navigate = useNavigate();
@@ -144,45 +195,11 @@ export function AppLayout({ children }: AppLayoutProps) {
     internalRole !== "super_admin" &&
     internalRole !== "operations";
 
-  const {
-    notifications: clientNotifications,
-    unreadCount: clientUnreadCount,
-    markOneRead: markClientNotifRead,
-    markAllRead: markAllClientNotifsRead,
-  } = useClientNotifications(isClientShell ? user?.uid : undefined, !isRealAccount);
-
   if (isClientShell) {
     return (
-      <div
-        dir={lang === "ar" ? "rtl" : "ltr"}
-        data-lang={lang}
-        className="spider-landing spider-client-fast-glass min-h-screen w-full relative flex flex-col pt-[64px] text-[#061426]"
-        style={{
-          backgroundColor: "#e8edf4",
-          backgroundImage:
-            "radial-gradient(circle at 12% 8%, rgba(63, 155, 235, 0.14) 0%, rgba(232, 237, 244, 0) 42%), radial-gradient(circle at 88% 18%, rgba(255, 255, 255, 0.72) 0%, rgba(232, 237, 244, 0) 48%), linear-gradient(180deg, #eef3f9 0%, #e6ecf4 55%, #dfe7f2 100%)",
-        }}
-      >
-        <SpiderClientTopHeader
-          unreadCount={clientUnreadCount}
-          notifications={clientNotifications}
-          onMarkAllRead={markAllClientNotifsRead}
-          onNotificationClick={(n) => {
-            markClientNotifRead(n.id);
-            if (n.rfqId) {
-              navigate(`/dashboard?tab=requests&rfqId=${encodeURIComponent(n.rfqId)}`);
-            } else {
-              navigate("/dashboard?tab=dashboard");
-            }
-          }}
-        />
-
-        <main className="relative flex-1 w-full">{children}</main>
-
-        <div className="relative z-10">
-          <SpiderClientFooter />
-        </div>
-      </div>
+      <ClientWorkspaceProvider>
+        <ClientShellChrome lang={lang}>{children}</ClientShellChrome>
+      </ClientWorkspaceProvider>
     );
   }
 

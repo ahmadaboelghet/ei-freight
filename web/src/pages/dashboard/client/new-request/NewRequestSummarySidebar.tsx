@@ -114,40 +114,42 @@ export function NewRequestSummarySidebar({
   ];
 
   return (
-    <aside className="w-full lg:w-[348px] shrink-0 p-5 lg:p-[22px] lg:border-s border-[#e2e8f0] bg-[#f4f7fb]">
-      <div className="bg-white rounded-[16px] border border-[#dce4ef] p-[22px] shadow-[0px_8px_24px_rgba(10,31,61,0.06)] flex flex-col gap-[14px] lg:sticky lg:top-[22px]">
-        <h3 className="text-[16px] font-bold leading-[22px] text-[#061426]">
-          {t("Request summary", "ملخص الطلب")}
-        </h3>
+    <aside className="hidden lg:flex lg:flex-col w-[348px] h-full shrink-0 p-[18px] border-s border-[#e2e8f0] bg-[#f4f7fb] overflow-hidden">
+      <div className="bg-white rounded-[16px] border border-[#dce4ef] shadow-[0px_8px_24px_rgba(10,31,61,0.06)] flex flex-col h-full min-h-0 overflow-hidden">
+        {/* Pinned Header + Completeness Bar */}
+        <div className="shrink-0 px-[20px] pt-[18px] pb-[12px] border-b border-[#edf2f7] flex flex-col gap-[10px]">
+          <h3 className="text-[16px] font-bold leading-[22px] text-[#061426]">
+            {t("Request summary", "ملخص الطلب")}
+          </h3>
 
-        {/* Completeness Bar */}
-        <div className="flex flex-col gap-[7px]">
-          <div className="flex items-center gap-1.5">
-            {completeness.isComplete && (
-              <span className="w-[16px] h-[16px] rounded-full bg-[#13734d] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
-                ✓
+          <div className="flex flex-col gap-[6px]">
+            <div className="flex items-center gap-1.5">
+              {completeness.isComplete && (
+                <span className="w-[16px] h-[16px] rounded-full bg-[#13734d] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                  ✓
+                </span>
+              )}
+              <span
+                className={`text-[12px] font-semibold ${
+                  completeness.isComplete ? "text-[#13734d]" : "text-[#4e5e75]"
+                }`}
+              >
+                {isArabic ? completeness.hintAr : completeness.hintEn}
               </span>
-            )}
-            <span
-              className={`text-[12px] font-semibold ${
-                completeness.isComplete ? "text-[#13734d]" : "text-[#4e5e75]"
-              }`}
-            >
-              {isArabic ? completeness.hintAr : completeness.hintEn}
-            </span>
-          </div>
-          <div className="h-[6px] w-full rounded-full bg-[#e2e8f0] overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-all duration-300 ${
-                completeness.isComplete ? "bg-[#13734d]" : "bg-[#0062e6]"
-              }`}
-              style={{ width: `${completeness.percent}%` }}
-            />
+            </div>
+            <div className="h-[6px] w-full rounded-full bg-[#e2e8f0] overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${
+                  completeness.isComplete ? "bg-[#13734d]" : "bg-[#0062e6]"
+                }`}
+                style={{ width: `${completeness.percent}%` }}
+              />
+            </div>
           </div>
         </div>
 
-        {/* Summary Key-Value Rows */}
-        <div className="divide-y divide-[#edf2f7]">
+        {/* Independently Scrollable Summary Rows (never pushes actions off-screen!) */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain spider-scroll px-[20px] py-[6px] divide-y divide-[#edf2f7]">
           {rows.map((r) => (
             <div
               key={r.label}
@@ -163,8 +165,8 @@ export function NewRequestSummarySidebar({
           ))}
         </div>
 
-        {/* Actions */}
-        <div className="pt-1 flex flex-col gap-[10px]">
+        {/* Pinned Bottom Actions (always visible & clickable on every viewport height) */}
+        <div className="shrink-0 px-[20px] py-[14px] border-t border-[#edf2f7] bg-white flex flex-col gap-[8px]">
           <button
             type="button"
             disabled={isLimitReached}
@@ -184,16 +186,10 @@ export function NewRequestSummarySidebar({
           <button
             type="button"
             onClick={onSaveDraft}
-            className="w-full h-[40px] rounded-[8px] border-[1.5px] border-[#061529] bg-white hover:bg-slate-50 text-[14px] font-bold text-[#061426] transition-colors cursor-pointer"
+            className="w-full h-[38px] rounded-[8px] border-[1.5px] border-[#061529] bg-white hover:bg-slate-50 text-[13.5px] font-bold text-[#061426] transition-colors cursor-pointer"
           >
             {t("Save as draft", "حفظ كمسودة")}
           </button>
-          <p className="text-[11px] font-medium text-[#64748b] text-center leading-snug pt-0.5">
-            {t(
-              "Tip: Tab moves between fields · Enter selects an option",
-              "تلميح: استخدم Tab للتنقل بين الحقول وEnter للاختيار"
-            )}
-          </p>
         </div>
       </div>
     </aside>

@@ -488,12 +488,14 @@ export function ShippingPreferencesDialog({
       aria-modal="true"
       aria-labelledby="shipping-prefs-title"
       onClick={onCancel}
-      className="spider-auth-scrim fixed inset-0 z-[80] bg-[rgba(4,12,28,0.62)] backdrop-blur-[4px] flex items-center justify-center p-4 overflow-y-auto"
+      className="spider-auth-scrim fixed inset-0 z-[80] bg-[rgba(4,12,28,0.62)] backdrop-blur-[4px] flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="spider-auth-card w-full max-w-[500px] backdrop-blur-[12px] bg-[rgba(11,30,58,0.94)] border border-white/[0.16] rounded-[20px] p-[24px] shadow-[0px_24px_56px_0px_rgba(0,5,20,0.5)] flex flex-col gap-[18px]"
+        className="spider-auth-card w-full max-w-[500px] max-h-[92dvh] my-auto backdrop-blur-[12px] bg-[rgba(11,30,58,0.94)] border border-white/[0.16] rounded-[20px] shadow-[0px_24px_56px_0px_rgba(0,5,20,0.5)] flex flex-col overflow-hidden"
       >
+        {/* Scrollable Body */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain spider-scroll p-[20px] sm:p-[24px] flex flex-col gap-[18px]">
         {/* Header */}
         <div className="flex flex-col gap-[4px]">
           <h3
@@ -632,8 +634,10 @@ export function ShippingPreferencesDialog({
           />
         )}
 
-        {/* Actions */}
-        <div className="flex items-center gap-[12px] pt-[2px]">
+        </div>
+
+        {/* Pinned Footer Actions */}
+        <div className="shrink-0 px-[20px] sm:px-[24px] py-[14px] pb-[max(14px,env(safe-area-inset-bottom))] border-t border-white/[0.12] bg-[rgba(8,24,48,0.96)] flex items-center gap-[12px]">
           <GlassButton variant="clear" onClick={onCancel} className="flex-1">
             {t("Cancel", "إلغاء")}
           </GlassButton>

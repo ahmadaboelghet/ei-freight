@@ -230,7 +230,7 @@ export function NewRequestManualAndPackingForm({
   })();
 
   return (
-    <div className="w-full max-w-[1180px] h-[min(860px,90vh)] rounded-[20px] overflow-hidden bg-[#f4f7fb] shadow-[0px_24px_64px_rgba(6,21,41,0.34)] border border-white/80 flex flex-col">
+    <div className="w-full max-w-[1180px] h-[100dvh] sm:h-[min(860px,92dvh)] rounded-none sm:rounded-[20px] overflow-hidden bg-[#f4f7fb] shadow-[0px_24px_64px_rgba(6,21,41,0.34)] border-0 sm:border border-white/80 flex flex-col">
       {/* ── TOP POPUP HEADER ── */}
       <div className="bg-white px-5 sm:px-[24px] py-[14px] border-b border-[#e2e8f0] flex flex-wrap items-center gap-3 shrink-0">
         <button
@@ -301,10 +301,10 @@ export function NewRequestManualAndPackingForm({
         </button>
       </div>
 
-      {/* ── BODY: SCROLLABLE FORM COLUMN (LEFT) + SUMMARY SIDEBAR (RIGHT) ── */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
+      {/* ── BODY: SCROLLABLE FORM COLUMN (LEFT) + PINNED-ACTION SUMMARY SIDEBAR (RIGHT) ── */}
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
         {/* LEFT FORM COLUMN */}
-        <div className="flex-1 lg:overflow-y-auto p-5 sm:p-[24px] space-y-[18px]">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain spider-scroll p-4 sm:p-[24px] pb-10 space-y-[18px]">
           {isLimitReached && (
             <div className="rounded-[12px] bg-[#fffbeb] border border-[#f5d08b] px-4 py-3 text-[13px] font-semibold text-[#8a5a00]">
               {t(
@@ -1577,7 +1577,7 @@ export function NewRequestManualAndPackingForm({
           )}
         </div>
 
-        {/* RIGHT STICKY SUMMARY PANEL */}
+        {/* RIGHT STICKY SUMMARY PANEL (Desktop lg+) */}
         <NewRequestSummarySidebar
           draft={draft}
           completeness={completeness}
@@ -1585,6 +1585,55 @@ export function NewRequestManualAndPackingForm({
           onReviewAndSubmit={onReviewAndSubmit}
           onSaveDraft={onSaveDraft}
         />
+      </div>
+
+      {/* ── PINNED MOBILE / TABLET STICKY ACTION BAR (< lg) — Buttons NEVER disappear below viewport ── */}
+      <div className="lg:hidden shrink-0 bg-white/95 border-t border-[#dce4ef] px-4 pt-2.5 pb-[max(12px,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(6,21,41,0.08)] flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-3">
+          <span
+            className={`text-[11.5px] font-bold truncate ${
+              completeness.isComplete ? "text-[#13734d]" : "text-[#4e5e75]"
+            }`}
+          >
+            {isArabic ? completeness.hintAr : completeness.hintEn}
+          </span>
+          <span className="text-[11.5px] font-extrabold font-mono text-[#061426] shrink-0">
+            {completeness.percent}%
+          </span>
+        </div>
+        <div className="h-[4px] w-full rounded-full bg-[#e2e8f0] overflow-hidden">
+          <div
+            className={`h-full rounded-full transition-all duration-300 ${
+              completeness.isComplete ? "bg-[#13734d]" : "bg-[#0062e6]"
+            }`}
+            style={{ width: `${completeness.percent}%` }}
+          />
+        </div>
+        <div className="flex items-center gap-2.5 pt-0.5">
+          <button
+            type="button"
+            onClick={onSaveDraft}
+            className="h-[42px] px-4 rounded-[8px] border-[1.5px] border-[#061529] bg-white active:bg-slate-100 text-[13.5px] font-bold text-[#061426] shrink-0 cursor-pointer"
+          >
+            {t("Save draft", "حفظ مسودة")}
+          </button>
+          <button
+            type="button"
+            disabled={isLimitReached}
+            onClick={onReviewAndSubmit}
+            className={`flex-1 h-[42px] px-4 rounded-[8px] text-[13.5px] font-bold transition-all ${
+              isLimitReached
+                ? "bg-[#e2e8f0] text-[#64748b] cursor-not-allowed"
+                : completeness.isComplete
+                ? "bg-[#f1a037] active:bg-[#e19127] text-[#061529] shadow-[0px_4px_12px_rgba(241,160,55,0.28)] cursor-pointer"
+                : "bg-[#f5d5a7] text-[#8a6d43] cursor-pointer"
+            }`}
+          >
+            {isLimitReached
+              ? t("Monthly limit reached", "تم بلوغ الحد الشهري")
+              : t("Review & submit", "مراجعة وإرسال")}
+          </button>
+        </div>
       </div>
     </div>
   );

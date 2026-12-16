@@ -45,12 +45,12 @@ export function ConfirmOfferSelectionDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#061529]/60 backdrop-blur-[4px]"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 bg-[#061529]/60 backdrop-blur-[4px] overflow-y-auto overscroll-contain"
       role="dialog"
       aria-modal="true"
     >
       <div
-        className="w-full max-w-[520px] rounded-[18px] p-[24px] backdrop-blur-[14px] border border-white/95 shadow-[2px_16px_40px_rgba(6,21,41,0.28)] flex flex-col gap-[20px]"
+        className="w-full max-w-[520px] max-h-[92dvh] my-auto overflow-y-auto overscroll-contain spider-scroll rounded-[18px] p-[20px] sm:p-[24px] pb-[max(20px,env(safe-area-inset-bottom))] backdrop-blur-[14px] border border-white/95 shadow-[2px_16px_40px_rgba(6,21,41,0.28)] flex flex-col gap-[18px]"
         style={DIALOG_GLASS_STYLE}
       >
         {/* Header */}
@@ -227,16 +227,16 @@ export function RequestClarificationDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#061529]/60 backdrop-blur-[4px]"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 bg-[#061529]/60 backdrop-blur-[4px] overflow-y-auto overscroll-contain"
       role="dialog"
       aria-modal="true"
     >
       <div
-        className="w-full max-w-[520px] max-h-[90vh] overflow-y-auto rounded-[18px] p-[24px] backdrop-blur-[14px] border border-white/95 shadow-[2px_16px_40px_rgba(6,21,41,0.28)] flex flex-col gap-[16px]"
+        className="w-full max-w-[520px] max-h-[92dvh] my-auto rounded-[18px] backdrop-blur-[14px] border border-white/95 shadow-[2px_16px_40px_rgba(6,21,41,0.28)] flex flex-col overflow-hidden"
         style={DIALOG_GLASS_STYLE}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between gap-4">
+        {/* Header (Pinned) */}
+        <div className="shrink-0 px-[20px] sm:px-[24px] pt-[20px] sm:pt-[22px] pb-[12px] border-b border-white/70 flex items-center justify-between gap-4">
           <h3 className="text-[20px] font-bold leading-[28px] tracking-[-0.1px] text-[#061426]">
             {t("Request clarification", "طلب توضيح")}
           </h3>
@@ -249,6 +249,9 @@ export function RequestClarificationDialog({
             ✕
           </button>
         </div>
+
+        {/* Scrollable Reasons + Comment */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain spider-scroll px-[20px] sm:px-[24px] py-[14px] flex flex-col gap-[14px]">
 
         <p className="text-[14px] font-medium text-[#182436]">
           {t("Choose the reason for your request", "اختر سبب طلب التوضيح")}
@@ -305,8 +308,10 @@ export function RequestClarificationDialog({
           />
         </div>
 
-        {/* Actions */}
-        <div className="flex items-center justify-end gap-[12px] pt-1">
+        </div>
+
+        {/* Pinned Footer Actions */}
+        <div className="shrink-0 px-[20px] sm:px-[24px] py-[14px] pb-[max(14px,env(safe-area-inset-bottom))] border-t border-white/80 bg-white/80 flex items-center justify-end gap-[12px]">
           <button
             type="button"
             onClick={onClose}

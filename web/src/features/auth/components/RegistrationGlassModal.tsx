@@ -391,7 +391,7 @@ export function RegistrationGlassModal({
                ══════════════════════════════════════════════════ */}
             <div
               ref={pane2Ref}
-              className={`w-1/3 shrink-0 px-[28px] sm:px-[32px] py-[24px] max-h-[78vh] overflow-y-auto transition-opacity duration-[380ms] ease-out ${
+              className={`w-1/3 shrink-0 px-[20px] sm:px-[32px] py-[20px] sm:py-[24px] max-h-[calc(100dvh-120px)] sm:max-h-[76dvh] overflow-y-auto overscroll-contain spider-scroll transition-opacity duration-[380ms] ease-out ${
                 step === 2 ? "opacity-100" : "opacity-0 pointer-events-none"
               }`}
             >
@@ -493,7 +493,7 @@ export function RegistrationGlassModal({
                ══════════════════════════════════════════════════ */}
             <div
               ref={pane3Ref}
-              className={`w-1/3 shrink-0 px-[28px] sm:px-[32px] py-[24px] max-h-[78vh] overflow-y-auto transition-opacity duration-[380ms] ease-out ${
+              className={`w-1/3 shrink-0 px-[20px] sm:px-[32px] pt-[20px] sm:pt-[24px] pb-0 max-h-[calc(100dvh-120px)] sm:max-h-[76dvh] overflow-y-auto overscroll-contain spider-scroll transition-opacity duration-[380ms] ease-out ${
                 step === 3 ? "opacity-100" : "opacity-0 pointer-events-none"
               }`}
             >
@@ -1053,14 +1053,16 @@ export function RegistrationGlassModal({
                 }
               />
 
-              {/* Submit Button */}
-              <GlassButton type="submit" variant="primary" loading={isLoading}>
-                {isLoading
-                  ? t("Submitting...", "جاري الإرسال...")
-                  : isProvider
-                  ? t("Submit for review", "إرسال للمراجعة")
-                  : t("Create account", "إنشاء الحساب")}
-              </GlassButton>
+              {/* Pinned Sticky Submit Bar (always visible & clickable while scrolling on mobile & web) */}
+              <div className="sticky bottom-0 -mx-[20px] sm:-mx-[32px] px-[20px] sm:px-[32px] pt-3 pb-[max(16px,env(safe-area-inset-bottom))] bg-[linear-gradient(180deg,rgba(8,26,54,0)_0%,rgba(8,26,54,0.92)_22%,rgba(8,26,54,0.98)_100%)]">
+                <GlassButton type="submit" variant="primary" loading={isLoading}>
+                  {isLoading
+                    ? t("Submitting...", "جاري الإرسال...")
+                    : isProvider
+                    ? t("Submit for review", "إرسال للمراجعة")
+                    : t("Create account", "إنشاء الحساب")}
+                </GlassButton>
+              </div>
             </form>
             </div>
           </div>

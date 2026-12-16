@@ -197,9 +197,48 @@ function dedupeLocations(items: TradeLocation[]): TradeLocation[] {
   return result;
 }
 
+const LOCAL_CACHE_PREFIX = "spider_loc_v1_";
+const LOCAL_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+
+function readCountryLocalCache(
+  iso: string,
+  type: TradeLocationType
+): TradeLocation[] | null {
+  try {
+    const raw = localStorage.getItem(`${LOCAL_CACHE_PREFIX}${type}_${iso}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { exp: number; items: TradeLocation[] };
+    if (!parsed || Date.now() > parsed.exp || !Array.isArray(parsed.items)) {
+      return null;
+    }
+    return parsed.items;
+  } catch {
+    return null;
+  }
+}
+
+function writeCountryLocalCache(
+  iso: string,
+  type: TradeLocationType,
+  items: TradeLocation[]
+): void {
+  if (items.length === 0) return;
+  try {
+    localStorage.setItem(
+      `${LOCAL_CACHE_PREFIX}${type}_${iso}`,
+      JSON.stringify({
+        exp: Date.now() + LOCAL_CACHE_TTL_MS,
+        items: items.slice(0, 180),
+      })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 /**
  * Synchronous Layer-1 lookup: returns instant bilingual Master + Curated hubs
- * for the given country & type so the dropdown opens with 0ms latency.
+ * + cached country API entries so the dropdown opens with 0ms latency.
  */
 export function getInstantLocationsForCountry(
   countryCode: string,
@@ -220,7 +259,7 @@ export function getInstantLocationsForCountry(
     (l) => l.countryCode === iso && l.type === type
   );
 
-  // Also include cached API items if already loaded
+  // Also include cached API items (in-memory or 7-day localStorage per-country cache)
   let apiCached: TradeLocation[] = [];
   if (type === "port" && seaportsByCountry) {
     apiCached = seaportsByCountry.get(iso) || [];
@@ -228,6 +267,8 @@ export function getInstantLocationsForCountry(
     apiCached = airportsByCountry.get(iso) || [];
   } else if (type === "city" && citiesCache.has(iso)) {
     apiCached = citiesCache.get(iso) || [];
+  } else {
+    apiCached = readCountryLocalCache(iso, type) || [];
   }
 
   return dedupeLocations([...liveMaster, ...defaultMaster, ...curated, ...apiCached]);
@@ -449,6 +490,12 @@ export async function fetchLocationsForCountry(
 
   const instant = getInstantLocationsForCountry(iso, type);
 
+  // Fast-path: if already cached in localStorage for this country/type, return immediately (0ms network!)
+  const persisted = readCountryLocalCache(iso, type);
+  if (persisted && persisted.length > 0) {
+    return dedupeLocations([...instant, ...persisted]);
+  }
+
   let remote: TradeLocation[] = [];
   if (type === "port") {
     const idx = await loadWorldSeaportsIndex();
@@ -458,6 +505,10 @@ export async function fetchLocationsForCountry(
     remote = idx.get(iso) || [];
   } else {
     remote = await loadCitiesForCountry(iso, countryEnName);
+  }
+
+  if (remote.length > 0) {
+    writeCountryLocalCache(iso, type, remote);
   }
 
   return dedupeLocations([...instant, ...remote]);

@@ -36,7 +36,7 @@ export interface LiveUpdatesPanelProps {
   onViewAllNotifications: () => void;
 }
 
-export function LiveUpdatesPanel({
+export const LiveUpdatesPanel = React.memo(function LiveUpdatesPanel({
   notifications,
   onNotificationClick,
   onViewAllNotifications,
@@ -117,9 +117,9 @@ export function LiveUpdatesPanel({
       </div>
     </div>
   );
-}
+});
 
-export function ClientHomeSidebar({
+export const ClientHomeSidebar = React.memo(function ClientHomeSidebar({
   notifications,
   onNotificationClick,
   onViewAllNotifications,
@@ -221,4 +221,4 @@ export function ClientHomeSidebar({
       </div>
     </aside>
   );
-}
+});

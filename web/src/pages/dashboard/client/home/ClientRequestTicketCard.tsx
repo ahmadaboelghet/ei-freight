@@ -129,7 +129,7 @@ function TicketDivider() {
   );
 }
 
-export function ClientRequestTicketCard({
+export const ClientRequestTicketCard = React.memo(function ClientRequestTicketCard({
   item,
   viewMode,
   onAction,
@@ -154,7 +154,7 @@ export function ClientRequestTicketCard({
       Boolean(item.shippingLine || item.atd || item.eta || item.ata);
 
     return (
-      <div className="relative py-[4px] w-full">
+      <div className="relative py-[4px] w-full spider-ticket-cv">
         <div
           className="group relative flex flex-col lg:flex-row lg:items-center min-h-[88px] rounded-[20px] overflow-hidden backdrop-blur-[12px] border border-white/95 shadow-[1px_2px_4px_rgba(10,31,61,0.05),3px_10px_26px_rgba(10,31,61,0.1)] hover:shadow-[3px_14px_30px_rgba(10,31,61,0.16)] hover:-translate-y-0.5 transition-all duration-200"
           style={{
@@ -468,7 +468,7 @@ export function ClientRequestTicketCard({
 
   // ── VIEW 1 (DEFAULT): EXACT FIGMA 148px MEDIUM BOARDING-PASS TICKET CARD ──
   return (
-    <div className="relative py-[4px] w-full">
+    <div className="relative py-[4px] w-full spider-ticket-cv">
       <div
         className="group relative flex flex-col lg:flex-row lg:h-[148px] items-stretch overflow-hidden rounded-[20px] backdrop-blur-[12px] border border-white/95 shadow-[1px_2px_4px_rgba(10,31,61,0.05),3px_10px_26px_rgba(10,31,61,0.1)] hover:shadow-[2px_14px_32px_rgba(10,31,61,0.16)] hover:-translate-y-0.5 transition-all duration-200 w-full"
         style={{
@@ -675,4 +675,4 @@ export function ClientRequestTicketCard({
       />
     </div>
   );
-}
+});
