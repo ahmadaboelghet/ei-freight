@@ -17,6 +17,7 @@ import { useAuth } from "../../../contexts/AuthContext";
 import { ProviderMatchedRfq } from "./types";
 import { providerDeskAsset } from "./providerRfqAssets";
 import { clientHomeAsset } from "../client/home/clientHome.types";
+import { ProviderLiveUpdatesPanel } from "./ProviderGlassShell";
 import { ProviderInitiateOfferModal } from "./ProviderInitiateOfferModal";
 
 interface ProviderOpportunitiesTabProps {
@@ -522,57 +523,6 @@ export function ProviderOpportunitiesTab({
     });
   }
 
-  const liveUpdates = [
-    {
-      id: "lu-1",
-      rail: "border-s-[#6f5bd3]",
-      unread: true,
-      dotColor: "bg-[#6f5bd3]",
-      title: t("New RFQ invitation", "دعوة طلب سعر جديد"),
-      body: t(
-        "A new freight request RFQ-1063 is ready for your review.",
-        "طلب شحن جديد RFQ-1063 جاهز لمراجعتك."
-      ),
-      time: t("Just now", "الآن"),
-    },
-    {
-      id: "lu-2",
-      rail: "border-s-[#1f9d55]",
-      unread: true,
-      dotColor: "bg-[#1f9d55]",
-      title: t("Your offer was selected", "تم اختيار عرضك"),
-      body: t(
-        "Your offer for RFQ-1048 has been selected. You can follow the operation status from your account.",
-        "تم اختيار عرضك للطلب RFQ-1048. يمكنك متابعة حالة التشغيل من حسابك."
-      ),
-      time: t("1 h ago", "منذ ساعة"),
-    },
-    {
-      id: "lu-3",
-      rail: "border-s-[#e07a45]",
-      unread: false,
-      dotColor: "",
-      title: t("Quote advanced", "تقدّم عرض السعر"),
-      body: t(
-        "A quotation variant for RFQ-1056 advanced to client review.",
-        "تقدّم أحد خيارات عرضك للطلب RFQ-1056 إلى مراجعة العميل."
-      ),
-      time: t("Today, 09:40", "اليوم، 09:40"),
-    },
-    {
-      id: "lu-4",
-      rail: "border-s-[#64748b]",
-      unread: false,
-      dotColor: "",
-      title: t("Final call closed", "أُغلقت الدعوة النهائية"),
-      body: t(
-        "The final quote call for RFQ-1044 is closed.",
-        "أُغلقت الدعوة النهائية لتقديم العروض للطلب RFQ-1044."
-      ),
-      time: t("Yesterday", "أمس"),
-    },
-  ];
-
   return (
     <div
       className="max-w-[1440px] mx-auto px-4 sm:px-[32px] py-[24px] flex flex-col gap-[20px]"
@@ -781,67 +731,8 @@ export function ProviderOpportunitiesTab({
           </section>
         </div>
 
-        {/* RIGHT COLUMN: LIVE UPDATES PANEL (#061529) */}
-        <aside className="w-full xl:w-[276px] shrink-0 bg-[#061529] rounded-[18px] overflow-hidden shadow-[0_14px_34px_rgba(6,21,41,0.2)] flex flex-col">
-          <div className="px-[16px] pt-[14px] pb-[10px] flex items-center justify-between border-b border-white/10">
-            <div className="flex items-center gap-[8px]">
-              <img
-                src={providerDeskAsset("live-dot.svg")}
-                alt=""
-                width={8}
-                height={8}
-                className="w-[8px] h-[8px] animate-pulse"
-              />
-              <span className="text-[13px] font-bold text-white">
-                {t("Live updates", "التحديثات المباشرة")}
-              </span>
-            </div>
-            <span className="text-[11px] font-medium text-[#94aac8]">
-              {t("Auto-updating", "تحديث تلقائي")}
-            </span>
-          </div>
-
-          <div
-            aria-live="polite"
-            className="p-[12px] flex flex-col gap-[8px]"
-          >
-            {liveUpdates.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onNavigateTab("requests")}
-                className={`w-full text-start bg-white rounded-[12px] border-s-4 ${item.rail} px-[14px] py-[11px] shadow-[0_2px_6px_rgba(0,0,0,0.12)] hover:bg-[#f8fbff] transition-colors cursor-pointer`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-[13.5px] font-bold text-[#061426] leading-[20px]">
-                    {item.title}
-                  </p>
-                  {item.unread && item.dotColor && (
-                    <span
-                      className={`w-[7px] h-[7px] rounded-full ${item.dotColor} shrink-0`}
-                    />
-                  )}
-                </div>
-                <p className="text-[12.5px] font-medium text-[#182436] leading-[17px] mt-0.5">
-                  {item.body}
-                </p>
-                <p className="text-[11.5px] font-semibold text-[#4e5e75] mt-1">
-                  {item.time}
-                </p>
-              </button>
-            ))}
-          </div>
-
-          <div className="px-[16px] pb-[14px] pt-[4px]">
-            <button
-              type="button"
-              onClick={() => onNavigateTab("requests")}
-              className="text-[12px] font-bold text-[#8cc7ff] hover:text-white transition-colors cursor-pointer"
-            >
-              {t("View all notifications »", "عرض كل الإشعارات »")}
-            </button>
-          </div>
-        </aside>
+        {/* RIGHT COLUMN: SHARED LIVE UPDATES PANEL (#061529) */}
+        <ProviderLiveUpdatesPanel onAction={() => onNavigateTab("requests")} />
       </div>
 
       {/* Initiate Offer Modal (Cycle B) */}
