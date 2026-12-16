@@ -1475,6 +1475,72 @@ export function ProviderRfqDetailOfferComposer({
                   )}
                 </div>
 
+                {/* Benchmark · Best available rate (Figma 1716:14947 EN + AR) */}
+                {localOffers.length > 0 && !isSelectedExecution && (
+                  <div className="bg-gradient-to-r from-[#0c2340] to-[#14305a] border border-[#9cc2ff59] rounded-[14px] px-[20px] py-[18px] shadow-[0px_10px_24px_0px_#050f242e] flex flex-col gap-[10px] w-full">
+                    <div className="flex flex-wrap items-center gap-[8px] w-full">
+                      <img
+                        src={providerRfqAsset("icon-info-light.svg")}
+                        alt=""
+                        className="size-[16px] shrink-0"
+                      />
+                      <span className="font-bold text-[11px] tracking-[0.66px] text-[#9cc2ff]">
+                        {t(
+                          "BEST AVAILABLE RATE · SHARED BY Spider",
+                          "أفضل سعر متاح · من Spider"
+                        )}
+                      </span>
+                      <span className="font-medium text-[12px] text-[#c9d6e8]">
+                        {t("Today, 14:20", "اليوم، 14:20")}
+                      </span>
+                    </div>
+
+                    <p className="font-extrabold text-[20px] sm:text-[22px] leading-[1.2] text-white">
+                      {t(
+                        "Best Available Rate — USD 3,850",
+                        "أفضل سعر متاح — USD 3,850"
+                      )}
+                    </p>
+
+                    <p className="font-semibold text-[14px] text-[#dce5f0]">
+                      {t(
+                        `Direct · ${rfq.origin.replace(" Port", "")} → ${rfq.destination.replace(" Port", "")} · 18 days`,
+                        `مباشر · ${rfq.origin.replace("ميناء ", "")} ← ${rfq.destination.replace("ميناء ", "")} · 18 يومًا`
+                      )}
+                    </p>
+
+                    <div className="flex flex-wrap gap-[6px]">
+                      <span className="bg-[#ffffff24] border border-[#ffffff33] rounded-[8px] px-[10px] py-[5px] font-semibold text-[13px] text-white">
+                        {t("All-in freight", "شحن شامل")}
+                      </span>
+                      <span className="bg-[#ffffff24] border border-[#ffffff33] rounded-[8px] px-[10px] py-[5px] font-semibold text-[13px] text-white">
+                        {t(
+                          "Includes origin THC",
+                          "يشمل رسوم المناولة في ميناء الشحن"
+                        )}
+                      </span>
+                    </div>
+
+                    <div className="border-t border-[#ffffff24] pt-[10px] flex flex-wrap items-center justify-between gap-[12px] w-full">
+                      <p className="font-medium text-[13px] text-[#dce5f0]">
+                        {t(
+                          `Your latest offer is ${localOffers[0].currency || "USD"} ${localOffers[0].totalPrice.toLocaleString("en-US")} (Offer #${localOffers.length}).`,
+                          `آخر عرض قدّمته ${localOffers[0].currency || "USD"} ${localOffers[0].totalPrice.toLocaleString("en-US")} (العرض رقم ${localOffers.length}).`
+                        )}
+                      </p>
+                      {!isPricingLocked && (
+                        <button
+                          type="button"
+                          onClick={() => handleLoadExistingOffer(localOffers[0])}
+                          className="h-[40px] px-[20px] rounded-[8px] bg-[#0c2340] hover:bg-[#133258] border-[1.5px] border-[#1c375c] text-white font-bold text-[14px] cursor-pointer transition-colors shrink-0"
+                        >
+                          {t("Revise offer", "تعديل العرض")}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {localOffers.length === 0 ? (
                   <div className="bg-white/80 border border-[#d0d9e6] rounded-[14px] p-8 text-center flex flex-col items-center gap-3">
                     <p className="text-[14px] font-bold text-[#061426]">
