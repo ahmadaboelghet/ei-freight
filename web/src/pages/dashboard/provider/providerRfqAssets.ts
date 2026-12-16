@@ -9,3 +9,8 @@ export function providerRfqAsset(file: string): string {
   const base = import.meta.env.BASE_URL || "/";
   return `${base}spider/provider-rfq/${file}`;
 }
+
+export function providerDeskAsset(file: string): string {
+  const base = import.meta.env.BASE_URL || "/";
+  return `${base}spider/provider-desk/${file}`;
+}
