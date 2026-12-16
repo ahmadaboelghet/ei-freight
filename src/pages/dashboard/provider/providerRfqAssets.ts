@@ -19,3 +19,8 @@ export function providerAnalyticsAsset(file: string): string {
   const base = import.meta.env.BASE_URL || "/";
   return `${base}spider/provider-analytics/${file}`;
 }
+
+export function providerInitiateAsset(file: string): string {
+  const base = import.meta.env.BASE_URL || "/";
+  return `${base}spider/provider-initiate/${file}`;
+}

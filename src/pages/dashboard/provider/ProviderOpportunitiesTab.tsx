@@ -739,6 +739,10 @@ export function ProviderOpportunitiesTab({
       {showInitiateModal && (
         <ProviderInitiateOfferModal
           onClose={() => setShowInitiateModal(false)}
+          onSelectOfferType={(offerType) => {
+            setShowInitiateModal(false);
+            onNavigateTab(`initiate-offer&offerType=${offerType}`);
+          }}
           onSubmitted={(offerTitle) => {
             setToastMsg(
               t(
