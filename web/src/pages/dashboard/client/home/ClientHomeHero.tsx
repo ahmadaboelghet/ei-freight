@@ -93,63 +93,160 @@ function StageFolderCard({
         className={`absolute inset-x-[4.7px] top-[16.5px] bottom-[4.7px] bg-gradient-to-b rounded-b-[19px] rounded-te-[19px] rtl:rounded-tl-[19px] rtl:rounded-tr-none ltr:rounded-tr-[19px] ${palette.back}`}
       />
 
-      {/* Peeking Papers (Exact Figma art for Request & Quotation folders; hidden when count === 0) */}
-      {stage === "request" && count > 0 && (
-        <div className="absolute inset-x-0 top-[10px] h-[106px] pointer-events-none overflow-hidden">
-          <img
-            src={clientHomeAsset("paper1.svg")}
-            alt=""
-            className="absolute start-[14px] top-[20px] w-[78px] h-[96px] -rotate-9 transition-transform duration-200 group-hover:-translate-y-1.5"
-          />
-          <img
-            src={clientHomeAsset("paper2.svg")}
-            alt=""
-            className="absolute start-[34px] top-[19px] w-[78px] h-[96px] -rotate-4 transition-transform duration-200 group-hover:-translate-y-2"
-          />
-          <img
-            src={clientHomeAsset("paper3.svg")}
-            alt=""
-            className="absolute start-[52px] top-[21px] w-[78px] h-[96px] rotate-1 transition-transform duration-200 group-hover:-translate-y-2"
-          />
-          <img
-            src={clientHomeAsset("paper-client-requests.svg")}
-            alt=""
-            className="absolute start-[64px] top-[22px] w-[78px] h-[96px] rotate-6 transition-transform duration-200 group-hover:-translate-y-2.5"
-          />
-        </div>
-      )}
+      {/* Dynamic Peeking Papers: 0 -> empty, 1 -> 1 sheet, 2 -> 2 sheets, 3 -> 3 sheets, 4+ -> 4 sheets */}
+      {(() => {
+        const paperCount = Math.min(4, Math.max(0, count));
+        if (paperCount === 0) return null;
 
-      {stage === "quotation" && count > 0 && (
-        <div className="absolute inset-x-0 top-[10px] h-[106px] pointer-events-none overflow-hidden">
-          <div className="absolute start-[48px] top-[20px] w-[82px] h-[100px] -rotate-3 bg-white border border-[#e3e8ef] rounded-[8px] shadow-[0px_2.4px_7.9px_rgba(15,31,51,0.1)] p-[8px] transition-transform duration-200 group-hover:-translate-y-2">
-            <div className="flex items-center gap-[4px] mb-[6px]">
-              <span className="text-[10px] font-extrabold text-[#d69e2e] leading-none">
-                $
-              </span>
-              <span className="h-[4px] w-[26px] rounded-full bg-[#d69e2e]" />
+        const fanLayouts: Record<
+          1 | 2 | 3 | 4,
+          Array<{ pos: string; hover: string }>
+        > = {
+          1: [
+            {
+              pos: "start-[42px] sm:start-[58px] top-[20px] -rotate-[3deg]",
+              hover: "group-hover:-translate-y-2",
+            },
+          ],
+          2: [
+            {
+              pos: "start-[22px] sm:start-[32px] top-[20px] -rotate-[6deg]",
+              hover: "group-hover:-translate-y-1.5",
+            },
+            {
+              pos: "start-[54px] sm:start-[72px] top-[21px] rotate-[5deg]",
+              hover: "group-hover:-translate-y-2.5",
+            },
+          ],
+          3: [
+            {
+              pos: "start-[14px] sm:start-[20px] top-[21px] -rotate-[8deg]",
+              hover: "group-hover:-translate-y-1.5",
+            },
+            {
+              pos: "start-[40px] sm:start-[52px] top-[19px] -rotate-[2deg]",
+              hover: "group-hover:-translate-y-2",
+            },
+            {
+              pos: "start-[64px] sm:start-[84px] top-[22px] rotate-[6deg]",
+              hover: "group-hover:-translate-y-2.5",
+            },
+          ],
+          4: [
+            {
+              pos: "start-[10px] sm:start-[14px] top-[20px] -rotate-[9deg]",
+              hover: "group-hover:-translate-y-1.5",
+            },
+            {
+              pos: "start-[30px] sm:start-[40px] top-[19px] -rotate-[4deg]",
+              hover: "group-hover:-translate-y-2",
+            },
+            {
+              pos: "start-[50px] sm:start-[66px] top-[21px] rotate-[2deg]",
+              hover: "group-hover:-translate-y-2",
+            },
+            {
+              pos: "start-[68px] sm:start-[92px] top-[22px] rotate-[7deg]",
+              hover: "group-hover:-translate-y-2.5",
+            },
+          ],
+        };
+
+        const slots = fanLayouts[paperCount as 1 | 2 | 3 | 4];
+
+        if (stage === "request") {
+          const svgs = [
+            clientHomeAsset("paper-client-requests.svg"),
+            clientHomeAsset("paper3.svg"),
+            clientHomeAsset("paper2.svg"),
+            clientHomeAsset("paper1.svg"),
+          ];
+          // Always show the primary request paper on top (last slot), with backing papers behind it
+          const selectedSvgs = svgs.slice(0, paperCount).reverse();
+          return (
+            <div className="absolute inset-x-0 top-[10px] h-[106px] pointer-events-none overflow-hidden">
+              {slots.map((slot, idx) => (
+                <img
+                  key={idx}
+                  src={selectedSvgs[idx]}
+                  alt=""
+                  className={`absolute ${slot.pos} w-[78px] h-[96px] transition-transform duration-200 ${slot.hover}`}
+                />
+              ))}
             </div>
-            <div className="space-y-[4px] text-[6.3px] font-mono text-[#4a5870]">
-              <div className="flex items-center justify-between">
-                <span className="h-[3px] w-[24px] rounded-full bg-[#d9dfe8]" />
-                <span>1,250</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="h-[3px] w-[24px] rounded-full bg-[#d9dfe8]" />
-                <span>2,980</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="h-[3px] w-[24px] rounded-full bg-[#d9dfe8]" />
-                <span>1,650</span>
-              </div>
-            </div>
-            <div className="h-px bg-[#d5dce6] my-[4px]" />
-            <div className="flex items-center justify-between text-[6.5px] font-bold">
-              <span className="text-[#142033]">Total</span>
-              <span className="font-mono text-[#d69e2e]">$5,880</span>
-            </div>
+          );
+        }
+
+        const accentColor =
+          stage === "quotation"
+            ? "#d69e2e"
+            : stage === "active"
+            ? "#1fa37a"
+            : "#64748b";
+        const badgeGlyph =
+          stage === "quotation" ? "$" : stage === "active" ? "✓" : "■";
+
+        return (
+          <div className="absolute inset-x-0 top-[10px] h-[106px] pointer-events-none overflow-hidden">
+            {slots.map((slot, idx) => {
+              const isFront = idx === slots.length - 1;
+              return (
+                <div
+                  key={idx}
+                  className={`absolute ${slot.pos} w-[80px] h-[98px] bg-white border border-[#e3e8ef] rounded-[8px] shadow-[0px_2.4px_7.9px_rgba(15,31,51,0.12)] p-[8px] transition-transform duration-200 ${slot.hover}`}
+                >
+                  <div className="flex items-center gap-[4px] mb-[6px]">
+                    <span
+                      className="text-[9.5px] font-extrabold leading-none"
+                      style={{ color: accentColor }}
+                    >
+                      {badgeGlyph}
+                    </span>
+                    <span
+                      className="h-[4px] w-[26px] rounded-full"
+                      style={{ backgroundColor: accentColor }}
+                    />
+                  </div>
+                  {stage === "quotation" && isFront ? (
+                    <>
+                      <div className="space-y-[4px] text-[6.3px] font-mono text-[#4a5870]">
+                        <div className="flex items-center justify-between">
+                          <span className="h-[3px] w-[24px] rounded-full bg-[#d9dfe8]" />
+                          <span>1,250</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="h-[3px] w-[24px] rounded-full bg-[#d9dfe8]" />
+                          <span>2,980</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="h-[3px] w-[24px] rounded-full bg-[#d9dfe8]" />
+                          <span>1,650</span>
+                        </div>
+                      </div>
+                      <div className="h-px bg-[#d5dce6] my-[4px]" />
+                      <div className="flex items-center justify-between text-[6.5px] font-bold">
+                        <span className="text-[#142033]">Total</span>
+                        <span className="font-mono text-[#d69e2e]">$5,880</span>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="space-y-[5px]">
+                      <div className="h-[3.5px] w-[52px] rounded-full bg-[#d9dfe8]" />
+                      <div className="h-[3.5px] w-[42px] rounded-full bg-[#e4e9f0]" />
+                      <div className="h-[3.5px] w-[48px] rounded-full bg-[#d9dfe8]" />
+                      <div className="h-px bg-[#e3e8ef] my-[4px]" />
+                      <div
+                        className="h-[4px] w-[30px] rounded-full opacity-75"
+                        style={{ backgroundColor: accentColor }}
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Frosted Glass Front Pocket */}
       <div

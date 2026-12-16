@@ -935,26 +935,46 @@ export function NewRequestManualAndPackingForm({
                             : t("Destination seaport(s)", "ميناء / موانئ الوصول")}{" "}
                           *
                         </label>
-                        <PortAirportPicker
-                          countryCode={draft.destinationCountry}
-                          countryEnName={destCountryObj?.en}
-                          locationType={destLocType}
-                          value={draft.destinationLocation}
-                          onChange={(val, codes) => {
-                            onUpdate("destinationLocation", val);
-                            if (codes) onUpdate("destinationCodes", codes);
-                          }}
-                          placeholder={
-                            draft.destinationType === "address"
-                              ? t("Type city or final delivery address…", "اكتب المدينة أو عنوان التسليم النهائي…")
-                              : destLocType === "airport"
-                              ? t("Search airports in selected country…", "ابحث في مطارات الدولة المختارة…")
-                              : t("Search seaports in selected country…", "ابحث في موانئ الدولة المختارة…")
-                          }
-                          hasError={hasError("destinationLocation")}
-                          multiSelect={draft.destinationType !== "address" && destLocType !== "city"}
-                          maxSelections={3}
-                        />
+                        {draft.destinationType === "address" ? (
+                          <input
+                            type="text"
+                            value={draft.destinationLocation}
+                            onChange={(e) => {
+                              onUpdate("destinationLocation", e.target.value);
+                              onUpdate("destinationCodes", []);
+                            }}
+                            placeholder={t(
+                              "Enter full delivery address, warehouse or city…",
+                              "اكتب عنوان التسليم النهائي أو المخزن أو المدينة…"
+                            )}
+                            className={`w-full h-[38px] px-3 rounded-[8px] border text-[13px] font-semibold text-[#061426] placeholder:font-medium placeholder:text-[#64748b] focus:outline-none bg-white transition-colors ${
+                              hasError("destinationLocation")
+                                ? "border-rose-500 bg-rose-50/40"
+                                : "border-[#c9d5e6] focus:border-[#0062e6]"
+                            }`}
+                          />
+                        ) : (
+                          <PortAirportPicker
+                            countryCode={draft.destinationCountry}
+                            countryEnName={destCountryObj?.en}
+                            locationType={destLocType}
+                            value={draft.destinationLocation}
+                            onChange={(val, codes) => {
+                              onUpdate("destinationLocation", val);
+                              if (codes) onUpdate("destinationCodes", codes);
+                            }}
+                            placeholder={
+                              destLocType === "airport"
+                                ? t("Search airports in selected country…", "ابحث في مطارات الدولة المختارة…")
+                                : destLocType === "city"
+                                ? t("Search city / hub in selected country…", "ابحث عن المدينة / نقطة الوصول…")
+                                : t("Search seaports in selected country…", "ابحث في موانئ الدولة المختارة…")
+                            }
+                            hasError={hasError("destinationLocation")}
+                            multiSelect={destLocType !== "city"}
+                            maxSelections={3}
+                          />
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1012,8 +1032,8 @@ export function NewRequestManualAndPackingForm({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="sm:col-span-1">
+              <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_136px_168px] gap-3 sm:gap-4">
+                <div className="min-w-0">
                   <label className="block text-[12px] font-bold text-[#061426] mb-1">
                     {t("Commodity description", "وصف البضاعة")} *
                   </label>
@@ -1030,8 +1050,8 @@ export function NewRequestManualAndPackingForm({
                   />
                 </div>
                 <div>
-                  <label className="block text-[12px] font-bold text-[#061426] mb-1">
-                    {t("HS Code (optional)", "رمز HS (اختياري)")}
+                  <label className="block text-[12px] font-bold text-[#061426] mb-1 whitespace-nowrap">
+                    {t("HS Code", "رمز HS")}
                   </label>
                   <input
                     type="text"
@@ -1042,14 +1062,14 @@ export function NewRequestManualAndPackingForm({
                   />
                 </div>
                 <div>
-                  <label className="block text-[12px] font-bold text-[#061426] mb-1">
-                    {t("Cargo Ready Date (CRD)", "تاريخ جاهزية البضاعة")}
+                  <label className="block text-[12px] font-bold text-[#061426] mb-1 whitespace-nowrap">
+                    {t("Cargo Ready Date", "تاريخ الجاهزية")}
                   </label>
                   <input
                     type="date"
                     value={draft.cargoReadyDate}
                     onChange={(e) => onUpdate("cargoReadyDate", e.target.value)}
-                    className="w-full h-[38px] px-3 rounded-[8px] border border-[#c9d5e6] focus:border-[#0062e6] focus:outline-none text-[13px] font-semibold text-[#061426]"
+                    className="w-full h-[38px] px-2.5 rounded-[8px] border border-[#c9d5e6] focus:border-[#0062e6] focus:outline-none text-[13px] font-semibold text-[#061426]"
                   />
                 </div>
               </div>
