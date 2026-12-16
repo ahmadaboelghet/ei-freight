@@ -113,7 +113,7 @@ function WhatHappensNextCard({
       title: t("You submit", "تُرسل العرض"),
       desc: t(
         "Your offer goes to Spider, not directly to clients.",
-        "يصل عرضك إلى Spider أولًا، وليس مباشرة إلى العملاء."
+        "يصل عرضك إلى Spider وليس إلى العملاء مباشرة."
       ),
     },
     {
@@ -122,7 +122,7 @@ function WhatHappensNextCard({
       title: t("Admin review", "مراجعة الإدارة"),
       desc: t(
         "Our team checks it and may ask for changes.",
-        "يراجعه فريقنا وقد يطلب تعديلات قبل النشر."
+        "يراجعه فريقنا وقد يطلب تعديلات."
       ),
     },
     {
@@ -131,16 +131,16 @@ function WhatHappensNextCard({
       title: t("Client matching", "مطابقة العملاء"),
       desc: t(
         "Approved offers go to clients whose shipping preferences fit.",
-        "تُرسل العروض المعتمدة للعملاء المطابقين لتفضيلات الشحن."
+        "تُرسل العروض المعتمدة إلى العملاء الذين تناسبهم تفضيلات الشحن."
       ),
     },
     {
       num: "4",
       active: false,
-      title: t("Client response", "استجابة العميل"),
+      title: t("Client response", "رد العميل"),
       desc: t(
         "Interested clients reply through Spider.",
-        "يرد العملاء المهتمون من خلال Spider."
+        "يرد العملاء المهتمون عبر Spider."
       ),
     },
   ];
@@ -407,7 +407,7 @@ export function ProviderInitiateOfferView({
       setSoError(
         t(
           "Enter the S/O number to submit this offer for review.",
-          "أدخل رقم S/O لتقديم هذا العرض للمراجعة."
+          "أدخل رقم أمر الشحن (S/O) لإرسال العرض للمراجعة."
         )
       );
       return;
@@ -578,17 +578,17 @@ export function ProviderInitiateOfferView({
       {/* Route row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-[14px] w-full">
         <GlassInputField
-          label={t("Origin country", "دولة المنشأ")}
+          label={t("Origin country", "بلد المنشأ")}
           value={originCountry}
           onChange={setOriginCountry}
         />
         <GlassInputField
-          label={t("Port of loading", "ميناء الشحن")}
+          label={t("Port of loading", "ميناء التحميل")}
           value={portOfLoading}
           onChange={setPortOfLoading}
         />
         <GlassInputField
-          label={t("Destination country", "دولة الوجهة")}
+          label={t("Destination country", "بلد الوجهة")}
           value={destinationCountry}
           onChange={setDestinationCountry}
         />
@@ -607,7 +607,7 @@ export function ProviderInitiateOfferView({
           onChange={setVesselName}
           helper={t(
             "Providing the vessel name will make your offer more credible.",
-            "إضافة اسم السفينة يزيد من موثوقية عرضك."
+            "إضافة اسم السفينة تعزز مصداقية عرضك."
           )}
         />
       </div>
@@ -625,7 +625,7 @@ export function ProviderInitiateOfferView({
 
       <div className="w-full sm:max-w-[486px]">
         <GlassInputField
-          label={t("S/O Number", "رقم S/O")}
+          label={t("S/O Number", "رقم أمر الشحن (S/O)")}
           value={soNumber}
           onChange={(val) => {
             setSoNumber(val);
@@ -636,7 +636,7 @@ export function ProviderInitiateOfferView({
             !soError
               ? t(
                   "Required to submit for review. Visible to the Spider team only.",
-                  "مطلوب للتقديم للمراجعة. مرئي لفريق Spider فقط."
+                  "مطلوب لإرسال العرض للمراجعة. يظهر لفريق Spider فقط."
                 )
               : undefined
           }
@@ -826,14 +826,14 @@ export function ProviderInitiateOfferView({
               onClick={onBackToDesk}
               className="h-[40px] px-[24px] rounded-[8px] bg-[#0062e6] hover:bg-[#0052c2] text-white font-bold text-[14px] cursor-pointer transition-colors"
             >
-              {t("Back to desk", "العودة لمكتب الفرص")}
+              {t("Back to desk", "العودة إلى فرص التسعير")}
             </button>
             <button
               type="button"
               onClick={() => setSubmittedSummary(null)}
               className="h-[40px] px-[24px] rounded-[8px] bg-[#f59e0b] hover:bg-[#d97706] text-[#061529] font-bold text-[14px] cursor-pointer transition-colors"
             >
-              {t("+ Initiate another offer", "+ تقديم عرض آخر")}
+              {t("+ Initiate another offer", "+ بدء عرض آخر")}
             </button>
           </div>
         </div>
@@ -1664,7 +1664,7 @@ export function ProviderInitiateOfferView({
               onClick={handleSaveDraft}
               className="h-[40px] px-[24px] rounded-[8px] bg-[#0062e6] hover:bg-[#0052c2] text-white font-bold text-[14px] cursor-pointer transition-colors"
             >
-              {t("Save draft", "حفظ المسودة")}
+              {t("Save draft", "حفظ كمسودة")}
             </button>
             <button
               type="button"
@@ -1673,10 +1673,10 @@ export function ProviderInitiateOfferView({
               className="h-[40px] px-[24px] rounded-[8px] bg-[#f59e0b] hover:bg-[#d97706] disabled:opacity-60 text-[#061529] font-bold text-[14px] cursor-pointer transition-colors"
             >
               {submitting
-                ? t("Submitting…", "جاري التقديم…")
+                ? t("Submitting…", "جاري الإرسال…")
                 : offerType === "price_list"
-                ? t("Submit price list", "تقديم قائمة الأسعار")
-                : t("Submit for review", "تقديم للمراجعة")}
+                ? t("Submit price list", "إرسال قائمة الأسعار")
+                : t("Submit for review", "إرسال للمراجعة")}
             </button>
           </div>
         </>
