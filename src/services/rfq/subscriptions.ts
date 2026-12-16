@@ -83,6 +83,50 @@ export function subscribeToRfqs(
 }
 
 /**
+ * Real-time scoped listener for Provider RFQs.
+ * Queries ONLY documents where `dispatchedProviders` contains one of the provider's
+ * IDs (`array-contains-any`, max 10 IDs) so providers never download un-dispatched
+ * RFQs or trigger collection-wide reads / seeding.
+ */
+export function subscribeToProviderRfqs(
+  providerIds: string[],
+  onUpdate: (rfqs: RfqRecord[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const uniqueIds = Array.from(new Set(providerIds.filter(Boolean))).slice(0, 10);
+  if (uniqueIds.length === 0) {
+    onUpdate([]);
+    return () => {};
+  }
+
+  const q = query(
+    collection(db, "rfqs"),
+    where("dispatchedProviders", "array-contains-any", uniqueIds),
+    limit(50)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const data: RfqRecord[] = [];
+      snapshot.forEach((d) => {
+        data.push(d.data() as RfqRecord);
+      });
+      data.sort(
+        (a, b) =>
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+      onUpdate(data);
+    },
+    (err) => {
+      console.warn("[EI Freight Firestore] subscribeToProviderRfqs error:", err);
+      if (onError) onError(err);
+      onUpdate([]);
+    }
+  );
+}
+
+/**
  * Real-time listener for Clients collection merged with live Firebase Auth
  * registered users whose role === "client".
  */
