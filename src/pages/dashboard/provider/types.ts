@@ -34,6 +34,21 @@ export interface ProviderQuoteDetail {
   carrierNotes?: string;
   submittedAt?: string;
   status: "active" | "selected" | "declined";
+  offerVersion?: number;
+  submittedAgainstVersion?: number;
+  reconfirmedVersion?: number;
+  reconfirmedAt?: string;
+  revisionStatus?: "pending_reconfirmation" | "reconfirmed" | "updated";
+  history?: Array<{
+    version: number;
+    price: number;
+    currency: string;
+    arrivalPort: string;
+    transitDays: number;
+    metaEn: string;
+    metaAr: string;
+    isCurrent?: boolean;
+  }>;
 }
 
 export interface ProviderRfqContainerSpec {
@@ -76,6 +91,20 @@ export interface ProviderMatchedRfq {
   deadlineDays: number;
   finalCallClosed?: boolean;
   finalCallLockLabel?: string;
+  versionNumber?: number;
+  amendment?: {
+    publishedAtEn: string;
+    publishedAtAr: string;
+    changedFields: Array<{
+      fieldEn: string;
+      fieldAr: string;
+      previousEn: string;
+      previousAr: string;
+      updatedEn: string;
+      updatedAr: string;
+      type?: "modified" | "added";
+    }>;
+  };
   tracking?: {
     status: "scheduled" | "departed" | "arrived";
     atdOrEtd: string;

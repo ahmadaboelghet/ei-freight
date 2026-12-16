@@ -20,6 +20,14 @@ import {
 } from "./types";
 import { providerRfqAsset } from "./providerRfqAssets";
 import { ProviderRfqSummaryModal } from "./ProviderRfqSummaryModal";
+import {
+  RequestUpdateCard,
+  OfferRevisionBadge,
+  ReconfirmOfferDialog,
+  ReviewUpdatedOfferDialog,
+  OfferHistoryDialog,
+  RequestVersionHistoryDialog,
+} from "./ProviderRequestAmendmentModals";
 
 const CURRENCIES = ["USD", "EUR", "EGP", "AED", "SAR"] as const;
 
@@ -298,6 +306,22 @@ export function ProviderRfqDetailOfferComposer({
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [copySuccess, setCopySuccess] = useState(false);
   const [showSummaryModal, setShowSummaryModal] = useState(false);
+  const [reconfirmTarget, setReconfirmTarget] = useState<{
+    offer: ProviderQuoteDetail;
+    indexNum: number;
+  } | null>(null);
+  const [historyTarget, setHistoryTarget] = useState<{
+    offer: ProviderQuoteDetail;
+    indexNum: number;
+  } | null>(null);
+  const [showRequestVersionHistory, setShowRequestVersionHistory] =
+    useState(false);
+  const [pendingAmendedSubmit, setPendingAmendedSubmit] = useState<{
+    payload: ProviderQuoteDetail;
+    prevOffer: ProviderQuoteDetail;
+    indexNum: number;
+    changes: Array<{ field: string; previous: string; updated: string }>;
+  } | null>(null);
 
   // Re-sync when switching RFQs
   useEffect(() => {
@@ -313,6 +337,10 @@ export function ProviderRfqDetailOfferComposer({
     );
     setExpandedOfferId(initialOffers[0]?.id || null);
     setWasWithdrawnBanner(false);
+    setReconfirmTarget(null);
+    setHistoryTarget(null);
+    setShowRequestVersionHistory(false);
+    setPendingAmendedSubmit(null);
 
     setEditingOfferId(rfq.quote?.id || null);
     setRoutingType(rfq.quote?.routingType || "direct");
@@ -524,6 +552,67 @@ export function ProviderRfqDetailOfferComposer({
     showToast(t("Offer withdrawn.", "تم سحب العرض."));
   };
 
+  const handleConfirmReconfirm = async () => {
+    if (!reconfirmTarget) return;
+    const reqVer = rfq.versionNumber || 2;
+    const updatedOffer: ProviderQuoteDetail = {
+      ...reconfirmTarget.offer,
+      revisionStatus: "reconfirmed",
+      reconfirmedVersion: reqVer,
+      reconfirmedAt: new Date().toISOString(),
+      submittedAgainstVersion: reqVer,
+    };
+    setLocalOffers((prev) =>
+      prev.map((o) => (o.id === updatedOffer.id ? updatedOffer : o))
+    );
+    setReconfirmTarget(null);
+    try {
+      await onSubmitQuote(rfq.id, updatedOffer);
+    } catch {
+      // Demo/local fallback already updated localOffers
+    }
+    showToast(
+      t(
+        `Offer #${String(reconfirmTarget.indexNum).padStart(2, "0")} reconfirmed for Request V${String(reqVer).padStart(2, "0")}.`,
+        `تمت إعادة تأكيد العرض #${String(reconfirmTarget.indexNum).padStart(2, "0")} للطلب V${String(reqVer).padStart(2, "0")}.`
+      )
+    );
+  };
+
+  const executeSubmitOffer = async (offerPayload: ProviderQuoteDetail) => {
+    setIsSubmitting(true);
+    try {
+      await onSubmitQuote(rfq.id, offerPayload);
+      setLocalOffers((prev) => [
+        offerPayload,
+        ...prev.filter((o) => o.id !== offerPayload.id),
+      ]);
+      setEditingOfferId(offerPayload.id || null);
+      setExpandedOfferId(offerPayload.id || null);
+      setWasWithdrawnBanner(false);
+      setPendingAmendedSubmit(null);
+      setViewMode("offers");
+      showToast(
+        offerPayload.revisionStatus === "updated"
+          ? t(
+              `Updated offer V${String(offerPayload.offerVersion || 2).padStart(2, "0")} submitted.`,
+              `تم إرسال العرض المُحدَّث V${String(offerPayload.offerVersion || 2).padStart(2, "0")}.`
+            )
+          : t("Offer submitted successfully.", "تم إرسال العرض بنجاح.")
+      );
+    } catch (err) {
+      console.error("Failed to submit offer:", err);
+      showToast(
+        t(
+          "Could not submit offer. Please try again.",
+          "تعذر إرسال العرض. حاول مرة أخرى."
+        )
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleSubmitOffer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isPricingLocked) return;
@@ -537,11 +626,16 @@ export function ProviderRfqDetailOfferComposer({
       return;
     }
 
-    setIsSubmitting(true);
     const usdDischarge = dischargeTotalsByCurrency["USD"] || 0;
     const usdAdditional = additionalChargesList
       .filter((c) => c.currency === primaryFreightCurrency)
       .reduce((acc, c) => acc + c.amount, 0);
+
+    const prevOffer = editingOfferId
+      ? localOffers.find((o) => o.id === editingOfferId)
+      : undefined;
+    const prevVersion = prevOffer?.offerVersion || 1;
+    const isAmendedEdit = Boolean(rfq.amendment && prevOffer);
 
     const offerPayload: ProviderQuoteDetail = {
       id: editingOfferId || `q-${Date.now()}`,
@@ -565,32 +659,101 @@ export function ProviderRfqDetailOfferComposer({
       carrierNotes: providerNotes.trim(),
       submittedAt: new Date().toISOString(),
       status: "active",
+      offerVersion: isAmendedEdit ? prevVersion + 1 : prevVersion,
+      submittedAgainstVersion: rfq.versionNumber || 1,
+      revisionStatus: isAmendedEdit ? "updated" : prevOffer?.revisionStatus,
+      history: prevOffer
+        ? [
+            {
+              version: isAmendedEdit ? prevVersion + 1 : prevVersion,
+              price: primaryFreightTotal + usdDischarge + usdAdditional,
+              currency: primaryFreightCurrency,
+              arrivalPort: arrivalPort || "Port Said",
+              transitDays: Math.max(1, parseInt(transitDays, 10) || 21),
+              metaEn: `Submitted for Request V${String(rfq.versionNumber || 2).padStart(2, "0")}`,
+              metaAr: `تم التقديم للطلب الإصدار ${String(rfq.versionNumber || 2).padStart(2, "0")}`,
+              isCurrent: true,
+            },
+            ...(prevOffer.history
+              ? prevOffer.history.map((h) => ({ ...h, isCurrent: false }))
+              : [
+                  {
+                    version: prevVersion,
+                    price: prevOffer.totalPrice,
+                    currency: prevOffer.currency || "USD",
+                    arrivalPort: prevOffer.arrivalPort || "Alexandria",
+                    transitDays: prevOffer.transitDays,
+                    metaEn: "Submitted against Request V01",
+                    metaAr: "مُقدَّم للطلب الإصدار 01",
+                    isCurrent: false,
+                  },
+                ]),
+          ]
+        : undefined,
     };
 
-    try {
-      await onSubmitQuote(rfq.id, offerPayload);
-      setLocalOffers((prev) => [
-        offerPayload,
-        ...prev.filter((o) => o.id !== offerPayload.id),
-      ]);
-      setEditingOfferId(offerPayload.id || null);
-      setExpandedOfferId(offerPayload.id || null);
-      setWasWithdrawnBanner(false);
-      setViewMode("offers");
-      showToast(
-        t("Offer submitted successfully.", "تم إرسال العرض بنجاح.")
-      );
-    } catch (err) {
-      console.error("Failed to submit offer:", err);
-      showToast(
-        t(
-          "Could not submit offer. Please try again.",
-          "تعذر إرسال العرض. حاول مرة أخرى."
-        )
-      );
-    } finally {
-      setIsSubmitting(false);
+    if (isAmendedEdit && prevOffer) {
+      const changes: Array<{ field: string; previous: string; updated: string }> = [];
+      if (prevOffer.totalPrice !== offerPayload.totalPrice) {
+        changes.push({
+          field: t("Total Price", "السعر الإجمالي"),
+          previous: `${prevOffer.currency || "USD"} ${prevOffer.totalPrice.toLocaleString()}`,
+          updated: `${offerPayload.currency || "USD"} ${offerPayload.totalPrice.toLocaleString()}`,
+        });
+      }
+      if ((prevOffer.arrivalPort || "") !== (offerPayload.arrivalPort || "")) {
+        changes.push({
+          field: t("Arrival Port", "ميناء الوصول"),
+          previous: prevOffer.arrivalPort || "—",
+          updated: offerPayload.arrivalPort || "—",
+        });
+      }
+      if ((prevOffer.departurePort || "") !== (offerPayload.departurePort || "")) {
+        changes.push({
+          field: t("Departure Port", "ميناء المغادرة"),
+          previous: prevOffer.departurePort || "—",
+          updated: offerPayload.departurePort || "—",
+        });
+      }
+      if (prevOffer.transitDays !== offerPayload.transitDays) {
+        changes.push({
+          field: t("Transit Days", "أيام العبور"),
+          previous: `${prevOffer.transitDays} ${t("days", "يوم")}`,
+          updated: `${offerPayload.transitDays} ${t("days", "يوم")}`,
+        });
+      }
+      if (prevOffer.validUntil !== offerPayload.validUntil) {
+        changes.push({
+          field: t("Offer Valid Until", "صالح حتى"),
+          previous: prevOffer.validUntil || "—",
+          updated: offerPayload.validUntil || "—",
+        });
+      }
+      if ((prevOffer.carrierNotes || "") !== (offerPayload.carrierNotes || "")) {
+        changes.push({
+          field: t("Notes", "ملاحظات"),
+          previous: prevOffer.carrierNotes || "—",
+          updated: offerPayload.carrierNotes || "—",
+        });
+      }
+      if (changes.length === 0) {
+        changes.push({
+          field: t("Offer Revision", "تحديث العرض"),
+          previous: `V${String(prevVersion).padStart(2, "0")}`,
+          updated: `V${String(prevVersion + 1).padStart(2, "0")}`,
+        });
+      }
+      const idx = localOffers.findIndex((o) => o.id === prevOffer.id);
+      setPendingAmendedSubmit({
+        payload: offerPayload,
+        prevOffer,
+        indexNum: idx >= 0 ? idx + 1 : 1,
+        changes,
+      });
+      return;
     }
+
+    await executeSubmitOffer(offerPayload);
   };
 
   const handleAddOtherCharge = () => {
@@ -920,6 +1083,13 @@ export function ProviderRfqDetailOfferComposer({
                   : t("Copy request summary", "نسخ ملخص الطلب")}
               </button>
             </div>
+
+            {rfq.amendment && (
+              <RequestUpdateCard
+                rfq={rfq}
+                onOpenVersionHistory={() => setShowRequestVersionHistory(true)}
+              />
+            )}
 
             {/* Route Intelligence Glass Card */}
             <div
@@ -1573,13 +1743,14 @@ export function ProviderRfqDetailOfferComposer({
                                     ? "NVOCC"
                                     : t("Liner", "خط ملاحي")}
                                 </p>
-                                <span
-                                  className={`mt-1.5 inline-flex items-center gap-[6px] px-[10px] py-[2px] rounded-full text-[10.5px] font-bold uppercase tracking-[0.6px] ${
-                                    isWin
-                                      ? "bg-[#e8f7ee] text-[#13734d]"
-                                      : "bg-[#f3ece7] text-[#6e523f]"
-                                  }`}
-                                >
+                                <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                                  <span
+                                    className={`inline-flex items-center gap-[6px] px-[10px] py-[2px] rounded-full text-[10.5px] font-bold uppercase tracking-[0.6px] ${
+                                      isWin
+                                        ? "bg-[#e8f7ee] text-[#13734d]"
+                                        : "bg-[#f3ece7] text-[#6e523f]"
+                                    }`}
+                                  >
                                   <span
                                     className={`w-[5px] h-[5px] ${
                                       isWin ? "bg-[#1f9d55]" : "bg-[#c4a28b]"
@@ -1588,7 +1759,21 @@ export function ProviderRfqDetailOfferComposer({
                                   {isWin
                                     ? t("SELECTED", "مختار")
                                     : t("SUBMITTED", "تم التقديم")}
-                                </span>
+                                  </span>
+                                  <OfferRevisionBadge
+                                    revisionStatus={
+                                      offer.revisionStatus ||
+                                      (rfq.amendment
+                                        ? "pending_reconfirmation"
+                                        : undefined)
+                                    }
+                                    version={
+                                      offer.offerVersion ||
+                                      rfq.versionNumber ||
+                                      2
+                                    }
+                                  />
+                                </div>
                               </div>
                             </div>
 
@@ -1714,6 +1899,24 @@ export function ProviderRfqDetailOfferComposer({
 
                               {!isPricingLocked && (
                                 <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                                  {(offer.revisionStatus ||
+                                    (rfq.amendment
+                                      ? "pending_reconfirmation"
+                                      : undefined)) ===
+                                    "pending_reconfirmation" && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setReconfirmTarget({
+                                          offer,
+                                          indexNum: offerNum,
+                                        })
+                                      }
+                                      className="h-[36px] px-4 rounded-[8px] bg-[#061529] hover:bg-[#0d2444] text-[13px] font-bold text-white cursor-pointer"
+                                    >
+                                      {t("Reconfirm Offer", "إعادة تأكيد العرض")}
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     onClick={() => handleLoadExistingOffer(offer)}
@@ -1721,6 +1924,24 @@ export function ProviderRfqDetailOfferComposer({
                                   >
                                     {t("Edit Offer", "تعديل العرض")}
                                   </button>
+                                  {(rfq.amendment ||
+                                    (offer.offerVersion &&
+                                      offer.offerVersion > 1) ||
+                                    (offer.history &&
+                                      offer.history.length > 0)) && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setHistoryTarget({
+                                          offer,
+                                          indexNum: offerNum,
+                                        })
+                                      }
+                                      className="h-[36px] px-4 rounded-[8px] bg-white border border-[#aabacf] hover:border-[#061529] text-[13px] font-bold text-[#061426] cursor-pointer"
+                                    >
+                                      {t("Offer history", "سجل العرض")}
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -2614,6 +2835,44 @@ export function ProviderRfqDetailOfferComposer({
           rfq={rfq}
           containerRows={containerRows}
           onClose={() => setShowSummaryModal(false)}
+        />
+      )}
+
+      {reconfirmTarget && (
+        <ReconfirmOfferDialog
+          offerIndex={reconfirmTarget.indexNum}
+          requestVersion={rfq.versionNumber || 2}
+          onCancel={() => setReconfirmTarget(null)}
+          onConfirm={handleConfirmReconfirm}
+        />
+      )}
+
+      {pendingAmendedSubmit && (
+        <ReviewUpdatedOfferDialog
+          offerIndex={pendingAmendedSubmit.indexNum}
+          prevVersion={pendingAmendedSubmit.prevOffer.offerVersion || 1}
+          nextVersion={pendingAmendedSubmit.payload.offerVersion || 2}
+          requestVersion={rfq.versionNumber || 2}
+          changes={pendingAmendedSubmit.changes}
+          onBackToEditing={() => setPendingAmendedSubmit(null)}
+          onSubmitUpdated={() =>
+            executeSubmitOffer(pendingAmendedSubmit.payload)
+          }
+        />
+      )}
+
+      {historyTarget && (
+        <OfferHistoryDialog
+          offerIndex={historyTarget.indexNum}
+          offer={historyTarget.offer}
+          onClose={() => setHistoryTarget(null)}
+        />
+      )}
+
+      {showRequestVersionHistory && (
+        <RequestVersionHistoryDialog
+          rfq={rfq}
+          onClose={() => setShowRequestVersionHistory(false)}
         />
       )}
     </div>
