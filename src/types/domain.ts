@@ -73,6 +73,15 @@ export interface RfqQuote {
   currency: string;
   transitDays: number;
   routingType: "direct" | "transit";
+  serviceType?: "liner" | "nvocc";
+  shippingLine?: string;
+  departurePort?: string;
+  arrivalPort?: string;
+  vesselName?: string;
+  etd?: string;
+  freeTimeDays?: number;
+  dischargeTotalsByCurrency?: Record<string, number>;
+  additionalCharges?: Array<{ label: string; currency: string; amount: number }>;
   validUntil: string;
   carrierNotes?: string;
   rating?: number;
