@@ -393,17 +393,21 @@ export function ProviderDashboard() {
     );
   }
 
+  // Full-bleed Figma Glass My Quotations (P5)
+  if (currentTab === "quotes") {
+    return (
+      <ProviderQuotationsTab
+        rfqs={displayRfqs}
+        onOpenQuote={handleOpenRfqComposer}
+        onNavigateTab={handleNavigateTab}
+      />
+    );
+  }
+
   return (
     <div className="max-w-[1440px] mx-auto px-4 sm:px-[32px] py-6 space-y-6">
       {currentTab === "analytics" && (
         <ProviderAnalyticsTab rfqs={displayRfqs} />
-      )}
-
-      {currentTab === "quotes" && (
-        <ProviderQuotationsTab
-          rfqs={displayRfqs}
-          onOpenQuote={handleOpenRfqComposer}
-        />
       )}
 
       {currentTab === "capabilities" && (
