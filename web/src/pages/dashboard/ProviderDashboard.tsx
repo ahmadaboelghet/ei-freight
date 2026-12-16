@@ -409,11 +409,14 @@ export function ProviderDashboard() {
     return <ProviderCapabilitiesTab companyName={providerCompany} />;
   }
 
+  // Full-bleed Figma Glass Analytics / Performance (P2)
+  if (currentTab === "analytics") {
+    return <ProviderAnalyticsTab rfqs={displayRfqs} />;
+  }
+
   return (
     <div className="max-w-[1440px] mx-auto px-4 sm:px-[32px] py-6 space-y-6">
-      {currentTab === "analytics" && (
-        <ProviderAnalyticsTab rfqs={displayRfqs} />
-      )}
+      <ProviderAnalyticsTab rfqs={displayRfqs} />
     </div>
   );
 }
