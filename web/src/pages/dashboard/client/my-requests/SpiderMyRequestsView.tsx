@@ -358,8 +358,9 @@ export function SpiderMyRequestsView({
             <img
               src={myRequestsAsset("mode-multimodal-strip.webp")}
               alt=""
-              loading="lazy"
+              loading="eager"
               decoding="async"
+              fetchPriority="high"
               className="w-full h-full object-cover object-center"
             />
             <div
