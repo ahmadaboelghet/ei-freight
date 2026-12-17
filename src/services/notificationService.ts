@@ -1,14 +1,20 @@
 /**
  * @file src/services/notificationService.ts
- * @description Unified real-time Firestore Notifications service for Client,
- *              Provider, and Admin/Operations roles across EI Freight / Spider.
- *              Matches the canonical `/notifications` collection schema used by
- *              both the web client and Firebase Cloud Functions.
+ * @description Unified real-time Notifications service for Client, Provider,
+ *              and Admin/Operations roles across EI Freight / Spider.
+ *
+ *  Security & Rules Architecture:
+ *    - Production notifications in `/notifications` are created EXCLUSIVELY on the server
+ *      by Cloud Functions (`allow create, delete: if false` in `firestore.rules`).
+ *    - Real Firebase Auth sessions (`Boolean(auth.currentUser)`) query ONLY UIDs allowed
+ *      by `firestore.rules`: `[auth.currentUser.uid]` (plus `"role:admin"` when the caller
+ *      has `admin` or `staff` role, permitted by `isAdminOrStaff()`).
+ *    - Unauthenticated Demo Persona sessions (`!auth.currentUser`) read/write against
+ *      `demoStore` in memory so they never trigger `PERMISSION_DENIED` on Firestore.
  */
 
 import { useCallback, useEffect, useState } from "react";
 import {
-  addDoc,
   collection,
   doc,
   limit,
@@ -18,7 +24,8 @@ import {
   updateDoc,
   where,
 } from "firebase/firestore";
-import { db } from "../config/firebase";
+import { auth, db } from "../config/firebase";
+import { demoStore } from "./rfq/demoStore";
 
 export type NotificationRecipientRole = "client" | "provider" | "admin" | "staff";
 
@@ -82,36 +89,19 @@ export function formatNotificationRelativeTime(ms: number): {
 }
 
 /**
- * Creates a single real-time notification document in Firestore `/notifications`.
- * Non-throwing so notification failures never block core business mutations.
+ * Records a notification in Demo Mode (`!auth.currentUser`).
+ * For authenticated Firebase sessions, notifications are created server-side by
+ * Cloud Functions (`allow create: if false` in `firestore.rules` prevents spoofing).
  */
 export async function createNotification(
   input: CreateNotificationInput
 ): Promise<void> {
   if (!input.recipientUid) return;
-  try {
-    await addDoc(collection(db, "notifications"), {
-      recipientUid: input.recipientUid,
-      ...(input.recipientRole ? { recipientRole: input.recipientRole } : {}),
-      type: input.type,
-      ...(input.entityId ? { entityId: input.entityId, shipmentId: input.entityId } : {}),
-      title: input.title,
-      titleAr: input.titleAr,
-      body: input.body,
-      bodyAr: input.bodyAr,
-      read: false,
-      isRead: false,
-      createdAt: serverTimestamp(),
-      createdAtIso: new Date().toISOString(),
-    });
-  } catch (err) {
-    console.warn("[notificationService] createNotification skipped:", err);
+  if (!auth.currentUser) {
+    demoStore.addNotification(input);
   }
 }
 
-/**
- * Broadcasts an operational notification to all Admin / Operations users.
- */
 export async function createAdminNotification(
   input: Omit<CreateNotificationInput, "recipientUid" | "recipientRole">
 ): Promise<void> {
@@ -123,12 +113,15 @@ export async function createAdminNotification(
 }
 
 /**
- * Marks a single notification read directly in Firestore.
+ * Marks a single notification read (in `demoStore` for Demo Mode, or Firestore
+ * updating strictly `['read', 'readAt']` as enforced by `firestore.rules`).
  */
 export async function markNotificationReadInFirestore(
   notificationId: string
 ): Promise<void> {
-  if (!notificationId || notificationId.startsWith("demo-") || notificationId.startsWith("lu-")) {
+  if (!notificationId) return;
+  if (!auth.currentUser || notificationId.startsWith("demo-") || notificationId.startsWith("lu-")) {
+    demoStore.markNotificationRead(notificationId);
     return;
   }
   try {
@@ -141,12 +134,14 @@ export async function markNotificationReadInFirestore(
   }
 }
 
-/**
- * Marks multiple notifications read in Firestore.
- */
 export async function markAllNotificationsReadInFirestore(
   notificationIds: string[]
 ): Promise<void> {
+  if (notificationIds.length === 0) return;
+  if (!auth.currentUser) {
+    demoStore.markNotificationsReadFor(notificationIds);
+    return;
+  }
   const realIds = notificationIds.filter(
     (id) => id && !id.startsWith("demo-") && !id.startsWith("lu-")
   );
@@ -157,9 +152,10 @@ export async function markAllNotificationsReadInFirestore(
 }
 
 /**
- * Subscribes to live notifications for one or more recipient UIDs
- * (e.g., a user's Firebase UID + role broadcast channel like `role:admin`,
- * or demo provider alias).
+ * Subscribes to live notifications:
+ *  - Demo Mode (`!auth.currentUser`): reactive in-memory `demoStore`
+ *  - Authenticated Firebase User: Firestore `notifications` queries strictly
+ *    matching `firestore.rules` (`request.auth.uid` or `isAdminOrStaff()`).
  */
 export function subscribeToRecipientNotifications(
   recipientUids: string[],
@@ -169,6 +165,12 @@ export function subscribeToRecipientNotifications(
   if (uniqueUids.length === 0) {
     onUpdate([]);
     return () => {};
+  }
+
+  if (!auth.currentUser) {
+    const pushDemo = () => onUpdate(demoStore.getNotifications(uniqueUids));
+    pushDemo();
+    return demoStore.subscribe(pushDemo);
   }
 
   const buckets = new Map<string, PlatformNotification[]>();
@@ -197,16 +199,22 @@ export function subscribeToRecipientNotifications(
         const list: PlatformNotification[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data() as Record<string, unknown>;
+          const titleEn = String(d.title || d.titleEn || "Notification");
+          const bodyEn = String(d.body || d.bodyEn || d.message || "");
           list.push({
             id: docSnap.id,
             recipientUid: String(d.recipientUid || uid),
             recipientRole: d.recipientRole as NotificationRecipientRole | undefined,
             type: String(d.type || "general"),
-            entityId: d.entityId ? String(d.entityId) : d.shipmentId ? String(d.shipmentId) : undefined,
-            title: String(d.title || "Notification"),
-            titleAr: String(d.titleAr || d.title || "إشعار"),
-            body: String(d.body || d.message || ""),
-            bodyAr: String(d.bodyAr || d.messageAr || d.body || ""),
+            entityId: d.entityId
+              ? String(d.entityId)
+              : d.shipmentId
+              ? String(d.shipmentId)
+              : undefined,
+            title: titleEn,
+            titleAr: String(d.titleAr || titleEn),
+            body: bodyEn,
+            bodyAr: String(d.bodyAr || d.messageAr || bodyEn),
             read: d.read === true || d.isRead === true,
             createdAtMs: extractTimestampMs(d.createdAt || d.createdAtIso),
           });
@@ -227,6 +235,7 @@ export function subscribeToRecipientNotifications(
 
 /**
  * React hook for real-time notifications across Provider and Admin/Staff UIs.
+ * Never mixes demo alias IDs into an authenticated Firebase user's query.
  */
 export function useRoleNotifications(params: {
   uid?: string | null;
@@ -235,17 +244,27 @@ export function useRoleNotifications(params: {
 }) {
   const { uid, role, companyName } = params;
   const [notifications, setNotifications] = useState<PlatformNotification[]>([]);
+  const isLiveAuth = Boolean(auth.currentUser);
 
   const recipientKey = (() => {
     const ids: string[] = [];
-    if (uid) ids.push(uid);
-    if (role === "admin" || role === "staff") {
-      ids.push(ADMIN_BROADCAST_UID);
-    }
-    if (role === "provider") {
-      const comp = (companyName || "").toLowerCase();
-      if (comp.includes("silkroute") || !uid) ids.push("provider-silkroute");
-      if (comp.includes("bluewave")) ids.push("provider-bluewave");
+    if (isLiveAuth && auth.currentUser?.uid) {
+      // Authenticated Firebase user: ONLY their own Auth UID (+ role:admin if admin/staff)
+      ids.push(auth.currentUser.uid);
+      if (role === "admin" || role === "staff") {
+        ids.push(ADMIN_BROADCAST_UID);
+      }
+    } else {
+      // Demo Mode (`!auth.currentUser`): use demo persona IDs against in-memory demoStore
+      if (uid) ids.push(uid);
+      if (role === "admin" || role === "staff") {
+        ids.push(ADMIN_BROADCAST_UID);
+      }
+      if (role === "provider") {
+        const comp = (companyName || "").toLowerCase();
+        if (comp.includes("silkroute") || !uid) ids.push("provider-silkroute");
+        if (comp.includes("bluewave")) ids.push("provider-bluewave");
+      }
     }
     return Array.from(new Set(ids)).join("|");
   })();
@@ -257,7 +276,7 @@ export function useRoleNotifications(params: {
       return;
     }
     return subscribeToRecipientNotifications(ids, setNotifications);
-  }, [recipientKey]);
+  }, [recipientKey, isLiveAuth]);
 
   const markOneRead = useCallback((notificationId: string) => {
     setNotifications((prev) =>

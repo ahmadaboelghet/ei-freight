@@ -143,6 +143,43 @@ export function AuthProvider({ children }: AuthProviderProps) {
     let active = true;
     let unsubscribe: (() => void) | null = null;
 
+    let profileUnsub: (() => void) | null = null;
+    let lastObservedStatus: string | undefined;
+
+    const attachProfileListener = async (fbUser: FirebaseUser) => {
+      profileUnsub?.();
+      profileUnsub = null;
+      try {
+        const [{ doc, onSnapshot }, { db }] = await Promise.all([
+          import("firebase/firestore"),
+          import("../config/firebase"),
+        ]);
+        if (!active) return;
+        profileUnsub = onSnapshot(
+          doc(db, "users", fbUser.uid),
+          async (snap) => {
+            if (!active || !snap.exists()) return;
+            const nextProfile = snap.data() as AppUser;
+            const prevStatus = lastObservedStatus;
+            lastObservedStatus = nextProfile.status;
+            // Force JWT token refresh whenever account status transitions (e.g. pending_approval -> approved)
+            // so Firestore Security Rules immediately see updated `request.auth.token.status`.
+            if (prevStatus && prevStatus !== nextProfile.status) {
+              try {
+                await fbUser.getIdToken(true);
+              } catch {
+                // Non-fatal token refresh error
+              }
+            }
+            if (active) setUser(nextProfile);
+          },
+          () => {}
+        );
+      } catch {
+        // Ignore if Firestore unavailable
+      }
+    };
+
     const startObserver = () => {
       if (observerStartedRef.current || !active) return;
       observerStartedRef.current = true;
@@ -155,11 +192,16 @@ export function AuthProvider({ children }: AuthProviderProps) {
             if (fbUser) {
               try {
                 const profile = await fetchUserProfile(fbUser.uid);
+                lastObservedStatus = profile?.status;
                 if (active) setUser(profile);
+                void attachProfileListener(fbUser);
               } catch {
                 if (active) setUser(null);
               }
             } else {
+              profileUnsub?.();
+              profileUnsub = null;
+              lastObservedStatus = undefined;
               setUser(null);
             }
             if (active) setLoading(false);
@@ -174,6 +216,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       startObserver();
       return () => {
         active = false;
+        profileUnsub?.();
         unsubscribe?.();
       };
     }
@@ -204,6 +247,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     return () => {
       active = false;
       cleanupWake();
+      profileUnsub?.();
       unsubscribe?.();
     };
   }, []);
@@ -235,6 +279,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       const { auth } = await loadFirebaseAuth();
       const current = auth.currentUser;
       if (!current) return null;
+      await current.getIdToken(true).catch(() => {});
       const profile = await fetchUserProfile(current.uid);
       if (profile) {
         setUser(profile);

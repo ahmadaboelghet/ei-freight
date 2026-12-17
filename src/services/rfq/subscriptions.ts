@@ -4,10 +4,18 @@
  *              Providers, Countries, and Locations in the EI Freight Platform.
  */
 
-import { collection, onSnapshot, query, where, limit } from "firebase/firestore";
-import { db } from "../../config/firebase";
-import { RfqRecord, ProactiveOfferRecord } from "../../types/domain";
+import {
+  collection,
+  collectionGroup,
+  onSnapshot,
+  query,
+  where,
+  limit,
+} from "firebase/firestore";
+import { auth, db } from "../../config/firebase";
+import { RfqRecord, RfqQuote, ProactiveOfferRecord } from "../../types/domain";
 import { seedFirestoreIfEmpty, INITIAL_SEEDED_RFQS } from "./seed";
+import { demoStore } from "./demoStore";
 import {
   ClientProfile,
   ProviderProfile,
@@ -29,6 +37,16 @@ export function subscribeToRfqs(
   onError?: (err: Error) => void,
   clientUid?: string
 ): () => void {
+  // Unauthenticated Demo Persona session: use isolated in-memory demoStore (zero Firestore reads)
+  if (!auth.currentUser) {
+    const pushDemo = () => {
+      const all = demoStore.getRfqs();
+      onUpdate(clientUid ? all.filter((r) => r.client === clientUid) : all);
+    };
+    pushDemo();
+    return demoStore.subscribe(pushDemo);
+  }
+
   if (clientUid) {
     const q = query(
       collection(db, "rfqs"),
@@ -56,23 +74,36 @@ export function subscribeToRfqs(
     );
   }
 
-  // Admin / Operations / Demo fallback: full collection
+  // Authenticated Admin / Operations session: merge `/rfqs` with `/rfqs/{id}/quotes` subcollection
+  // so Admin sees full unblinded carrier quotes while `/rfqs.quotes` holds only blinded client offers.
   seedFirestoreIfEmpty();
 
-  return onSnapshot(
+  let baseRfqs: RfqRecord[] = [];
+  const subQuotesByRfq = new Map<string, RfqQuote[]>();
+
+  const emitAdmin = () => {
+    const merged = baseRfqs.map((r) => {
+      const sub = subQuotesByRfq.get(r.id);
+      if (!sub || sub.length === 0) return r;
+      const byId = new Map<string, RfqQuote>();
+      for (const q of r.quotes || []) byId.set(q.id, q);
+      for (const sq of sub) byId.set(sq.id, sq);
+      return { ...r, quotes: Array.from(byId.values()) };
+    });
+    merged.sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+    onUpdate(merged);
+  };
+
+  const unsubRfqs = onSnapshot(
     collection(db, "rfqs"),
     (snapshot) => {
-      if (snapshot.empty) {
-        onUpdate(INITIAL_SEEDED_RFQS);
-        return;
-      }
-      const data: RfqRecord[] = [];
-      snapshot.forEach((d) => {
-        data.push(d.data() as RfqRecord);
-      });
-      // Sort newest first
-      data.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-      onUpdate(data);
+      baseRfqs = snapshot.empty
+        ? INITIAL_SEEDED_RFQS
+        : snapshot.docs.map((d) => d.data() as RfqRecord);
+      emitAdmin();
     },
     (err) => {
       console.warn("[EI Freight Firestore] subscribeToRfqs offline/fallback:", err);
@@ -80,13 +111,39 @@ export function subscribeToRfqs(
       onUpdate(INITIAL_SEEDED_RFQS);
     }
   );
+
+  const unsubAllQuotes = onSnapshot(
+    collectionGroup(db, "quotes"),
+    (snap) => {
+      subQuotesByRfq.clear();
+      snap.forEach((docSnap) => {
+        const rfqId = docSnap.ref.parent.parent?.id;
+        if (!rfqId) return;
+        const list = subQuotesByRfq.get(rfqId) || [];
+        list.push(docSnap.data() as RfqQuote);
+        subQuotesByRfq.set(rfqId, list);
+      });
+      emitAdmin();
+    },
+    () => {
+      // Non-fatal if collectionGroup index is still building
+    }
+  );
+
+  return () => {
+    unsubRfqs();
+    unsubAllQuotes();
+  };
 }
 
 /**
- * Real-time scoped listener for Provider RFQs.
- * Queries ONLY documents where `dispatchedProviders` contains one of the provider's
- * IDs (`array-contains-any`, max 10 IDs) so providers never download un-dispatched
- * RFQs or trigger collection-wide reads / seeding.
+ * Real-time Double-Blind scoped listener for Provider RFQs:
+ *  - Demo Mode (`!auth.currentUser`): reads blinded projections from `demoStore`.
+ *  - Live Authenticated Provider: queries `/providerRfqs` strictly with
+ *    `where("dispatchedProviders", "array-contains", auth.currentUser.uid)`
+ *    (100% provable to `firestore.rules`, zero client identity, zero rival quotes)
+ *    and merges ONLY the provider's own quotes from `collectionGroup("quotes")`
+ *    where `providerId == auth.currentUser.uid`.
  */
 export function subscribeToProviderRfqs(
   providerIds: string[],
@@ -99,24 +156,45 @@ export function subscribeToProviderRfqs(
     return () => {};
   }
 
-  const q = query(
-    collection(db, "rfqs"),
-    where("dispatchedProviders", "array-contains-any", uniqueIds),
+  if (!auth.currentUser) {
+    const pushDemo = () => onUpdate(demoStore.getProviderRfqs(uniqueIds));
+    pushDemo();
+    return demoStore.subscribe(pushDemo);
+  }
+
+  const liveUid = auth.currentUser.uid;
+  let blindRfqs: RfqRecord[] = [];
+  const ownQuotesByRfq = new Map<string, RfqQuote[]>();
+
+  const emitProvider = () => {
+    const merged = blindRfqs.map((r) => ({
+      ...r,
+      quotes: ownQuotesByRfq.get(r.id) || [],
+    }));
+    merged.sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+    onUpdate(merged);
+  };
+
+  const qRfq = query(
+    collection(db, "providerRfqs"),
+    where("dispatchedProviders", "array-contains", liveUid),
     limit(50)
   );
 
-  return onSnapshot(
-    q,
+  const unsubProj = onSnapshot(
+    qRfq,
     (snapshot) => {
-      const data: RfqRecord[] = [];
-      snapshot.forEach((d) => {
-        data.push(d.data() as RfqRecord);
-      });
-      data.sort(
-        (a, b) =>
-          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-      );
-      onUpdate(data);
+      blindRfqs = snapshot.docs.map((d) => ({
+        ...(d.data() as RfqRecord),
+        client: "blinded",
+        clientName: "Protected Client",
+        clientCompany: "Client identity protected",
+        quotes: [],
+      }));
+      emitProvider();
     },
     (err) => {
       console.warn("[EI Freight Firestore] subscribeToProviderRfqs error:", err);
@@ -124,6 +202,35 @@ export function subscribeToProviderRfqs(
       onUpdate([]);
     }
   );
+
+  const qOwnQuotes = query(
+    collectionGroup(db, "quotes"),
+    where("providerId", "==", liveUid),
+    limit(100)
+  );
+
+  const unsubOwnQuotes = onSnapshot(
+    qOwnQuotes,
+    (snap) => {
+      ownQuotesByRfq.clear();
+      snap.forEach((docSnap) => {
+        const rfqId = docSnap.ref.parent.parent?.id;
+        if (!rfqId) return;
+        const list = ownQuotesByRfq.get(rfqId) || [];
+        list.push(docSnap.data() as RfqQuote);
+        ownQuotesByRfq.set(rfqId, list);
+      });
+      emitProvider();
+    },
+    (err) => {
+      console.warn("[EI Freight Firestore] provider own quotes listener warning:", err);
+    }
+  );
+
+  return () => {
+    unsubProj();
+    unsubOwnQuotes();
+  };
 }
 
 /**
@@ -133,6 +240,11 @@ export function subscribeToProviderRfqs(
 export function subscribeToClients(
   onUpdate: (clients: ClientProfile[]) => void
 ): () => void {
+  if (!auth.currentUser) {
+    const pushDemo = () => onUpdate(demoStore.getClients());
+    pushDemo();
+    return demoStore.subscribe(pushDemo);
+  }
   let legacyClients: ClientProfile[] = [];
   let userClients: ClientProfile[] = [];
 
@@ -201,6 +313,11 @@ export function subscribeToClients(
 export function subscribeToProviders(
   onUpdate: (providers: ProviderProfile[]) => void
 ): () => void {
+  if (!auth.currentUser) {
+    const pushDemo = () => onUpdate(demoStore.getProviders());
+    pushDemo();
+    return demoStore.subscribe(pushDemo);
+  }
   let legacyProviders: ProviderProfile[] = [];
   let userProviders: ProviderProfile[] = [];
 
@@ -355,10 +472,16 @@ export function subscribeToProviderProactiveOffers(
     onUpdate([]);
     return () => {};
   }
+  if (!auth.currentUser) {
+    const pushDemo = () => onUpdate(demoStore.getProactiveOffers(providerId));
+    pushDemo();
+    return demoStore.subscribe(pushDemo);
+  }
+  const liveUid = auth.currentUser.uid;
   try {
     const q = query(
       collection(db, "provider_offers"),
-      where("providerId", "==", providerId),
+      where("providerId", "==", liveUid),
       limit(50)
     );
     return onSnapshot(

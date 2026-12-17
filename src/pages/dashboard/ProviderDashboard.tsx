@@ -100,7 +100,7 @@ function extractContainerSpecs(r: RfqRecord): ProviderRfqContainerSpec[] | undef
 }
 
 export function ProviderDashboard() {
-  const { user } = useAuth();
+  const { user, firebaseUser } = useAuth();
   const { t, isArabic } = useLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -115,15 +115,20 @@ export function ProviderDashboard() {
   const isSilkRoute = providerCompany.toLowerCase().includes("silkroute");
   const isBlueWave = providerCompany.toLowerCase().includes("bluewave");
   const currentProviderId =
+    firebaseUser?.uid ||
     user?.uid ||
     (isSilkRoute ? "provider-silkroute" : "provider-bluewave");
 
   const providerQueryIds = useMemo(() => {
+    // Live Firebase Auth user: strictly their own UID (never mix demo IDs into Firestore queries)
+    if (firebaseUser?.uid) {
+      return [firebaseUser.uid];
+    }
     const ids = [currentProviderId];
     if (isSilkRoute) ids.push("provider-silkroute");
     if (isBlueWave) ids.push("provider-bluewave");
     return Array.from(new Set(ids.filter(Boolean)));
-  }, [currentProviderId, isSilkRoute, isBlueWave]);
+  }, [firebaseUser?.uid, currentProviderId, isSilkRoute, isBlueWave]);
 
   // Subscribe ONLY to RFQs dispatched to this provider (indexed Firestore query, zero full-collection scan)
   useEffect(() => {
