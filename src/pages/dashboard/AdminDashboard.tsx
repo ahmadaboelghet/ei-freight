@@ -88,6 +88,7 @@ import { RfqRecord, RfqQuote, LifecycleStage, ShipmentMode, UserStatus } from ".
 import { clsx } from "clsx";
 import { AdminCommandCenterTab } from "./admin/AdminCommandCenterTab";
 import { AdminRfqPipelineTab } from "./admin/AdminRfqPipelineTab";
+import { AdminAnalyticsTab } from "./admin/AdminAnalyticsTab";
 
 export function AdminDashboard() {
   const { user } = useAuth();
@@ -1354,7 +1355,9 @@ export function AdminDashboard() {
       {/* ═════════════════════════════════════════════════════
           TAB 2: الإحصائيات (ANALYTICS)
       ═════════════════════════════════════════════════════ */}
-      {!selectedRfq && activeTab === "analytics" && (
+      {!selectedRfq && activeTab === "analytics" && <AdminAnalyticsTab rfqs={rfqs} />}
+
+      {false && !selectedRfq && activeTab === "analytics" && (
         <div className="analytics-page">
           {/* Header */}
           <div className="heading">
