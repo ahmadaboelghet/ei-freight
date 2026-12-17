@@ -22,6 +22,7 @@ import {
   RfqRecord,
   RfqQuote,
   RfqTracking,
+  BestAvailableRateBenchmark,
   ProactiveOfferRecord,
   LifecycleStage,
   ShipmentStatus,
@@ -1416,10 +1417,98 @@ export async function startFinalCall(
       { finalCall: finalCallObj, updatedAt: serverTimestamp() },
       { merge: true }
     );
+    // Notify all invited/quoting providers in real time
+    const rfqSnap = await getDoc(ref);
+    if (rfqSnap.exists()) {
+      const curr = rfqSnap.data() as RfqRecord;
+      const targetProviderIds = Array.from(
+        new Set([
+          ...(curr.dispatchedProviders || []),
+          ...(curr.quotes || []).map((q) => q.providerId).filter(Boolean),
+        ])
+      ).filter((id) => id !== "internal" && id !== "blinded");
+      await Promise.allSettled(
+        targetProviderIds.map((pid) =>
+          createNotification({
+            recipientUid: pid,
+            recipientRole: "provider",
+            type: "final_call_started",
+            entityId: rfqId,
+            title: `Final Call started for ${rfqId}`,
+            titleAr: `بدأ النداء الأخير للطلب ${rfqId}`,
+            body:
+              note ||
+              `Final Call round is open for ${countdownMinutes} minutes. Submit or revise your best rate before time expires.`,
+            bodyAr:
+              note ||
+              `جولة النداء الأخير مفتوحة لمدة ${countdownMinutes} دقيقة. يمكنك تحديث سعرك قبل انتهاء الوقت.`,
+          })
+        )
+      );
+    }
   } catch (err) {
     console.error("[startFinalCall error]", err);
     throw err;
   }
+}
+
+/**
+ * Step: Admin shares an anonymized Best Available Rate benchmark with providers
+ * who already submitted offers on an RFQ (Figma 1715:14916).
+ */
+export async function shareBestAvailableRate(
+  rfqId: string,
+  benchmark: BestAvailableRateBenchmark,
+  providerIds: string[]
+): Promise<void> {
+  const cleanBenchmark = stripUndefinedDeep(benchmark);
+  const uniqueProviders = Array.from(new Set(providerIds)).filter(
+    (id) => id && id !== "internal" && id !== "blinded"
+  );
+
+  if (!auth.currentUser) {
+    demoStore.updateRfq(rfqId, (r) => ({
+      ...r,
+      bestAvailableRate: cleanBenchmark,
+    }));
+    uniqueProviders.forEach((pid) => {
+      void createNotification({
+        recipientUid: pid,
+        recipientRole: "provider",
+        type: "best_rate_shared",
+        entityId: rfqId,
+        title: `Best available rate shared for ${rfqId}`,
+        titleAr: `تمت مشاركة أفضل سعر متاح للطلب ${rfqId}`,
+        body: `Benchmark: ${cleanBenchmark.currency} ${cleanBenchmark.price.toLocaleString()} (${cleanBenchmark.routing} · ${cleanBenchmark.transitTime}).`,
+        bodyAr: `السعر المرجعي: ${cleanBenchmark.currency} ${cleanBenchmark.price.toLocaleString()} (${cleanBenchmark.transitTime}).`,
+      });
+    });
+    return;
+  }
+
+  await Promise.allSettled([
+    updateDoc(doc(db, "rfqs", rfqId), {
+      bestAvailableRate: cleanBenchmark,
+      updatedAt: serverTimestamp(),
+    }),
+    setDoc(
+      doc(db, "providerRfqs", rfqId),
+      { bestAvailableRate: cleanBenchmark, updatedAt: serverTimestamp() },
+      { merge: true }
+    ),
+    ...uniqueProviders.map((pid) =>
+      createNotification({
+        recipientUid: pid,
+        recipientRole: "provider",
+        type: "best_rate_shared",
+        entityId: rfqId,
+        title: `Best available rate shared for ${rfqId}`,
+        titleAr: `تمت مشاركة أفضل سعر متاح للطلب ${rfqId}`,
+        body: `Benchmark: ${cleanBenchmark.currency} ${cleanBenchmark.price.toLocaleString()} (${cleanBenchmark.routing} · ${cleanBenchmark.transitTime}).`,
+        bodyAr: `السعر المرجعي: ${cleanBenchmark.currency} ${cleanBenchmark.price.toLocaleString()} (${cleanBenchmark.transitTime}).`,
+      })
+    ),
+  ]);
 }
 
 /**

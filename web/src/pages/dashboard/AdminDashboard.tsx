@@ -78,6 +78,7 @@ import {
   resetRfq,
   addInternalOffer,
   startFinalCall,
+  shareBestAvailableRate,
   ClientProfile,
   ProviderProfile,
   MasterCountry,
@@ -1160,7 +1161,7 @@ export function AdminDashboard() {
               await startFinalCall(
                 selectedRfq.id,
                 countdownMinutes,
-                ["totalPrice", "transitDays"],
+                ["lowestPrice", "transitTime", "freeTime", "validity"],
                 note
               );
             }}
@@ -1188,13 +1189,16 @@ export function AdminDashboard() {
             onSendToClient={async (quoteIds, notes, sellingPrices) => {
               await sendOffersToClient(selectedRfq.id, quoteIds, notes, sellingPrices);
             }}
-            onStartFinalCall={async (countdownMinutes, note) => {
+            onStartFinalCall={async (countdownMinutes, visibleFields, note) => {
               await startFinalCall(
                 selectedRfq.id,
                 countdownMinutes,
-                ["totalPrice", "transitDays"],
+                visibleFields,
                 note
               );
+            }}
+            onShareBestRate={async (benchmark, providerIds) => {
+              await shareBestAvailableRate(selectedRfq.id, benchmark, providerIds);
             }}
             onStartExecution={async (initTracking) => {
               await startExecution(selectedRfq.id, initTracking);

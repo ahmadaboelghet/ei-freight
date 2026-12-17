@@ -321,6 +321,19 @@ export interface CanonicalShipmentData {
   msds: CanonicalMsds[];
 }
 
+export interface BestAvailableRateBenchmark {
+  price: number;
+  currency: string;
+  routing: "direct" | "indirect";
+  originPort: string;
+  destinationPort: string;
+  transitTime: string;
+  routeInfo?: string;
+  tags: string[];
+  sharedWithCount: number;
+  sharedAt: string;
+}
+
 export interface RfqRecord {
   id: string;
   requestId?: string;
@@ -363,6 +376,7 @@ export interface RfqRecord {
   versionNumber?: number;
   amendment?: RfqAmendment;
   finalCall?: RfqFinalCall;
+  bestAvailableRate?: BestAvailableRateBenchmark;
   tracking?: RfqTracking;
 }
 
