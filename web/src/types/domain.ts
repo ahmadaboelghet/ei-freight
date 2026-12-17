@@ -140,6 +140,15 @@ export interface RfqTracking {
   updatedAt?: string;
 }
 
+export interface ProactiveOfferRecipient {
+  clientId: string;
+  clientCompany: string;
+  clientType?: string;
+  source: "suggested" | "manual";
+  response: "pending" | "viewed" | "interested" | "not_relevant";
+  updatedAt?: string;
+}
+
 export interface ProactiveOfferRecord {
   id: string;
   offerCode: string;
@@ -163,8 +172,21 @@ export interface ProactiveOfferRecord {
   }>;
   priceListMode?: string;
   priceListName?: string;
-  status: "pending_admin_review" | "approved" | "published" | "rejected" | "withdrawn";
+  validUntil?: string;
+  transitDays?: number;
+  freeTimeDays?: number;
+  conditions?: string;
+  status:
+    | "pending_admin_review"
+    | "changes_requested"
+    | "approved"
+    | "published"
+    | "rejected"
+    | "withdrawn";
   adminNote?: string;
+  distributedClientIds?: string[];
+  recipients?: ProactiveOfferRecipient[];
+  distributedAt?: string;
   createdAt: string;
 }
 

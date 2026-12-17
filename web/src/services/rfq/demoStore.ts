@@ -106,6 +106,26 @@ class InMemoryDemoStore {
     return this.proactiveOffers.filter((o) => o.providerId === providerId);
   }
 
+  getAllProactiveOffers(): ProactiveOfferRecord[] {
+    return [...this.proactiveOffers].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }
+
+  updateProactiveOffer(
+    offerId: string,
+    updater: (curr: ProactiveOfferRecord) => ProactiveOfferRecord
+  ): ProactiveOfferRecord | undefined {
+    let updated: ProactiveOfferRecord | undefined;
+    this.proactiveOffers = this.proactiveOffers.map((o) => {
+      if (o.id !== offerId) return o;
+      updated = updater(o);
+      return updated;
+    });
+    if (updated) this.emit();
+    return updated;
+  }
+
   getNotifications(recipientUids: string[]): PlatformNotification[] {
     const set = new Set(recipientUids);
     return this.notifications

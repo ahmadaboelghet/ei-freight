@@ -54,6 +54,9 @@ import {
   subscribeToRfqs,
   subscribeToClients,
   subscribeToProviders,
+  subscribeToAllProactiveOffers,
+  reviewProactiveOffer,
+  distributeProactiveOfferToClients,
   dispatchRfq,
   submitCarrierQuote,
   saveQuoteFreightMarkup,
@@ -92,7 +95,7 @@ import {
   resetClientLimit,
   INITIAL_SEEDED_RFQS,
 } from "../../services/rfqService";
-import { RfqRecord, RfqQuote, LifecycleStage, ShipmentMode, UserStatus } from "../../types/domain";
+import { RfqRecord, RfqQuote, LifecycleStage, ShipmentMode, UserStatus, ProactiveOfferRecord } from "../../types/domain";
 import { clsx } from "clsx";
 import { AdminCommandCenterTab } from "./admin/AdminCommandCenterTab";
 import { AdminRfqPipelineTab } from "./admin/AdminRfqPipelineTab";
@@ -103,6 +106,7 @@ import { AdminRegistrationsTab } from "./admin/AdminRegistrationsTab";
 import { AdminClientsTab } from "./admin/AdminClientsTab";
 import { AdminProvidersTab } from "./admin/AdminProvidersTab";
 import { AdminLocationsTab } from "./admin/AdminLocationsTab";
+import { AdminProviderOffersTab } from "./admin/AdminProviderOffersTab";
 
 export function AdminDashboard() {
   const { user } = useAuth();
@@ -116,6 +120,7 @@ export function AdminDashboard() {
   const [rfqs, setRfqs] = useState<RfqRecord[]>([]);
   const [clients, setClients] = useState<ClientProfile[]>([]);
   const [providers, setProviders] = useState<ProviderProfile[]>([]);
+  const [proactiveOffers, setProactiveOffers] = useState<ProactiveOfferRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
   // ── 2. Filters & Modal UI State ──
@@ -313,12 +318,17 @@ export function AdminDashboard() {
       setLocations(data);
     });
 
+    const unsubProactive = subscribeToAllProactiveOffers((data) => {
+      setProactiveOffers(data);
+    });
+
     return () => {
       unsubRfqs();
       unsubClients();
       unsubProviders();
       unsubCountries();
       unsubLocations();
+      unsubProactive();
     };
   }, []);
 
@@ -1202,6 +1212,21 @@ export function AdminDashboard() {
           TAB 1: مركز التحكم (COMMAND CENTER / DASHBOARD)
           Exact replication of the user's prototype screenshot!
       ═════════════════════════════════════════════════════ */}
+      {!selectedRfq && activeTab === "provider-offers" && (
+        <AdminProviderOffersTab
+          offers={proactiveOffers}
+          clients={clients}
+          providers={providers}
+          rfqs={rfqs}
+          onReviewOffer={async (offerId, decision, note) => {
+            await reviewProactiveOffer(offerId, decision, note);
+          }}
+          onDistributeOffer={async (offer, recipients) => {
+            await distributeProactiveOfferToClients(offer, recipients);
+          }}
+        />
+      )}
+
       {!selectedRfq && activeTab === "dashboard" && (
         <AdminCommandCenterTab
           rfqs={rfqs}
