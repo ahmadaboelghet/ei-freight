@@ -92,19 +92,42 @@ function formatMoney(amount: number): string {
   return Math.round(amount).toLocaleString("en-US");
 }
 
-function getDefaultContainers(rfq: ProviderMatchedRfq): ContainerPriceRowState[] {
+function getDefaultContainers(
+  rfq: ProviderMatchedRfq,
+  isRealAccount: boolean
+): ContainerPriceRowState[] {
+  const existingRate =
+    rfq.quote?.freightRate !== undefined && rfq.quote.freightRate > 0
+      ? String(rfq.quote.freightRate)
+      : "";
+  const existingDest =
+    rfq.quote?.destCharges !== undefined && rfq.quote.destCharges > 0
+      ? String(rfq.quote.destCharges)
+      : "";
+
   if (rfq.containerSpecs && rfq.containerSpecs.length > 0) {
     return rfq.containerSpecs.map((spec, idx) => ({
       id: spec.id,
       label: spec.label,
       quantity: spec.quantity,
-      freightCurrency: "USD",
-      freightRate:
-        idx === 0 ? String(rfq.quote?.freightRate || 1980) : "1450",
+      freightCurrency: rfq.quote?.currency || "USD",
+      freightRate: isRealAccount
+        ? idx === 0
+          ? existingRate
+          : ""
+        : idx === 0
+        ? existingRate || "1980"
+        : "1450",
       dischargePrimaryCurrency: "USD",
-      dischargePrimaryRate: idx === 0 ? "150" : "120",
+      dischargePrimaryRate: isRealAccount
+        ? idx === 0
+          ? existingDest
+          : ""
+        : idx === 0
+        ? "150"
+        : "120",
       dischargeSecondaryCurrency: "EGP",
-      dischargeSecondaryRate: idx === 0 ? "1500" : "1200",
+      dischargeSecondaryRate: isRealAccount ? "" : idx === 0 ? "1500" : "1200",
     }));
   }
 
@@ -116,7 +139,7 @@ function getDefaultContainers(rfq: ProviderMatchedRfq): ContainerPriceRowState[]
   if (parts.length > 0) {
     return parts.map((part, idx) => {
       const m = part.match(/^(\d+)\s*[×xX]\s*(.+)$/);
-      const qty = m ? Math.max(1, parseInt(m[1], 10)) : idx === 0 ? 2 : 1;
+      const qty = m ? Math.max(1, parseInt(m[1], 10)) : 1;
       const lbl = m
         ? m[2].trim()
         : part.replace(/^40HC$/i, "40' HC").replace(/^20GP$/i, "20' GP");
@@ -124,13 +147,24 @@ function getDefaultContainers(rfq: ProviderMatchedRfq): ContainerPriceRowState[]
         id: `ctr-${idx}`,
         label: lbl,
         quantity: qty,
-        freightCurrency: "USD",
-        freightRate:
-          idx === 0 ? String(rfq.quote?.freightRate || 1980) : "1450",
+        freightCurrency: rfq.quote?.currency || "USD",
+        freightRate: isRealAccount
+          ? idx === 0
+            ? existingRate
+            : ""
+          : idx === 0
+          ? existingRate || "1980"
+          : "1450",
         dischargePrimaryCurrency: "USD",
-        dischargePrimaryRate: idx === 0 ? "150" : "120",
+        dischargePrimaryRate: isRealAccount
+          ? idx === 0
+            ? existingDest
+            : ""
+          : idx === 0
+          ? "150"
+          : "120",
         dischargeSecondaryCurrency: "EGP",
-        dischargeSecondaryRate: idx === 0 ? "1500" : "1200",
+        dischargeSecondaryRate: isRealAccount ? "" : idx === 0 ? "1500" : "1200",
       };
     });
   }
@@ -139,24 +173,13 @@ function getDefaultContainers(rfq: ProviderMatchedRfq): ContainerPriceRowState[]
     {
       id: "ctr-40hc",
       label: "40' HC",
-      quantity: 2,
-      freightCurrency: "USD",
-      freightRate: "1980",
-      dischargePrimaryCurrency: "USD",
-      dischargePrimaryRate: "150",
-      dischargeSecondaryCurrency: "EGP",
-      dischargeSecondaryRate: "1500",
-    },
-    {
-      id: "ctr-20gp",
-      label: "20' GP",
       quantity: 1,
       freightCurrency: "USD",
-      freightRate: "1450",
+      freightRate: isRealAccount ? existingRate : "1980",
       dischargePrimaryCurrency: "USD",
-      dischargePrimaryRate: "120",
+      dischargePrimaryRate: isRealAccount ? existingDest : "150",
       dischargeSecondaryCurrency: "EGP",
-      dischargeSecondaryRate: "1200",
+      dischargeSecondaryRate: isRealAccount ? "" : "1500",
     },
   ];
 }
@@ -172,7 +195,9 @@ export function ProviderRfqDetailOfferComposer({
   onNavigateQuotes,
 }: ProviderRfqDetailOfferComposerProps) {
   const { lang, isArabic, t } = useLanguage();
-  const { user } = useAuth();
+  const { user, firebaseUser } = useAuth();
+  const isRealAccount = Boolean(firebaseUser);
+  const effectiveRequestVersion = rfq.versionNumber ?? (rfq.amendment ? 2 : 1);
 
   // Live clock tick for Final Call countdown
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -242,7 +267,9 @@ export function ProviderRfqDetailOfferComposer({
   }, [allRfqs, searchQuery]);
 
   // ── Offers & View Mode State ──
-  const draftKey = `spider_provider_offer_draft_${rfq.id}`;
+  const draftKey = `spider_provider_offer_draft_${
+    firebaseUser?.uid || user?.uid || "demo"
+  }_${rfq.id}`;
 
   const [localOffers, setLocalOffers] = useState<ProviderQuoteDetail[]>(() => {
     if (rfq.myQuotes && rfq.myQuotes.length > 0) return rfq.myQuotes;
@@ -292,22 +319,32 @@ export function ProviderRfqDetailOfferComposer({
   );
   const [vesselName, setVesselName] = useState<string>(
     rfq.quote?.vesselName ||
-      (rfq.mode === "air" ? "Direct flight" : "MSC Aurora")
+      (isRealAccount ? "" : rfq.mode === "air" ? "Direct flight" : "MSC Aurora")
   );
-  const [etd, setEtd] = useState<string>(rfq.quote?.etd || "2026-11-01");
+  const [etd, setEtd] = useState<string>(
+    rfq.quote?.etd || (isRealAccount ? "" : "2026-11-01")
+  );
   const [transitDays, setTransitDays] = useState<string>(
-    String(rfq.quote?.transitDays || (rfq.mode === "air" ? 1 : 21))
+    rfq.quote?.transitDays !== undefined
+      ? String(rfq.quote.transitDays)
+      : isRealAccount
+      ? ""
+      : String(rfq.mode === "air" ? 1 : 21)
   );
   const [freeTimeDays, setFreeTimeDays] = useState<string>(
-    String(rfq.quote?.freeTimeDays || (rfq.mode === "air" ? 3 : 14))
+    rfq.quote?.freeTimeDays !== undefined
+      ? String(rfq.quote.freeTimeDays)
+      : isRealAccount
+      ? "14"
+      : String(rfq.mode === "air" ? 3 : 14)
   );
   const [validUntil, setValidUntil] = useState<string>(
-    rfq.quote?.validUntil || "2026-11-04"
+    rfq.quote?.validUntil || (isRealAccount ? "" : "2026-11-04")
   );
 
   // Multi-container FCL state
   const [containerRows, setContainerRows] = useState<ContainerPriceRowState[]>(
-    () => getDefaultContainers(rfq)
+    () => getDefaultContainers(rfq, isRealAccount)
   );
 
   // Single-price mode (Air / Road / Sea LCL)
@@ -315,7 +352,13 @@ export function ProviderRfqDetailOfferComposer({
     rfq.quote?.currency || "USD"
   );
   const [singleFreightPrice, setSingleFreightPrice] = useState<string>(
-    String(rfq.quote?.freightRate || (rfq.mode === "air" ? "1240.00" : "1650.00"))
+    rfq.quote?.freightRate !== undefined && rfq.quote.freightRate > 0
+      ? String(rfq.quote.freightRate)
+      : isRealAccount
+      ? ""
+      : rfq.mode === "air"
+      ? "1240.00"
+      : "1650.00"
   );
 
   // Additional charges
@@ -333,12 +376,16 @@ export function ProviderRfqDetailOfferComposer({
 
   const [providerNotes, setProviderNotes] = useState<string>(
     rfq.quote?.carrierNotes ||
-      (isArabic
+      (isRealAccount
+        ? ""
+        : isArabic
         ? "إبحار أسبوعي؛ تم تأكيد المساحة لـ 3 حاويات."
         : "Weekly sailing; space confirmed for 3 containers.")
   );
 
-  const [draftSavedAt, setDraftSavedAt] = useState<string>("09:41");
+  const [draftSavedAt, setDraftSavedAt] = useState<string>(
+    isRealAccount ? "" : "09:41"
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [copySuccess, setCopySuccess] = useState(false);
@@ -398,33 +445,50 @@ export function ProviderRfqDetailOfferComposer({
     );
     setVesselName(
       rfq.quote?.vesselName ||
-        (rfq.mode === "air" ? "Direct flight" : "MSC Aurora")
+        (isRealAccount ? "" : rfq.mode === "air" ? "Direct flight" : "MSC Aurora")
     );
-    setEtd(rfq.quote?.etd || "2026-11-01");
+    setEtd(rfq.quote?.etd || (isRealAccount ? "" : "2026-11-01"));
     setTransitDays(
-      String(rfq.quote?.transitDays || (rfq.mode === "air" ? 1 : 21))
+      rfq.quote?.transitDays !== undefined
+        ? String(rfq.quote.transitDays)
+        : isRealAccount
+        ? ""
+        : String(rfq.mode === "air" ? 1 : 21)
     );
     setFreeTimeDays(
-      String(rfq.quote?.freeTimeDays || (rfq.mode === "air" ? 3 : 14))
+      rfq.quote?.freeTimeDays !== undefined
+        ? String(rfq.quote.freeTimeDays)
+        : isRealAccount
+        ? "14"
+        : String(rfq.mode === "air" ? 3 : 14)
     );
-    setValidUntil(rfq.quote?.validUntil || "2026-11-04");
-    setContainerRows(getDefaultContainers(rfq));
+    setValidUntil(rfq.quote?.validUntil || (isRealAccount ? "" : "2026-11-04"));
+    setContainerRows(getDefaultContainers(rfq, isRealAccount));
     setSingleCurrency(rfq.quote?.currency || "USD");
     setSingleFreightPrice(
-      String(rfq.quote?.freightRate || (rfq.mode === "air" ? "1240.00" : "1650.00"))
+      rfq.quote?.freightRate !== undefined && rfq.quote.freightRate > 0
+        ? String(rfq.quote.freightRate)
+        : isRealAccount
+        ? ""
+        : rfq.mode === "air"
+        ? "1240.00"
+        : "1650.00"
     );
     setOtherCharges([]);
     setProviderNotes(
       rfq.quote?.carrierNotes ||
-        (isArabic
+        (isRealAccount
+          ? ""
+          : isArabic
           ? "إبحار أسبوعي؛ تم تأكيد المساحة لـ 3 حاويات."
           : "Weekly sailing; space confirmed for 3 containers.")
     );
+    setDraftSavedAt(isRealAccount ? "" : "09:41");
 
     // Restore local draft if no offer has been submitted yet on this RFQ
     if (initialOffers.length === 0) {
       try {
-        const rawDraft = localStorage.getItem(`spider_provider_draft_${rfq.id}`);
+        const rawDraft = localStorage.getItem(draftKey);
         if (rawDraft) {
           const parsed = JSON.parse(rawDraft);
           if (parsed.routingType) setRoutingType(parsed.routingType);
@@ -433,10 +497,17 @@ export function ProviderRfqDetailOfferComposer({
           if (parsed.departurePort) setDeparturePort(parsed.departurePort);
           if (parsed.arrivalPort) setArrivalPort(parsed.arrivalPort);
           if (parsed.vesselName !== undefined) setVesselName(parsed.vesselName);
-          if (parsed.etd) setEtd(parsed.etd);
-          if (parsed.transitDays) setTransitDays(parsed.transitDays);
-          if (parsed.freeTimeDays) setFreeTimeDays(parsed.freeTimeDays);
-          if (parsed.validUntil) setValidUntil(parsed.validUntil);
+          if (parsed.etd !== undefined) setEtd(parsed.etd);
+          if (parsed.transitDays !== undefined) setTransitDays(parsed.transitDays);
+          if (parsed.freeTimeDays !== undefined) setFreeTimeDays(parsed.freeTimeDays);
+          if (parsed.validUntil !== undefined) setValidUntil(parsed.validUntil);
+          if (Array.isArray(parsed.containerRows) && parsed.containerRows.length > 0) {
+            setContainerRows(parsed.containerRows);
+          }
+          if (parsed.singleCurrency) setSingleCurrency(parsed.singleCurrency);
+          if (parsed.singleFreightPrice !== undefined) {
+            setSingleFreightPrice(parsed.singleFreightPrice);
+          }
           if (parsed.providerNotes !== undefined) setProviderNotes(parsed.providerNotes);
           if (parsed.savedAt) setDraftSavedAt(parsed.savedAt);
         }
@@ -444,7 +515,7 @@ export function ProviderRfqDetailOfferComposer({
         // Ignore malformed local draft
       }
     }
-  }, [rfq.id]);
+  }, [rfq.id, draftKey, isRealAccount]);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -560,6 +631,9 @@ export function ProviderRfqDetailOfferComposer({
           transitDays,
           freeTimeDays,
           validUntil,
+          containerRows,
+          singleCurrency,
+          singleFreightPrice,
           providerNotes,
           savedAt: hhmm,
         })
@@ -622,7 +696,7 @@ export function ProviderRfqDetailOfferComposer({
 
   const handleConfirmReconfirm = async () => {
     if (!reconfirmTarget) return;
-    const reqVer = rfq.versionNumber || 2;
+    const reqVer = effectiveRequestVersion;
     const updatedOffer: ProviderQuoteDetail = {
       ...reconfirmTarget.offer,
       revisionStatus: "reconfirmed",
@@ -665,11 +739,12 @@ export function ProviderRfqDetailOfferComposer({
       } catch {
         // Ignore storage errors
       }
+      const submittedOfferVer = offerPayload.offerVersion ?? 1;
       showToast(
         offerPayload.revisionStatus === "updated"
           ? t(
-              `Updated offer V${String(offerPayload.offerVersion || 2).padStart(2, "0")} submitted.`,
-              `تم إرسال العرض المُحدَّث V${String(offerPayload.offerVersion || 2).padStart(2, "0")}.`
+              `Updated offer V${String(submittedOfferVer).padStart(2, "0")} submitted.`,
+              `تم إرسال العرض المُحدَّث V${String(submittedOfferVer).padStart(2, "0")}.`
             )
           : t("Offer submitted successfully.", "تم إرسال العرض بنجاح.")
       );
@@ -733,7 +808,7 @@ export function ProviderRfqDetailOfferComposer({
       submittedAt: new Date().toISOString(),
       status: "active",
       offerVersion: isAmendedEdit ? prevVersion + 1 : prevVersion,
-      submittedAgainstVersion: rfq.versionNumber || 1,
+      submittedAgainstVersion: effectiveRequestVersion,
       revisionStatus: isAmendedEdit ? "updated" : prevOffer?.revisionStatus,
       history: prevOffer
         ? [
@@ -741,10 +816,10 @@ export function ProviderRfqDetailOfferComposer({
               version: isAmendedEdit ? prevVersion + 1 : prevVersion,
               price: primaryFreightTotal + usdDischarge + usdAdditional,
               currency: primaryFreightCurrency,
-              arrivalPort: arrivalPort || "Port Said",
-              transitDays: Math.max(1, parseInt(transitDays, 10) || 21),
-              metaEn: `Submitted for Request V${String(rfq.versionNumber || 2).padStart(2, "0")}`,
-              metaAr: `تم التقديم للطلب الإصدار ${String(rfq.versionNumber || 2).padStart(2, "0")}`,
+              arrivalPort: arrivalPort || rfq.destination || "—",
+              transitDays: Math.max(1, parseInt(transitDays, 10) || 14),
+              metaEn: `Submitted for Request V${String(effectiveRequestVersion).padStart(2, "0")}`,
+              metaAr: `تم التقديم للطلب الإصدار ${String(effectiveRequestVersion).padStart(2, "0")}`,
               isCurrent: true,
             },
             ...(prevOffer.history
@@ -754,10 +829,10 @@ export function ProviderRfqDetailOfferComposer({
                     version: prevVersion,
                     price: prevOffer.totalPrice,
                     currency: prevOffer.currency || "USD",
-                    arrivalPort: prevOffer.arrivalPort || "Alexandria",
+                    arrivalPort: prevOffer.arrivalPort || rfq.destination || "—",
                     transitDays: prevOffer.transitDays,
-                    metaEn: "Submitted against Request V01",
-                    metaAr: "مُقدَّم للطلب الإصدار 01",
+                    metaEn: `Submitted against Request V${String(prevOffer.submittedAgainstVersion ?? 1).padStart(2, "0")}`,
+                    metaAr: `مُقدَّم للطلب الإصدار ${String(prevOffer.submittedAgainstVersion ?? 1).padStart(2, "0")}`,
                     isCurrent: false,
                   },
                 ]),
@@ -1704,9 +1779,10 @@ export function ProviderRfqDetailOfferComposer({
                                         : undefined)
                                     }
                                     version={
-                                      offer.offerVersion ||
-                                      rfq.versionNumber ||
-                                      2
+                                      offer.revisionStatus === "reconfirmed"
+                                        ? offer.reconfirmedVersion ??
+                                          effectiveRequestVersion
+                                        : offer.offerVersion ?? 1
                                     }
                                   />
                                 </div>
@@ -1722,8 +1798,8 @@ export function ProviderRfqDetailOfferComposer({
                                 {formatMoney(offer.freightRate)}
                               </p>
                               <p className="text-[12px] font-medium text-[#4e5e75] mt-0.5">
-                                ETD {offer.etd || "1 Nov 2026"} · {offer.transitDays}{" "}
-                                {t("days", "يومًا")}
+                                {offer.etd ? `ETD ${offer.etd} · ` : ""}
+                                {offer.transitDays} {t("days", "يومًا")}
                               </p>
                             </div>
                           </button>
@@ -1761,13 +1837,13 @@ export function ProviderRfqDetailOfferComposer({
                                       : t("Shipping Line", "الخط الملاحي")}
                                   </p>
                                   <p className="text-[#061426] font-bold mt-0.5">
-                                    {offer.shippingLine || "Shipping Line A"}
+                                    {offer.shippingLine || "—"}
                                   </p>
                                 </div>
                                 <div>
                                   <p className="text-[#4e5e75] font-medium">ETD</p>
                                   <p className="text-[#061426] font-bold mt-0.5">
-                                    {offer.etd || "1 Nov 2026"}
+                                    {offer.etd || "—"}
                                   </p>
                                 </div>
                                 <div>
@@ -1799,7 +1875,7 @@ export function ProviderRfqDetailOfferComposer({
                                       className="font-mono text-[#061426] font-bold mt-0.5"
                                       dir="ltr"
                                     >
-                                      USD {formatMoney(offer.destCharges || 420)}
+                                      USD {formatMoney(offer.destCharges ?? 0)}
                                     </p>
                                   </div>
                                 )}
@@ -1924,12 +2000,14 @@ export function ProviderRfqDetailOfferComposer({
                   </div>
 
                   <div className="flex items-center gap-[10px]">
-                    <span className="text-[13px] font-medium text-[#4e5e75] whitespace-nowrap">
-                      {t(
-                        `Draft saved ${draftSavedAt}`,
-                        `تم حفظ المسودة ${draftSavedAt}`
-                      )}
-                    </span>
+                    {draftSavedAt && (
+                      <span className="text-[13px] font-medium text-[#4e5e75] whitespace-nowrap">
+                        {t(
+                          `Draft saved ${draftSavedAt}`,
+                          `تم حفظ المسودة ${draftSavedAt}`
+                        )}
+                      </span>
+                    )}
                     {localOffers.length > 0 && (
                       <button
                         type="button"
@@ -2777,7 +2855,7 @@ export function ProviderRfqDetailOfferComposer({
       {reconfirmTarget && (
         <ReconfirmOfferDialog
           offerIndex={reconfirmTarget.indexNum}
-          requestVersion={rfq.versionNumber || 2}
+          requestVersion={effectiveRequestVersion}
           onCancel={() => setReconfirmTarget(null)}
           onConfirm={handleConfirmReconfirm}
         />
@@ -2786,9 +2864,12 @@ export function ProviderRfqDetailOfferComposer({
       {pendingAmendedSubmit && (
         <ReviewUpdatedOfferDialog
           offerIndex={pendingAmendedSubmit.indexNum}
-          prevVersion={pendingAmendedSubmit.prevOffer.offerVersion || 1}
-          nextVersion={pendingAmendedSubmit.payload.offerVersion || 2}
-          requestVersion={rfq.versionNumber || 2}
+          prevVersion={pendingAmendedSubmit.prevOffer.offerVersion ?? 1}
+          nextVersion={
+            pendingAmendedSubmit.payload.offerVersion ??
+            (pendingAmendedSubmit.prevOffer.offerVersion ?? 1) + 1
+          }
+          requestVersion={effectiveRequestVersion}
           changes={pendingAmendedSubmit.changes}
           onBackToEditing={() => setPendingAmendedSubmit(null)}
           onSubmitUpdated={() =>

@@ -7,8 +7,7 @@
  */
 
 import React, { useState } from "react";
-import { addDoc, collection, serverTimestamp } from "firebase/firestore";
-import { db } from "../../../config/firebase";
+import { submitProactiveOffer } from "../../../services/rfq/mutations";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { useAuth } from "../../../contexts/AuthContext";
 import { useBodyScrollLock } from "../../../hooks/useBodyScrollLock";
@@ -32,16 +31,21 @@ export function ProviderInitiateOfferModal({
   onSelectOfferType,
 }: ProviderInitiateOfferModalProps) {
   const { t, isArabic } = useLanguage();
-  const { user } = useAuth();
+  const { user, firebaseUser } = useAuth();
+  const isRealAccount = Boolean(firebaseUser);
   useBodyScrollLock(true);
 
   const [selectedType, setSelectedType] = useState<ProactiveOfferType | null>(
     null
   );
   const [mode, setMode] = useState<"sea" | "air" | "road">("sea");
-  const [origin, setOrigin] = useState("Shanghai Port, China");
-  const [destination, setDestination] = useState("Alexandria Port, Egypt");
-  const [rate, setRate] = useState("1850");
+  const [origin, setOrigin] = useState(
+    isRealAccount ? "" : "Shanghai Port, China"
+  );
+  const [destination, setDestination] = useState(
+    isRealAccount ? "" : "Alexandria Port, Egypt"
+  );
+  const [rate, setRate] = useState(isRealAccount ? "" : "1850");
   const [currency, setCurrency] = useState("USD");
   const [capacity, setCapacity] = useState("2 × 40' HC");
   const [validUntil, setValidUntil] = useState("2026-11-15");
@@ -125,21 +129,31 @@ export function ProviderInitiateOfferModal({
     setSubmitting(true);
 
     try {
-      await addDoc(collection(db, "provider_offers"), {
+      const offerCode = `OFR-2026-${String(Math.floor(100 + Math.random() * 899)).padStart(4, "0")}`;
+      await submitProactiveOffer({
+        offerCode,
         offerType: selectedType,
-        providerId: user?.uid || "provider-silkroute",
-        providerCompany: user?.companyName || "SilkRoute Forwarding",
+        providerId:
+          firebaseUser?.uid || user?.uid || "provider-silkroute",
+        providerCompany: isRealAccount
+          ? user?.companyName || user?.displayName || "Service Provider"
+          : user?.companyName || "SilkRoute Forwarding",
         mode,
-        origin: origin.trim(),
-        destination: destination.trim(),
-        rate: Number(rate) || 0,
-        currency,
-        capacity: capacity.trim(),
-        validUntil,
-        notes: notes.trim(),
+        portOfLoading: origin.trim(),
+        portOfDischarge: destination.trim(),
+        rateLines: rate.trim()
+          ? [
+              {
+                id: "line-1",
+                equipment: capacity.trim() || "Standard",
+                currency,
+                rate: rate.trim(),
+                notes: notes.trim() || undefined,
+              },
+            ]
+          : undefined,
         status: "pending_admin_review",
         createdAt: new Date().toISOString(),
-        updatedAt: serverTimestamp(),
       });
     } catch {
       // Demo / offline fallback still succeeds gracefully

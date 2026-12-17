@@ -486,7 +486,13 @@ export function ProviderOpportunitiesTab({
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const isPendingAccount = user?.status === "pending_approval";
-  const firstName = displayName ? displayName.split(" ")[0] : "Ahmed";
+  const firstName = displayName
+    ? displayName.trim().split(/\s+/)[0]
+    : user?.companyName
+    ? user.companyName.trim().split(/\s+/)[0]
+    : firebaseUser
+    ? t("Partner", "شريكنا")
+    : "Ahmed";
 
   const availableRfqs = isPendingAccount
     ? []

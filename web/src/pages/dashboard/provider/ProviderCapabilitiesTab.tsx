@@ -37,6 +37,7 @@ export function ProviderCapabilitiesTab({
 }: ProviderCapabilitiesTabProps) {
   const { t, isArabic } = useLanguage();
   const { user, firebaseUser } = useAuth();
+  const isRealAccount = Boolean(firebaseUser);
 
   // Operation Scope & FCL Service
   const [scopeImport, setScopeImport] = useState(true);
@@ -50,31 +51,36 @@ export function ProviderCapabilitiesTab({
   const [modeAir, setModeAir] = useState(false);
   const [modeRoad, setModeRoad] = useState(false);
 
-  // Geographic Coverage
-  const [countries, setCountries] = useState<string[]>([
-    "China",
-    "Egypt",
-    "Germany",
-    "Türkiye",
-    "United Arab Emirates",
-  ]);
+  // Geographic Coverage (Demo mode gets Figma showcase defaults; real accounts start from their own profile)
+  const [countries, setCountries] = useState<string[]>(() =>
+    isRealAccount
+      ? user?.operatingCountries && user.operatingCountries.length > 0
+        ? user.operatingCountries
+        : user?.country
+        ? [user.country]
+        : []
+      : ["China", "Egypt", "Germany", "Türkiye", "United Arab Emirates"]
+  );
   const [addingCountry, setAddingCountry] = useState(false);
   const [newCountryInput, setNewCountryInput] = useState("");
 
-  const [originLocations, setOriginLocations] = useState<string[]>([
-    "Shanghai Port",
-    "Ningbo Port",
-    "Hamburg Port",
-    "Mersin Port",
-    "Jebel Ali Port",
-  ]);
+  const [originLocations, setOriginLocations] = useState<string[]>(() =>
+    isRealAccount
+      ? []
+      : [
+          "Shanghai Port",
+          "Ningbo Port",
+          "Hamburg Port",
+          "Mersin Port",
+          "Jebel Ali Port",
+        ]
+  );
   const [addingOrigin, setAddingOrigin] = useState(false);
   const [newOriginInput, setNewOriginInput] = useState("");
 
-  const [destLocations, setDestLocations] = useState<string[]>([
-    "Alexandria Port",
-    "Port Said",
-  ]);
+  const [destLocations, setDestLocations] = useState<string[]>(() =>
+    isRealAccount ? [] : ["Alexandria Port", "Port Said"]
+  );
   const [addingDest, setAddingDest] = useState(false);
   const [newDestInput, setNewDestInput] = useState("");
 
@@ -106,20 +112,52 @@ export function ProviderCapabilitiesTab({
         const data = { ...userData, ...provData };
         const caps = (data.capabilities as Record<string, any>) || data;
 
-        if (typeof caps.scopeImport === "boolean") setScopeImport(caps.scopeImport);
-        if (typeof caps.scopeExport === "boolean") setScopeExport(caps.scopeExport);
+        if (typeof caps.scopeImport === "boolean") {
+          setScopeImport(caps.scopeImport);
+        } else if (Array.isArray(data.operationScopes)) {
+          setScopeImport(data.operationScopes.includes("import"));
+        }
+        if (typeof caps.scopeExport === "boolean") {
+          setScopeExport(caps.scopeExport);
+        } else if (Array.isArray(data.operationScopes)) {
+          setScopeExport(data.operationScopes.includes("export"));
+        }
         if (typeof caps.fclLiner === "boolean") setFclLiner(caps.fclLiner);
-        if (typeof caps.fclNvocc === "boolean") setFclNvocc(caps.fclNvocc);
+        if (typeof caps.fclNvocc === "boolean") {
+          setFclNvocc(caps.fclNvocc);
+        } else if (data.providerCategory === "nvocc") {
+          setFclNvocc(true);
+        }
         if (typeof caps.classification === "string" && caps.classification) {
           setClassification(caps.classification);
+        } else if (typeof data.providerCategory === "string" && data.providerCategory) {
+          const mapped =
+            data.providerCategory === "nvocc"
+              ? "freight_forwarder"
+              : data.providerCategory;
+          setClassification(mapped);
         }
-        if (typeof caps.modeSea === "boolean") setModeSea(caps.modeSea);
-        if (typeof caps.modeAir === "boolean") setModeAir(caps.modeAir);
-        if (typeof caps.modeRoad === "boolean") setModeRoad(caps.modeRoad);
+        if (typeof caps.modeSea === "boolean") {
+          setModeSea(caps.modeSea);
+        } else if (Array.isArray(data.shippingModes)) {
+          setModeSea(data.shippingModes.includes("sea"));
+        }
+        if (typeof caps.modeAir === "boolean") {
+          setModeAir(caps.modeAir);
+        } else if (Array.isArray(data.shippingModes)) {
+          setModeAir(data.shippingModes.includes("air"));
+        }
+        if (typeof caps.modeRoad === "boolean") {
+          setModeRoad(caps.modeRoad);
+        } else if (Array.isArray(data.shippingModes)) {
+          setModeRoad(data.shippingModes.includes("road"));
+        }
         if (Array.isArray(caps.countries) && caps.countries.length > 0) {
           setCountries(caps.countries);
         } else if (Array.isArray(data.operatingCountries) && data.operatingCountries.length > 0) {
           setCountries(data.operatingCountries);
+        } else if (typeof data.country === "string" && data.country) {
+          setCountries([data.country]);
         }
         if (Array.isArray(caps.originLocations) && caps.originLocations.length > 0) {
           setOriginLocations(caps.originLocations);
@@ -132,6 +170,35 @@ export function ProviderCapabilitiesTab({
         }
         if (Array.isArray(data.verificationDocs) && data.verificationDocs.length > 0) {
           setVerificationDocs(data.verificationDocs as VerificationDoc[]);
+        } else if (data.documents && typeof data.documents === "object") {
+          const docLabels: Record<string, { en: string; ar: string }> = {
+            commercial_registration: {
+              en: "Commercial registration",
+              ar: "السجل التجاري",
+            },
+            tax_card: { en: "Tax card", ar: "البطاقة الضريبية" },
+            relevant_license: { en: "Operating license", ar: "ترخيص مزاولة النشاط" },
+            signed_agreement: { en: "Signed agreement", ar: "الاتفاقية الموقعة" },
+            company_profile: { en: "Company profile", ar: "ملف الشركة" },
+          };
+          const mappedDocs: VerificationDoc[] = Object.entries(
+            data.documents as Record<string, any>
+          )
+            .filter(([, v]) => v && typeof v === "object" && v.fileName)
+            .map(([k, v]) => {
+              const lbl = docLabels[k] || { en: k, ar: k };
+              const sizeMb = v.fileSizeBytes
+                ? `${Math.max(0.1, Number(v.fileSizeBytes) / (1024 * 1024)).toFixed(1)} MB`
+                : "PDF";
+              return {
+                id: `reg-${k}`,
+                titleEn: lbl.en,
+                titleAr: lbl.ar,
+                fileName: String(v.fileName),
+                meta: sizeMb,
+              };
+            });
+          setVerificationDocs(mappedDocs);
         }
       } catch {
         // Non-blocking fallback to defaults
@@ -158,33 +225,41 @@ export function ProviderCapabilitiesTab({
   );
   const [additionalDocFile, setAdditionalDocFile] = useState<File | null>(null);
 
-  const safeCompany = (companyName || user?.companyName || "BlueWave Logistics")
-    .replace(/\s+/g, "")
-    .slice(0, 14);
+  const effectiveCompanyLabel =
+    companyName ||
+    user?.companyName ||
+    (isRealAccount
+      ? user?.displayName || t("Service Provider", "مقدم خدمة")
+      : "BlueWave Logistics");
+  const safeCompany = effectiveCompanyLabel.replace(/\s+/g, "").slice(0, 14);
 
-  const [verificationDocs, setVerificationDocs] = useState<VerificationDoc[]>([
-    {
-      id: "doc-cr",
-      titleEn: "Commercial registration",
-      titleAr: "السجل التجاري",
-      fileName: `CR_${safeCompany}.pdf`,
-      meta: "1.1 MB · PDF",
-    },
-    {
-      id: "doc-tax",
-      titleEn: "Tax card",
-      titleAr: "البطاقة الضريبية",
-      fileName: `Tax_${safeCompany}.pdf`,
-      meta: "1.1 MB · PDF",
-    },
-    {
-      id: "doc-profile",
-      titleEn: "Company profile",
-      titleAr: "ملف الشركة",
-      fileName: `Profile_${safeCompany}.pdf`,
-      meta: "1.1 MB · PDF",
-    },
-  ]);
+  const [verificationDocs, setVerificationDocs] = useState<VerificationDoc[]>(() =>
+    isRealAccount
+      ? []
+      : [
+          {
+            id: "doc-cr",
+            titleEn: "Commercial registration",
+            titleAr: "السجل التجاري",
+            fileName: `CR_${safeCompany}.pdf`,
+            meta: "1.1 MB · PDF",
+          },
+          {
+            id: "doc-tax",
+            titleEn: "Tax card",
+            titleAr: "البطاقة الضريبية",
+            fileName: `Tax_${safeCompany}.pdf`,
+            meta: "1.1 MB · PDF",
+          },
+          {
+            id: "doc-profile",
+            titleEn: "Company profile",
+            titleAr: "ملف الشركة",
+            fileName: `Profile_${safeCompany}.pdf`,
+            meta: "1.1 MB · PDF",
+          },
+        ]
+  );
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -479,21 +554,52 @@ export function ProviderCapabilitiesTab({
           </div>
           <div>
             <h2 className="text-[17px] font-extrabold text-[#061426]">
-              {companyName || user?.companyName || "BlueWave Logistics"}
+              {effectiveCompanyLabel}
             </h2>
-            <span className="mt-1 inline-flex items-center gap-[6px] px-[10px] py-[2px] rounded-full bg-[#e8f7ee] text-[#13734d] text-[10.5px] font-bold tracking-[0.7px] uppercase">
-              <span className="w-[5px] h-[5px] bg-[#1f9d55]" />
-              {t(
-                "VERIFIED FREIGHT PARTNER · FREIGHT FORWARDER",
-                "شريك شحن موثّق · وكيل شحن"
-              )}
+            <span
+              className={`mt-1 inline-flex items-center gap-[6px] px-[10px] py-[2px] rounded-full text-[10.5px] font-bold tracking-[0.7px] uppercase ${
+                user?.status === "pending_approval"
+                  ? "bg-[#fff4dc] text-[#8a5a00]"
+                  : "bg-[#e8f7ee] text-[#13734d]"
+              }`}
+            >
+              <span
+                className={`w-[5px] h-[5px] ${
+                  user?.status === "pending_approval"
+                    ? "bg-[#8a5a00]"
+                    : "bg-[#1f9d55]"
+                }`}
+              />
+              {user?.status === "pending_approval"
+                ? t(
+                    "PENDING ADMIN VERIFICATION",
+                    "قيد مراجعة وتوثيق الإدارة"
+                  )
+                : t(
+                    "VERIFIED FREIGHT PARTNER · FREIGHT FORWARDER",
+                    "شريك شحن موثّق · وكيل شحن"
+                  )}
             </span>
           </div>
         </div>
 
-        <span className="self-start sm:self-center inline-flex items-center gap-[6px] px-[12px] py-[4px] rounded-full bg-[#e8f7ee] text-[#13734d] text-[11px] font-bold tracking-[0.8px] uppercase">
-          <span className="w-[6px] h-[6px] bg-[#1f9d55]" />
-          {t("ACTIVE", "نشط")}
+        <span
+          className={`self-start sm:self-center inline-flex items-center gap-[6px] px-[12px] py-[4px] rounded-full text-[11px] font-bold tracking-[0.8px] uppercase ${
+            user?.status === "pending_approval"
+              ? "bg-[#fff4dc] text-[#8a5a00]"
+              : "bg-[#e8f7ee] text-[#13734d]"
+          }`}
+        >
+          <span
+            className={`w-[6px] h-[6px] ${
+              user?.status === "pending_approval"
+                ? "bg-[#8a5a00]"
+                : "bg-[#1f9d55]"
+            }`}
+          />
+          {user?.status === "pending_approval"
+            ? t("PENDING REVIEW", "بانتظار الاعتماد")
+            : t("ACTIVE", "نشط")}
         </span>
       </div>
 

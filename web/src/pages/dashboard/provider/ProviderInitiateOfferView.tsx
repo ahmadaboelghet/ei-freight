@@ -182,124 +182,191 @@ export function ProviderInitiateOfferView({
   onBackToDesk,
 }: ProviderInitiateOfferViewProps) {
   const { t, isArabic } = useLanguage();
-  const { user } = useAuth();
+  const { user, firebaseUser } = useAuth();
+  const isRealAccount = Boolean(firebaseUser);
 
   const [offerType, setOfferType] = useState<ProactiveOfferType>(initialType);
   const [freightMode, setFreightMode] = useState<"sea" | "air" | "road">("sea");
   const [shipmentType, setShipmentType] = useState<"FCL" | "LCL">("FCL");
 
-  // Shared route fields
-  const [originCountry, setOriginCountry] = useState("China");
-  const [portOfLoading, setPortOfLoading] = useState("Shanghai (CNSHA)");
-  const [destinationCountry, setDestinationCountry] = useState("Egypt");
-  const [portOfDischarge, setPortOfDischarge] = useState("Alexandria (EGALY)");
-  const [vesselName, setVesselName] = useState("MSC Aurora");
+  // Shared route fields (Demo mode gets Figma showcase presets; real accounts start clean)
+  const [originCountry, setOriginCountry] = useState(isRealAccount ? "" : "China");
+  const [portOfLoading, setPortOfLoading] = useState(
+    isRealAccount ? "" : "Shanghai (CNSHA)"
+  );
+  const [destinationCountry, setDestinationCountry] = useState(
+    isRealAccount ? user?.country || "Egypt" : "Egypt"
+  );
+  const [portOfDischarge, setPortOfDischarge] = useState(
+    isRealAccount ? "" : "Alexandria (EGALY)"
+  );
+  const [vesselName, setVesselName] = useState(isRealAccount ? "" : "MSC Aurora");
 
   // Spot Rate lines
-  const [rateLines, setRateLines] = useState<RateLine[]>([
-    {
-      id: "line-1",
-      containerType: "40′ HC",
-      quantity: "5",
-      rate: "2,140",
-      currency: "USD",
-    },
-    {
-      id: "line-2",
-      containerType: "20′ GP",
-      quantity: "3",
-      rate: "1,380",
-      currency: "USD",
-    },
-  ]);
-  const [spotValidFrom, setSpotValidFrom] = useState("25 Nov 2026");
-  const [spotValidUntil, setSpotValidUntil] = useState("10 Dec 2026");
-  const [spotTransitTime, setSpotTransitTime] = useState("26 days");
+  const [rateLines, setRateLines] = useState<RateLine[]>(() =>
+    isRealAccount
+      ? [
+          {
+            id: "line-1",
+            containerType: "40′ HC",
+            quantity: "1",
+            rate: "",
+            currency: "USD",
+          },
+        ]
+      : [
+          {
+            id: "line-1",
+            containerType: "40′ HC",
+            quantity: "5",
+            rate: "2,140",
+            currency: "USD",
+          },
+          {
+            id: "line-2",
+            containerType: "20′ GP",
+            quantity: "3",
+            rate: "1,380",
+            currency: "USD",
+          },
+        ]
+  );
+  const [spotValidFrom, setSpotValidFrom] = useState(
+    isRealAccount ? "" : "25 Nov 2026"
+  );
+  const [spotValidUntil, setSpotValidUntil] = useState(
+    isRealAccount ? "" : "10 Dec 2026"
+  );
+  const [spotTransitTime, setSpotTransitTime] = useState(
+    isRealAccount ? "" : "26 days"
+  );
   const [spotRouting, setSpotRouting] = useState("Direct");
   const [spotConditions, setSpotConditions] = useState(
-    "Free time 14 days at destination. Subject to space and equipment at time of booking."
+    isRealAccount
+      ? ""
+      : "Free time 14 days at destination. Subject to space and equipment at time of booking."
   );
 
   // Space on Hand fields
   const [spaceUnit, setSpaceUnit] = useState("40′ HC");
-  const [spaceCapacity, setSpaceCapacity] = useState("8 containers");
-  const [spaceEtd, setSpaceEtd] = useState("04 Dec 2026");
-  const [spaceAvailableUntil, setSpaceAvailableUntil] = useState("30 Nov 2026");
-  const [spacePrice, setSpacePrice] = useState("2,050");
+  const [spaceCapacity, setSpaceCapacity] = useState(
+    isRealAccount ? "" : "8 containers"
+  );
+  const [spaceEtd, setSpaceEtd] = useState(isRealAccount ? "" : "04 Dec 2026");
+  const [spaceAvailableUntil, setSpaceAvailableUntil] = useState(
+    isRealAccount ? "" : "30 Nov 2026"
+  );
+  const [spacePrice, setSpacePrice] = useState(isRealAccount ? "" : "2,050");
   const [spaceCurrency, setSpaceCurrency] = useState("USD");
-  const [spaceTransit, setSpaceTransit] = useState("26 days");
-  const [spaceCarrier, setSpaceCarrier] = useState("Carrier A");
+  const [spaceTransit, setSpaceTransit] = useState(
+    isRealAccount ? "" : "26 days"
+  );
+  const [spaceCarrier, setSpaceCarrier] = useState(
+    isRealAccount ? "" : "Carrier A"
+  );
   const [spaceConditions, setSpaceConditions] = useState(
-    "Space confirmed with the carrier. Subject to cargo ready by 01 Dec 2026."
+    isRealAccount
+      ? ""
+      : "Space confirmed with the carrier. Subject to cargo ready by 01 Dec 2026."
   );
 
   // Cancelled Booking fields
-  const [cancelCarrier, setCancelCarrier] = useState("Carrier A");
+  const [cancelCarrier, setCancelCarrier] = useState(
+    isRealAccount ? "" : "Carrier A"
+  );
   const [cancelContainer, setCancelContainer] = useState("40′ HC");
-  const [cancelCapacity, setCancelCapacity] = useState("3 containers");
-  const [cancelEtd, setCancelEtd] = useState("01 Dec 2026");
-  const [cancelOriginalRate, setCancelOriginalRate] = useState("2,300 USD");
-  const [cancelDiscountPrice, setCancelDiscountPrice] = useState("1,690");
+  const [cancelCapacity, setCancelCapacity] = useState(
+    isRealAccount ? "" : "3 containers"
+  );
+  const [cancelEtd, setCancelEtd] = useState(isRealAccount ? "" : "01 Dec 2026");
+  const [cancelOriginalRate, setCancelOriginalRate] = useState(
+    isRealAccount ? "" : "2,300 USD"
+  );
+  const [cancelDiscountPrice, setCancelDiscountPrice] = useState(
+    isRealAccount ? "" : "1,690"
+  );
   const [cancelCurrency, setCancelCurrency] = useState("USD");
-  const [cancelValidUntil, setCancelValidUntil] = useState("28 Nov 2026");
-  const [cancelTransit, setCancelTransit] = useState("27 days");
+  const [cancelValidUntil, setCancelValidUntil] = useState(
+    isRealAccount ? "" : "28 Nov 2026"
+  );
+  const [cancelTransit, setCancelTransit] = useState(
+    isRealAccount ? "" : "27 days"
+  );
   const [cancelConditions, setCancelConditions] = useState(
-    "Booking must be confirmed by 28 Nov 2026. Cargo must be gated in by 30 Nov."
+    isRealAccount
+      ? ""
+      : "Booking must be confirmed by 28 Nov 2026. Cargo must be gated in by 30 Nov."
   );
 
   // Booking reference (Space on Hand & Cancelled Booking)
-  const [soNumber, setSoNumber] = useState("SO-48213907");
+  const [soNumber, setSoNumber] = useState(isRealAccount ? "" : "SO-48213907");
   const [soError, setSoError] = useState<string | null>(null);
   const [bookingDocs, setBookingDocs] = useState<Array<{ name: string; size: string }>>([]);
   const bookingFileRef = useRef<HTMLInputElement | null>(null);
 
   // Price List state
   const [priceListMode, setPriceListMode] = useState<"manual" | "upload">("manual");
-  const [priceListRows, setPriceListRows] = useState<PriceListRow[]>([
-    {
-      id: "pl-1",
-      origin: "Shanghai (CNSHA), CN",
-      destination: "Alexandria (EGALY), EG",
-      mode: "Sea",
-      unit: "40′ HC",
-      price: "2,140",
-      currency: "USD",
-      validUntil: "10 Dec 2026",
-      service: "Direct · 14 d free",
-    },
-    {
-      id: "pl-2",
-      origin: "Ningbo (CNNGB), CN",
-      destination: "Alexandria (EGALY), EG",
-      mode: "Sea",
-      unit: "40′ HC",
-      price: "2,090",
-      currency: "USD",
-      validUntil: "10 Dec 2026",
-      service: "Via Jeddah",
-    },
-    {
-      id: "pl-3",
-      origin: "Ningbo (CNNGB), CN",
-      destination: "Port Said (EGPSD), EG",
-      mode: "Sea",
-      unit: "40′ HC",
-      price: "2,090",
-      currency: "USD",
-      validUntil: "10 Dec 2026",
-      service: "Via Jeddah",
-    },
-  ]);
-  const [editingRowId, setEditingRowId] = useState<string | null>("pl-3");
-  const [uploadedSheet, setUploadedSheet] = useState<{ name: string; meta: string } | null>({
-    name: "Rates_FarEast_Egypt_Q4-2026.xlsx",
-    meta: "84 KB · uploaded just now",
-  });
-  const [priceListName, setPriceListName] = useState("Q4 2026 · Far East to Egypt");
-  const [priceListValidFrom, setPriceListValidFrom] = useState("25 Nov 2026");
-  const [priceListValidUntil, setPriceListValidUntil] = useState("31 Dec 2026");
+  const [priceListRows, setPriceListRows] = useState<PriceListRow[]>(() =>
+    isRealAccount
+      ? []
+      : [
+          {
+            id: "pl-1",
+            origin: "Shanghai (CNSHA), CN",
+            destination: "Alexandria (EGALY), EG",
+            mode: "Sea",
+            unit: "40′ HC",
+            price: "2,140",
+            currency: "USD",
+            validUntil: "10 Dec 2026",
+            service: "Direct · 14 d free",
+          },
+          {
+            id: "pl-2",
+            origin: "Ningbo (CNNGB), CN",
+            destination: "Alexandria (EGALY), EG",
+            mode: "Sea",
+            unit: "40′ HC",
+            price: "2,090",
+            currency: "USD",
+            validUntil: "10 Dec 2026",
+            service: "Via Jeddah",
+          },
+          {
+            id: "pl-3",
+            origin: "Ningbo (CNNGB), CN",
+            destination: "Port Said (EGPSD), EG",
+            mode: "Sea",
+            unit: "40′ HC",
+            price: "2,090",
+            currency: "USD",
+            validUntil: "10 Dec 2026",
+            service: "Via Jeddah",
+          },
+        ]
+  );
+  const [editingRowId, setEditingRowId] = useState<string | null>(
+    isRealAccount ? null : "pl-3"
+  );
+  const [uploadedSheet, setUploadedSheet] = useState<{ name: string; meta: string } | null>(
+    isRealAccount
+      ? null
+      : {
+          name: "Rates_FarEast_Egypt_Q4-2026.xlsx",
+          meta: "84 KB · uploaded just now",
+        }
+  );
+  const [priceListName, setPriceListName] = useState(
+    isRealAccount ? "" : "Q4 2026 · Far East to Egypt"
+  );
+  const [priceListValidFrom, setPriceListValidFrom] = useState(
+    isRealAccount ? "" : "25 Nov 2026"
+  );
+  const [priceListValidUntil, setPriceListValidUntil] = useState(
+    isRealAccount ? "" : "31 Dec 2026"
+  );
   const [priceListNotes, setPriceListNotes] = useState(
-    "Sea FCL and LCL. Rates exclude destination charges."
+    isRealAccount ? "" : "Sea FCL and LCL. Rates exclude destination charges."
   );
   const priceSheetFileRef = useRef<HTMLInputElement | null>(null);
 
@@ -471,8 +538,11 @@ export function ProviderInitiateOfferView({
       await submitProactiveOffer({
         offerCode,
         offerType,
-        providerId: user?.uid || "provider-silkroute",
-        providerCompany: user?.companyName || "SilkRoute Forwarding",
+        providerId:
+          firebaseUser?.uid || user?.uid || "provider-silkroute",
+        providerCompany: isRealAccount
+          ? user?.companyName || user?.displayName || "Service Provider"
+          : user?.companyName || "SilkRoute Forwarding",
         mode: freightMode,
         shipmentType,
         originCountry,
