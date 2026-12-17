@@ -1694,3 +1694,212 @@ export async function createClientRfq(
   }
 }
 
+/**
+ * Step: Admin reviews a Provider-initiated offer (`provider_offers/{offerId}`)
+ * — Approve, Request changes, or Reject — and notifies the Provider in real time.
+ */
+export async function reviewProactiveOffer(
+  offerId: string,
+  decision: "approved" | "changes_requested" | "rejected",
+  adminNote?: string
+): Promise<void> {
+  if (!auth.currentUser) {
+    const updated = demoStore.updateProactiveOffer(offerId, (o) => ({
+      ...o,
+      status: decision,
+      adminNote: adminNote ?? o.adminNote,
+    }));
+    if (updated?.providerId) {
+      void createNotification({
+        recipientUid: updated.providerId,
+        recipientRole: "provider",
+        type: `proactive_offer_${decision}`,
+        entityId: offerId,
+        title:
+          decision === "approved"
+            ? `Offer ${updated.offerCode} approved`
+            : decision === "changes_requested"
+            ? `Changes requested on ${updated.offerCode}`
+            : `Offer ${updated.offerCode} rejected`,
+        titleAr:
+          decision === "approved"
+            ? `تم اعتماد العرض ${updated.offerCode}`
+            : decision === "changes_requested"
+            ? `مطلوب تعديلات على العرض ${updated.offerCode}`
+            : `تم رفض العرض ${updated.offerCode}`,
+        body:
+          adminNote ||
+          (decision === "approved"
+            ? "Your offer was approved by Admin and moved to client matching."
+            : "Please review Admin feedback on your submitted offer."),
+        bodyAr:
+          adminNote ||
+          (decision === "approved"
+            ? "تم اعتماد عرضك وانتقل لمطابقة العملاء."
+            : "يرجى مراجعة ملاحظات الإدارة على عرضك."),
+      });
+    }
+    return;
+  }
+
+  const ref = doc(db, "provider_offers", offerId);
+  const snap = await getDoc(ref);
+  const curr = snap.exists() ? (snap.data() as ProactiveOfferRecord) : null;
+
+  await updateDoc(ref, {
+    status: decision,
+    ...(adminNote !== undefined ? { adminNote } : {}),
+    updatedAt: serverTimestamp(),
+  });
+
+  if (curr?.providerId) {
+    await createNotification({
+      recipientUid: curr.providerId,
+      recipientRole: "provider",
+      type: `proactive_offer_${decision}`,
+      entityId: offerId,
+      title:
+        decision === "approved"
+          ? `Offer ${curr.offerCode} approved`
+          : decision === "changes_requested"
+          ? `Changes requested on ${curr.offerCode}`
+          : `Offer ${curr.offerCode} rejected`,
+      titleAr:
+        decision === "approved"
+          ? `تم اعتماد العرض ${curr.offerCode}`
+          : decision === "changes_requested"
+          ? `مطلوب تعديلات على العرض ${curr.offerCode}`
+          : `تم رفض العرض ${curr.offerCode}`,
+      body:
+        adminNote ||
+        (decision === "approved"
+          ? "Your offer was approved by Admin and moved to client matching."
+          : "Please review Admin feedback on your submitted offer."),
+      bodyAr:
+        adminNote ||
+        (decision === "approved"
+          ? "تم اعتماد عرضك وانتقل لمطابقة العملاء."
+          : "يرجى مراجعة ملاحظات الإدارة على عرضك."),
+    });
+  }
+}
+
+/**
+ * Step: Admin distributes an approved Provider-initiated offer to selected Clients.
+ * Writes `status: "published"` + `recipients` to `provider_offers/{offerId}`,
+ * projects a Double-Blind `curatedOffers/{offerId}` document (zero provider identity),
+ * and notifies all selected Clients + the Provider.
+ */
+export async function distributeProactiveOfferToClients(
+  offer: ProactiveOfferRecord,
+  recipients: Array<{
+    clientId: string;
+    clientCompany: string;
+    clientType?: string;
+    source: "suggested" | "manual";
+  }>
+): Promise<void> {
+  const nowIso = new Date().toISOString();
+  const recipientRecords = recipients.map((r) => ({
+    ...r,
+    response: "pending" as const,
+    updatedAt: nowIso,
+  }));
+  const distributedClientIds = recipients.map((r) => r.clientId);
+
+  if (!auth.currentUser) {
+    demoStore.updateProactiveOffer(offer.id, (o) => ({
+      ...o,
+      status: "published",
+      distributedClientIds,
+      recipients: recipientRecords,
+      distributedAt: nowIso,
+    }));
+    recipients.forEach((r) => {
+      void createNotification({
+        recipientUid: r.clientId,
+        recipientRole: "client",
+        type: "curated_offer_received",
+        entityId: offer.id,
+        title: "New freight offer curated for you",
+        titleAr: "عرض شحن مميز جديد لك",
+        body: `${offer.portOfLoading || offer.originCountry || "Origin"} → ${
+          offer.portOfDischarge || offer.destinationCountry || "Destination"
+        } is now available in Offers for you.`,
+        bodyAr: `عرض شحن جديد على مسار ${
+          offer.portOfLoading || offer.originCountry || ""
+        } ← ${
+          offer.portOfDischarge || offer.destinationCountry || ""
+        } متاح الآن في عروض لك.`,
+      });
+    });
+    return;
+  }
+
+  const firstRate = offer.rateLines?.[0];
+  const numericRate =
+    Number(String(firstRate?.rate || "0").replace(/[^0-9.]/g, "")) || 0;
+  const currency = firstRate?.currency || "USD";
+
+  await Promise.allSettled([
+    updateDoc(doc(db, "provider_offers", offer.id), {
+      status: "published",
+      distributedClientIds,
+      recipients: recipientRecords,
+      distributedAt: nowIso,
+      updatedAt: serverTimestamp(),
+    }),
+    setDoc(
+      doc(db, "curatedOffers", offer.id),
+      stripUndefinedDeep({
+        id: offer.id,
+        offerCode: offer.offerCode,
+        offerType: offer.offerType,
+        mode: offer.mode,
+        shipmentType: offer.shipmentType || "FCL",
+        originEn: offer.portOfLoading || offer.originCountry || "Origin",
+        originAr: offer.portOfLoading || offer.originCountry || "المنشأ",
+        destinationEn:
+          offer.portOfDischarge || offer.destinationCountry || "Destination",
+        destinationAr:
+          offer.portOfDischarge || offer.destinationCountry || "الوجهة",
+        priceUsd: numericRate,
+        priceDisplay: `${currency} ${numericRate.toLocaleString()}`,
+        priceUnitEn: firstRate?.equipment || "40' HC",
+        priceUnitAr: firstRate?.equipment || "40' HC",
+        validUntilIso:
+          offer.validUntil ||
+          new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
+        noteEn:
+          offer.conditions ||
+          "Curated freight offer verified by Spider Operations.",
+        noteAr:
+          offer.conditions || "عرض شحن معتمد من فريق عمليات سبايدر.",
+        targetClientIds: distributedClientIds,
+        status: "active",
+        createdAt: nowIso,
+        updatedAt: serverTimestamp(),
+      }),
+      { merge: true }
+    ),
+    ...recipients.map((r) =>
+      createNotification({
+        recipientUid: r.clientId,
+        recipientRole: "client",
+        type: "curated_offer_received",
+        entityId: offer.id,
+        title: "New freight offer curated for you",
+        titleAr: "عرض شحن مميز جديد لك",
+        body: `${offer.portOfLoading || offer.originCountry || "Origin"} → ${
+          offer.portOfDischarge || offer.destinationCountry || "Destination"
+        } is now available in Offers for you.`,
+        bodyAr: `عرض شحن جديد على مسار ${
+          offer.portOfLoading || offer.originCountry || ""
+        } ← ${
+          offer.portOfDischarge || offer.destinationCountry || ""
+        } متاح الآن في عروض لك.`,
+      })
+    ),
+  ]);
+}
+

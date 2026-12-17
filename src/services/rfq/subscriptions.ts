@@ -544,3 +544,44 @@ export function subscribeToProviderProactiveOffers(
     return () => {};
   }
 }
+
+/**
+ * Admin real-time listener for ALL provider-initiated offers & price lists
+ * from Firestore `provider_offers` collection (or `demoStore` in Demo mode).
+ */
+export function subscribeToAllProactiveOffers(
+  onUpdate: (offers: ProactiveOfferRecord[]) => void
+): () => void {
+  if (!auth.currentUser) {
+    const pushDemo = () => onUpdate(demoStore.getAllProactiveOffers());
+    pushDemo();
+    return demoStore.subscribe(pushDemo);
+  }
+
+  try {
+    const q = query(collection(db, "provider_offers"), limit(150));
+    return onSnapshot(
+      q,
+      (snapshot) => {
+        const list: ProactiveOfferRecord[] = snapshot.docs.map((d) => ({
+          ...(d.data() as Omit<ProactiveOfferRecord, "id">),
+          id: d.id,
+        }));
+        list.sort(
+          (a, b) =>
+            new Date(b.createdAt || 0).getTime() -
+            new Date(a.createdAt || 0).getTime()
+        );
+        onUpdate(list);
+      },
+      (err) => {
+        console.warn("[subscribeToAllProactiveOffers] Firestore error:", err);
+        onUpdate([]);
+      }
+    );
+  } catch (err) {
+    console.warn("[subscribeToAllProactiveOffers] Init error:", err);
+    onUpdate([]);
+    return () => {};
+  }
+}

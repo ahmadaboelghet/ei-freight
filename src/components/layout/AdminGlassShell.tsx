@@ -10,6 +10,7 @@ import {
   subscribeToRfqs,
   subscribeToClients,
   subscribeToProviders,
+  subscribeToAllProactiveOffers,
 } from "../../services/rfqService";
 import { DEMO_ACCOUNTS } from "../../pages/auth/LoginPage";
 import { IconBell, IconLogout } from "../ui/Icons";
@@ -80,6 +81,7 @@ export function AdminGlassTopHeader() {
   const activeTab = searchParams.get("tab") || "dashboard";
   const [rfqCount, setRfqCount] = useState<number>(0);
   const [pendingRegCount, setPendingRegCount] = useState<number>(0);
+  const [pendingOfferCount, setPendingOfferCount] = useState<number>(0);
   const [showNotif, setShowNotif] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
   const notifRef = useRef<HTMLDivElement>(null);
@@ -99,10 +101,20 @@ export function AdminGlassTopHeader() {
       pendingProviders = list.filter((p) => p.status === "pending_approval").length;
       setPendingRegCount(pendingClients + pendingProviders);
     });
+    const unsubProactive = subscribeToAllProactiveOffers((list) => {
+      setPendingOfferCount(
+        list.filter(
+          (o) =>
+            o.offerType !== "price_list" &&
+            o.status === "pending_admin_review"
+        ).length
+      );
+    });
     return () => {
       unsubRfqs();
       unsubClients();
       unsubProviders();
+      unsubProactive();
     };
   }, []);
 
@@ -130,6 +142,12 @@ export function AdminGlassTopHeader() {
       labelEn: "RFQ pipeline",
       labelAr: "مسار الطلبات",
       badge: rfqCount,
+    },
+    {
+      id: "provider-offers",
+      labelEn: "Provider offers",
+      labelAr: "عروض المزودين",
+      badge: pendingOfferCount,
     },
     {
       id: "registrations",
