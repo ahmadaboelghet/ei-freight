@@ -15,6 +15,7 @@
 
 import React, { useMemo, useState } from "react";
 import { useLanguage } from "../../../contexts/LanguageContext";
+import { useAuth } from "../../../contexts/AuthContext";
 import { ProviderMatchedRfq } from "./types";
 import { providerAnalyticsAsset } from "./providerRfqAssets";
 
@@ -145,6 +146,7 @@ function StatusPill({ label }: { label: string }) {
 
 export function ProviderAnalyticsTab({ rfqs }: ProviderAnalyticsTabProps) {
   const { t, isArabic } = useLanguage();
+  const { firebaseUser } = useAuth();
   const [period, setPeriod] = useState<PeriodKey>("all_time");
   const [activeCountry, setActiveCountry] = useState<string>("china");
 
@@ -275,8 +277,8 @@ export function ProviderAnalyticsTab({ rfqs }: ProviderAnalyticsTabProps) {
       };
     }
 
-    // Empty period ("Month") when no live data in current month — matches Figma "No data in period"
-    if (period === "month") {
+    // Real Firebase Auth accounts or empty "Month" period show true zeros (no demo showcase numbers)
+    if (firebaseUser || period === "month") {
       return {
         hasData: false,
         hasSelectedRoutes: false,
@@ -310,7 +312,7 @@ export function ProviderAnalyticsTab({ rfqs }: ProviderAnalyticsTabProps) {
       containersCount: 7,
       responseRate: 86,
     };
-  }, [rfqs, period]);
+  }, [rfqs, period, firebaseUser]);
 
   const maxTrendBar = useMemo(() => {
     const m = analytics.months.reduce(
