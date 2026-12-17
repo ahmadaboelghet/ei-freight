@@ -87,6 +87,7 @@ import {
 import { RfqRecord, RfqQuote, LifecycleStage, ShipmentMode, UserStatus } from "../../types/domain";
 import { clsx } from "clsx";
 import { AdminCommandCenterTab } from "./admin/AdminCommandCenterTab";
+import { AdminRfqPipelineTab } from "./admin/AdminRfqPipelineTab";
 
 export function AdminDashboard() {
   const { user } = useAuth();
@@ -1881,6 +1882,15 @@ export function AdminDashboard() {
           TAB 3: مسار طلبات الأسعار (RFQ PIPELINE)
       ═════════════════════════════════════════════════════ */}
       {!selectedRfq && activeTab === "requests" && (
+        <AdminRfqPipelineTab
+          rfqs={rfqs}
+          providers={providers}
+          onOpenRfq={(r) => setSelectedRfq(r)}
+          onOpenCreateRfq={() => setShowAssistedModal(true)}
+        />
+      )}
+
+      {false && !selectedRfq && activeTab === "requests" && (
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div>
