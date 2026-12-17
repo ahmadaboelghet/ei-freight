@@ -91,6 +91,7 @@ import { AdminRfqPipelineTab } from "./admin/AdminRfqPipelineTab";
 import { AdminAnalyticsTab } from "./admin/AdminAnalyticsTab";
 import { AdminRfqSourcingPanel } from "./admin/AdminRfqSourcingPanel";
 import { AdminRfqCommercialExecutionPanel } from "./admin/AdminRfqCommercialExecutionPanel";
+import { AdminRegistrationsTab } from "./admin/AdminRegistrationsTab";
 
 export function AdminDashboard() {
   const { user } = useAuth();
@@ -2066,6 +2067,25 @@ export function AdminDashboard() {
           TAB 4: طلبات التسجيل (REGISTRATION REQUESTS / KYC)
       ═════════════════════════════════════════════════════ */}
       {!selectedRfq && activeTab === "registrations" && (
+        <AdminRegistrationsTab
+          clients={clients}
+          providers={providers}
+          onApproveClient={async (id) => {
+            await updateAccountKycStatus("clients", id, "approved");
+          }}
+          onRejectClient={async (id) => {
+            await updateAccountKycStatus("clients", id, "blocked");
+          }}
+          onApproveProvider={async (id) => {
+            await updateAccountKycStatus("providers", id, "approved");
+          }}
+          onRejectProvider={async (id) => {
+            await updateAccountKycStatus("providers", id, "blocked");
+          }}
+        />
+      )}
+
+      {false && !selectedRfq && activeTab === "registrations" && (
         <div className="space-y-6">
           <div>
             <span className="text-xs font-bold text-purple-600 uppercase tracking-wider block">
