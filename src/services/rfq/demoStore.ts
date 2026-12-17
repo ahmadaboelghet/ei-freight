@@ -211,6 +211,26 @@ class InMemoryDemoStore {
     }
     this.emit();
   }
+
+  updateClient(
+    clientId: string,
+    updater: (curr: ClientProfile) => ClientProfile
+  ): void {
+    this.clients = this.clients.map((c) =>
+      c.id === clientId ? updater(c) : c
+    );
+    this.emit();
+  }
+
+  updateProvider(
+    providerId: string,
+    updater: (curr: ProviderProfile) => ProviderProfile
+  ): void {
+    this.providers = this.providers.map((p) =>
+      p.id === providerId ? updater(p) : p
+    );
+    this.emit();
+  }
 }
 
 export const demoStore = new InMemoryDemoStore();

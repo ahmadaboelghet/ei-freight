@@ -56,13 +56,21 @@ import {
   subscribeToProviders,
   dispatchRfq,
   submitCarrierQuote,
+  saveQuoteFreightMarkup,
   sendOffersToClient,
   awardQuote,
   startExecution,
+  updateAdminShipmentTracking,
   completeShipment,
+  requestClientClarification,
+  updateRfqAdminFields,
   createAssistedRfq,
   updateAccountKycStatus,
   toggleClientLimit,
+  updateClientAllowance,
+  reviewProviderCapabilityChange,
+  updateProviderGeographicLimits,
+  requestAccountMoreInfo,
   seedFirestoreIfEmpty,
   resetRfq,
   addInternalOffer,
@@ -94,6 +102,7 @@ import { AdminRfqCommercialExecutionPanel } from "./admin/AdminRfqCommercialExec
 import { AdminRegistrationsTab } from "./admin/AdminRegistrationsTab";
 import { AdminClientsTab } from "./admin/AdminClientsTab";
 import { AdminProvidersTab } from "./admin/AdminProvidersTab";
+import { AdminLocationsTab } from "./admin/AdminLocationsTab";
 
 export function AdminDashboard() {
   const { user } = useAuth();
@@ -1130,11 +1139,26 @@ export function AdminDashboard() {
             rfq={selectedRfq}
             providers={providers}
             onBack={() => setSelectedRfq(null)}
+            onViewClientProfile={() => {
+              setSelectedRfq(null);
+              setSearchParams({ tab: "clients" });
+            }}
             onDispatch={async (providerIds) => {
               await dispatchRfq(selectedRfq.id, providerIds);
             }}
-            onStartFinalCall={async (hours) => {
-              await startFinalCall(selectedRfq.id, hours, ["totalPrice", "transitDays"]);
+            onStartFinalCall={async (countdownMinutes, note) => {
+              await startFinalCall(
+                selectedRfq.id,
+                countdownMinutes,
+                ["totalPrice", "transitDays"],
+                note
+              );
+            }}
+            onRequestClarification={async (note) => {
+              await requestClientClarification(selectedRfq.id, note);
+            }}
+            onEditRequest={async (patch) => {
+              await updateRfqAdminFields(selectedRfq.id, patch);
             }}
           />
         )}
@@ -1144,11 +1168,29 @@ export function AdminDashboard() {
           <AdminRfqCommercialExecutionPanel
             rfq={selectedRfq}
             onBack={() => setSelectedRfq(null)}
-            onSendToClient={async (quoteIds) => {
-              await sendOffersToClient(selectedRfq.id, quoteIds, "");
+            onViewClientProfile={() => {
+              setSelectedRfq(null);
+              setSearchParams({ tab: "clients" });
             }}
-            onStartExecution={async () => {
-              await startExecution(selectedRfq.id);
+            onSaveMarkups={async (sellingPrices) => {
+              await saveQuoteFreightMarkup(selectedRfq.id, sellingPrices);
+            }}
+            onSendToClient={async (quoteIds, notes, sellingPrices) => {
+              await sendOffersToClient(selectedRfq.id, quoteIds, notes, sellingPrices);
+            }}
+            onStartFinalCall={async (countdownMinutes, note) => {
+              await startFinalCall(
+                selectedRfq.id,
+                countdownMinutes,
+                ["totalPrice", "transitDays"],
+                note
+              );
+            }}
+            onStartExecution={async (initTracking) => {
+              await startExecution(selectedRfq.id, initTracking);
+            }}
+            onUpdateTracking={async (patch) => {
+              await updateAdminShipmentTracking(selectedRfq.id, patch);
             }}
             onCompleteShipment={async () => {
               await completeShipment(selectedRfq.id);
@@ -2076,14 +2118,17 @@ export function AdminDashboard() {
           onApproveClient={async (id) => {
             await updateAccountKycStatus("clients", id, "approved");
           }}
-          onRejectClient={async (id) => {
-            await updateAccountKycStatus("clients", id, "blocked");
+          onRejectClient={async (id, reason) => {
+            await updateAccountKycStatus("clients", id, "blocked", reason);
           }}
           onApproveProvider={async (id) => {
             await updateAccountKycStatus("providers", id, "approved");
           }}
-          onRejectProvider={async (id) => {
-            await updateAccountKycStatus("providers", id, "blocked");
+          onRejectProvider={async (id, reason) => {
+            await updateAccountKycStatus("providers", id, "blocked", reason);
+          }}
+          onRequestMoreInfo={async (role, id, msg) => {
+            await requestAccountMoreInfo(role, id, msg);
           }}
         />
       )}
@@ -2199,8 +2244,15 @@ export function AdminDashboard() {
       {!selectedRfq && activeTab === "providers" && (
         <AdminProvidersTab
           providers={providers}
+          rfqs={rfqs}
           onUpdateStatus={async (id, status) => {
             await updateAccountKycStatus("providers", id, status);
+          }}
+          onReviewCapabilityChange={async (id, decision) => {
+            await reviewProviderCapabilityChange(id, decision);
+          }}
+          onUpdateGeographicLimits={async (id, limitedCountries) => {
+            await updateProviderGeographicLimits(id, limitedCountries);
           }}
         />
       )}
@@ -2301,13 +2353,14 @@ export function AdminDashboard() {
           onUpdateStatus={async (id, status) => {
             await updateAccountKycStatus("clients", id, status);
           }}
-          onToggleLimit={async (id, currentDisabled) => {
-            await toggleClientLimit(id, currentDisabled);
-          }}
-          onResetLimit={async (id) => {
-            await resetClientLimit(id);
+          onUpdateAllowance={async (id, patch) => {
+            await updateClientAllowance(id, patch);
           }}
           onOpenRfq={(r) => setSelectedRfq(r)}
+          onCreateRfqForClient={(clientId) => {
+            if (clientId) setAssistedClient(clientId);
+            setShowAssistedModal(true);
+          }}
         />
       )}
 
@@ -2378,6 +2431,40 @@ export function AdminDashboard() {
           TAB 7: المواقع والدول (LOCATIONS & COUNTRIES)
       ═════════════════════════════════════════════════════ */}
       {!selectedRfq && activeTab === "locations" && (
+        <div className="w-full">
+          <AdminLocationsTab
+            countries={countries}
+            locations={locations}
+            onAddCountry={() => setShowAddCountryModal(true)}
+            onAddLocation={() => {
+              setEditingLocation(null);
+              setLocationForm({
+                id: "",
+                nameEn: "",
+                nameAr: "",
+                countryId: countries[0]?.id || "EG",
+                type: "port",
+                code: "",
+              });
+              setShowLocationModal(true);
+            }}
+            onEditLocation={(loc) => {
+              setEditingLocation(loc);
+              setLocationForm({
+                id: loc.id,
+                nameEn: loc.nameEn,
+                nameAr: loc.nameAr,
+                countryId: loc.countryId,
+                type: loc.type,
+                code: loc.code || "",
+              });
+              setShowLocationModal(true);
+            }}
+            onToggleLocation={async (id, currentActive) => {
+              await toggleMasterLocation(id, currentActive);
+            }}
+          />
+          {false && (
         <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-6 space-y-6">
           {/* Header */}
           <div className="heading flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
@@ -2593,6 +2680,8 @@ export function AdminDashboard() {
               </table>
             </div>
           </div>
+        </div>
+          )}
 
           {/* Add Country Modal */}
           {showAddCountryModal && (
