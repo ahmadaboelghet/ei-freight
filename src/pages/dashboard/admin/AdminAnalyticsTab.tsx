@@ -5,9 +5,11 @@ import { useLanguage } from "../../../contexts/LanguageContext";
 import { useAuth } from "../../../contexts/AuthContext";
 import { AdminSubHeaderBar } from "../../../components/layout/AdminGlassShell";
 import { providerAnalyticsAsset } from "../provider/providerRfqAssets";
+import { AdminFinancialAnalyticsView } from "./AdminFinancialAnalyticsView";
 
 interface AdminAnalyticsTabProps {
   rfqs: RfqRecord[];
+  onOpenRfqWorkspace?: (rfq: RfqRecord) => void;
 }
 
 type PeriodFilter = "all" | "year" | "month";
@@ -109,10 +111,24 @@ const MAP_HUBS: MapHubNode[] = [
   },
 ];
 
-export function AdminAnalyticsTab({ rfqs }: AdminAnalyticsTabProps) {
-  const [, setSearchParams] = useSearchParams();
+export function AdminAnalyticsTab({
+  rfqs,
+  onOpenRfqWorkspace,
+}: AdminAnalyticsTabProps) {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { lang, t } = useLanguage();
-  const { firebaseUser } = useAuth();
+  const { user, firebaseUser } = useAuth();
+  const isAuthorizedAdmin = !user || user.role === "admin";
+  const initialMode =
+    searchParams.get("view") === "financial" && isAuthorizedAdmin
+      ? "financial"
+      : "operational";
+  const [analyticsMode, setAnalyticsMode] = useState<"operational" | "financial">(
+    initialMode
+  );
+  const [selectedFinancialOrderId, setSelectedFinancialOrderId] = useState<
+    string | null
+  >(null);
   const [period, setPeriod] = useState<PeriodFilter>("all");
   const [selectedHubId, setSelectedHubId] = useState<string>("CN");
 
@@ -373,59 +389,125 @@ export function AdminAnalyticsTab({ rfqs }: AdminAnalyticsTabProps) {
       <AdminSubHeaderBar
         breadcrumbs={[
           {
-            label: t("Admin", "الإدارة"),
+            label: t("Command center", "مركز القيادة"),
             onClick: () => setSearchParams({ tab: "dashboard" }),
           },
-          { label: t("Analytics", "التحليلات") },
+          {
+            label: t("Analytics", "التحليلات"),
+            onClick: selectedFinancialOrderId
+              ? () => setSelectedFinancialOrderId(null)
+              : undefined,
+          },
         ]}
       />
 
       <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-6 space-y-6">
-        {/* Header & Period */}
-        <div className="space-y-3.5">
-          <div>
-            <h1 className="text-[26px] sm:text-[30px] font-extrabold text-[#061426] tracking-tight leading-tight">
-              {t("Analytics", "التحليلات")}
-            </h1>
-            <p className="text-[13px] text-[#64748b] mt-1">
-              {t(
-                "Commercial performance from selected business records only.",
-                "الأداء التجاري من سجلات الأعمال المعتمدة فقط."
-              )}
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <span className="text-[12px] font-semibold text-[#64748b] me-1">
-              {t("Period", "الفترة")}
-            </span>
-            <div className="inline-flex items-center rounded-[10px] bg-[#e5ecf5]/80 p-1 gap-1">
-              {(
-                [
-                  { id: "all" as const, label: t("All Time", "كل الأوقات") },
-                  { id: "year" as const, label: t("Year", "السنة") },
-                  { id: "month" as const, label: t("Month", "الشهر") },
-                ]
-              ).map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setPeriod(p.id)}
-                  className={`px-3.5 py-1.5 rounded-[8px] text-[12px] font-bold transition-all cursor-pointer ${
-                    period === p.id
-                      ? "bg-white text-[#061426] shadow-2xs"
-                      : "text-[#475569] hover:text-[#061426]"
-                  }`}
-                >
-                  {period === p.id ? "✓ " : ""}
-                  {p.label}
-                </button>
-              ))}
+        {/* Header & Mode Switch (hidden when inside Order Financial Breakdown) */}
+        {!(analyticsMode === "financial" && selectedFinancialOrderId) && (
+          <div className="space-y-4">
+            <div>
+              <h1 className="text-[26px] sm:text-[30px] font-extrabold text-[#061426] tracking-tight leading-tight">
+                {t("Analytics", "التحليلات")}
+              </h1>
+              <p className="text-[13px] text-[#64748b] mt-1">
+                {t(
+                  "Operational and financial performance. Financial data is visible to authorized admins only.",
+                  "الأداء التشغيلي والمالي. البيانات المالية متاحة للمسؤولين المصرح لهم فقط."
+                )}
+              </p>
             </div>
-          </div>
-        </div>
 
-        {periodRfqs.length === 0 ? (
+            {/* Operational / Financial Pill Toggle (Figma 1717:14835) */}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setAnalyticsMode("operational");
+                  setSelectedFinancialOrderId(null);
+                  setSearchParams({ tab: "analytics" });
+                }}
+                className={`h-[36px] px-4 rounded-[10px] text-[13px] font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 border ${
+                  analyticsMode === "operational"
+                    ? "bg-[#e7f0fe] border-[#0062e6] text-[#0050c4]"
+                    : "bg-white/85 border-[#dce4ef] text-[#182436] hover:bg-white"
+                }`}
+              >
+                {analyticsMode === "operational" && <span>✓</span>}
+                <span>{t("Operational", "التشغيلية")}</span>
+              </button>
+
+              {isAuthorizedAdmin && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAnalyticsMode("financial");
+                      setSearchParams({ tab: "analytics", view: "financial" });
+                    }}
+                    className={`h-[36px] px-4 rounded-[10px] text-[13px] font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 border ${
+                      analyticsMode === "financial"
+                        ? "bg-[#e7f0fe] border-[#0062e6] text-[#0050c4]"
+                        : "bg-white/85 border-[#dce4ef] text-[#182436] hover:bg-white"
+                    }`}
+                  >
+                    {analyticsMode === "financial" && <span>✓</span>}
+                    <span>{t("Financial", "المالية")}</span>
+                  </button>
+
+                  {analyticsMode === "financial" && (
+                    <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#e8edf4] text-[#46566a] text-[10.5px] font-bold tracking-[0.07em] uppercase">
+                      <span className="w-1.5 h-1.5 bg-[#46566a] shrink-0" />
+                      {t(
+                        "RESTRICTED · AUTHORIZED ADMINS",
+                        "مقيد · للمسؤولين المصرح لهم"
+                      )}
+                    </span>
+                  )}
+                </>
+              )}
+            </div>
+
+            {analyticsMode === "operational" && (
+              <div className="flex items-center gap-2">
+                <span className="text-[12px] font-semibold text-[#64748b] me-1">
+                  {t("Period", "الفترة")}
+                </span>
+                <div className="inline-flex items-center rounded-[10px] bg-[#e5ecf5]/80 p-1 gap-1">
+                  {(
+                    [
+                      { id: "all" as const, label: t("All Time", "كل الأوقات") },
+                      { id: "year" as const, label: t("Year", "السنة") },
+                      { id: "month" as const, label: t("Month", "الشهر") },
+                    ]
+                  ).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setPeriod(p.id)}
+                      className={`px-3.5 py-1.5 rounded-[8px] text-[12px] font-bold transition-all cursor-pointer ${
+                        period === p.id
+                          ? "bg-white text-[#061426] shadow-2xs"
+                          : "text-[#475569] hover:text-[#061426]"
+                      }`}
+                    >
+                      {period === p.id ? "✓ " : ""}
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {analyticsMode === "financial" && isAuthorizedAdmin ? (
+          <AdminFinancialAnalyticsView
+            rfqs={rfqs}
+            selectedOrderId={selectedFinancialOrderId}
+            onSelectOrder={setSelectedFinancialOrderId}
+            onOpenRfqWorkspace={onOpenRfqWorkspace}
+          />
+        ) : periodRfqs.length === 0 ? (
           <div
             className="rounded-[18px] border border-white shadow-2xs p-14 text-center space-y-3"
             style={GLASS_CARD_STYLE}
