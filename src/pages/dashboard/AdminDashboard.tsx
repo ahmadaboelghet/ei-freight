@@ -92,6 +92,8 @@ import { AdminAnalyticsTab } from "./admin/AdminAnalyticsTab";
 import { AdminRfqSourcingPanel } from "./admin/AdminRfqSourcingPanel";
 import { AdminRfqCommercialExecutionPanel } from "./admin/AdminRfqCommercialExecutionPanel";
 import { AdminRegistrationsTab } from "./admin/AdminRegistrationsTab";
+import { AdminClientsTab } from "./admin/AdminClientsTab";
+import { AdminProvidersTab } from "./admin/AdminProvidersTab";
 
 export function AdminDashboard() {
   const { user } = useAuth();
@@ -2194,6 +2196,15 @@ export function AdminDashboard() {
           TAB 5: مقدمو الخدمات (SERVICE PROVIDERS DIRECTORY)
       ═════════════════════════════════════════════════════ */}
       {!selectedRfq && activeTab === "providers" && (
+        <AdminProvidersTab
+          providers={providers}
+          onUpdateStatus={async (id, status) => {
+            await updateAccountKycStatus("providers", id, status);
+          }}
+        />
+      )}
+
+      {false && !selectedRfq && activeTab === "providers" && (
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div>
@@ -2283,6 +2294,23 @@ export function AdminDashboard() {
           TAB 6: العملاء (CLIENT COMPANIES DIRECTORY)
       ═════════════════════════════════════════════════════ */}
       {!selectedRfq && activeTab === "clients" && (
+        <AdminClientsTab
+          clients={clients}
+          rfqs={rfqs}
+          onUpdateStatus={async (id, status) => {
+            await updateAccountKycStatus("clients", id, status);
+          }}
+          onToggleLimit={async (id, currentDisabled) => {
+            await toggleClientLimit(id, currentDisabled);
+          }}
+          onResetLimit={async (id) => {
+            await resetClientLimit(id);
+          }}
+          onOpenRfq={(r) => setSelectedRfq(r)}
+        />
+      )}
+
+      {false && !selectedRfq && activeTab === "clients" && (
         <div className="space-y-6">
           <div>
             <span className="text-xs font-bold text-blue-600 uppercase tracking-wider block">
