@@ -480,7 +480,7 @@ export function ProviderOpportunitiesTab({
   onOpenQuote,
 }: ProviderOpportunitiesTabProps) {
   const { t, isArabic } = useLanguage();
-  const { user } = useAuth();
+  const { user, firebaseUser } = useAuth();
 
   const [showInitiateModal, setShowInitiateModal] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -491,10 +491,17 @@ export function ProviderOpportunitiesTab({
   const availableRfqs = isPendingAccount
     ? []
     : rfqs.filter((r) => !r.hasSubmitted);
-  const submittedCount = rfqs.filter((r) => r.hasSubmitted).length || 6;
+  const realSubmittedCount = rfqs.filter((r) => r.hasSubmitted).length;
+  const submittedCount = firebaseUser ? realSubmittedCount : realSubmittedCount || 6;
   const selectedRfqs = rfqs.filter((r) => r.quote?.status === "selected");
-  const activeCount = selectedRfqs.length || (rfqs.length > 0 ? 2 : 0);
-  const historyCount = rfqs.length > 0 ? 1 : 0;
+  const activeCount = firebaseUser
+    ? selectedRfqs.length
+    : selectedRfqs.length || (rfqs.length > 0 ? 2 : 0);
+  const historyCount = firebaseUser
+    ? rfqs.filter((r) => r.quote?.status === "declined" || r.finalCallClosed).length
+    : rfqs.length > 0
+    ? 1
+    : 0;
 
   // Build visible activity rows matching Figma (Available RFQs + Selected/In Progress)
   const activityRows: Array<{
