@@ -2435,30 +2435,15 @@ export function AdminDashboard() {
           <AdminLocationsTab
             countries={countries}
             locations={locations}
-            onAddCountry={() => setShowAddCountryModal(true)}
-            onAddLocation={() => {
-              setEditingLocation(null);
-              setLocationForm({
-                id: "",
-                nameEn: "",
-                nameAr: "",
-                countryId: countries[0]?.id || "EG",
-                type: "port",
-                code: "",
-              });
-              setShowLocationModal(true);
+            onSaveCountry={async (country) => {
+              await addMasterCountry(country);
             }}
-            onEditLocation={(loc) => {
-              setEditingLocation(loc);
-              setLocationForm({
-                id: loc.id,
-                nameEn: loc.nameEn,
-                nameAr: loc.nameAr,
-                countryId: loc.countryId,
-                type: loc.type,
-                code: loc.code || "",
-              });
-              setShowLocationModal(true);
+            onSaveLocation={async (loc, isEdit) => {
+              if (isEdit) {
+                await updateMasterLocation(loc);
+              } else {
+                await addMasterLocation(loc);
+              }
             }}
             onToggleLocation={async (id, currentActive) => {
               await toggleMasterLocation(id, currentActive);

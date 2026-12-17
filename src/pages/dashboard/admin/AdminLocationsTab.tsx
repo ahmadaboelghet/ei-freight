@@ -8,9 +8,8 @@ import { IconSearch } from "../../../components/ui/Icons";
 interface AdminLocationsTabProps {
   countries: MasterCountry[];
   locations: MasterLocation[];
-  onAddCountry: () => void;
-  onAddLocation: () => void;
-  onEditLocation: (loc: MasterLocation) => void;
+  onSaveCountry: (country: MasterCountry) => Promise<void>;
+  onSaveLocation: (loc: MasterLocation, isEdit: boolean) => Promise<void>;
   onToggleLocation: (id: string, currentActive: boolean) => Promise<void>;
 }
 
@@ -22,9 +21,8 @@ const GLASS_CARD_STYLE: React.CSSProperties = {
 export function AdminLocationsTab({
   countries,
   locations,
-  onAddCountry,
-  onAddLocation,
-  onEditLocation,
+  onSaveCountry,
+  onSaveLocation,
   onToggleLocation,
 }: AdminLocationsTabProps) {
   const [, setSearchParams] = useSearchParams();
@@ -34,6 +32,25 @@ export function AdminLocationsTab({
   const [countryFilter, setCountryFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+
+  // Country Dialog (Figma 1410:28684)
+  const [showCountryDialog, setShowCountryDialog] = useState(false);
+  const [countryEn, setCountryEn] = useState("");
+  const [countryAr, setCountryAr] = useState("");
+  const [countryIso, setCountryIso] = useState("");
+
+  // Location Dialog (Figma 1410:28581)
+  const [showLocationDialog, setShowLocationDialog] = useState(false);
+  const [editingLocation, setEditingLocation] = useState<MasterLocation | null>(
+    null
+  );
+  const [locEn, setLocEn] = useState("");
+  const [locAr, setLocAr] = useState("");
+  const [locCountryId, setLocCountryId] = useState(countries[0]?.id || "EG");
+  const [locType, setLocType] = useState<"port" | "airport" | "city">("port");
+  const [locCode, setLocCode] = useState("");
+  const [locActive, setLocActive] = useState(true);
+  const [saving, setSaving] = useState(false);
 
   const activeCountriesCount = useMemo(
     () => countries.filter((c) => c.active !== false).length,
@@ -70,7 +87,100 @@ export function AdminLocationsTab({
       }
       return true;
     });
-  }, [locations, search, countryFilter, typeFilter, statusFilter, countries, lang]);
+  }, [
+    locations,
+    search,
+    countryFilter,
+    typeFilter,
+    statusFilter,
+    countries,
+    lang,
+  ]);
+
+  const openAddLocation = () => {
+    setEditingLocation(null);
+    setLocEn("");
+    setLocAr("");
+    setLocCountryId(countries[0]?.id || "EG");
+    setLocType("port");
+    setLocCode("");
+    setLocActive(true);
+    setShowLocationDialog(true);
+  };
+
+  const openEditLocation = (loc: MasterLocation) => {
+    setEditingLocation(loc);
+    setLocEn(loc.nameEn);
+    setLocAr(loc.nameAr);
+    setLocCountryId(loc.countryId);
+    setLocType(loc.type);
+    setLocCode(loc.code || "");
+    setLocActive(loc.active !== false);
+    setShowLocationDialog(true);
+  };
+
+  const openAddCountry = () => {
+    setCountryEn("");
+    setCountryAr("");
+    setCountryIso("");
+    setShowCountryDialog(true);
+  };
+
+  const computedLocationId = useMemo(() => {
+    if (editingLocation) return editingLocation.id;
+    const slug = (locCode || locEn || "NEW")
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, "")
+      .slice(0, 4);
+    return `LOC-${(locCountryId || "XX").toUpperCase()}-${slug || "001"}`;
+  }, [editingLocation, locCode, locEn, locCountryId]);
+
+  const handleSubmitCountry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const iso = countryIso.trim().toUpperCase();
+    if (!iso || !countryEn.trim() || !countryAr.trim()) return;
+    setSaving(true);
+    try {
+      await onSaveCountry({
+        id: iso,
+        nameEn: countryEn.trim(),
+        nameAr: countryAr.trim(),
+        active: true,
+      });
+      setShowCountryDialog(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSubmitLocation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!locEn.trim() || !locAr.trim() || !locCountryId) return;
+    setSaving(true);
+    try {
+      await onSaveLocation(
+        {
+          id: computedLocationId,
+          nameEn: locEn.trim(),
+          nameAr: locAr.trim(),
+          countryId: locCountryId,
+          type: locType,
+          code: locCode.trim().toUpperCase(),
+          active: locActive,
+        },
+        Boolean(editingLocation)
+      );
+      if (
+        editingLocation &&
+        (editingLocation.active !== false) !== locActive
+      ) {
+        await onToggleLocation(editingLocation.id, editingLocation.active !== false);
+      }
+      setShowLocationDialog(false);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="w-full">
@@ -102,14 +212,14 @@ export function AdminLocationsTab({
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={onAddCountry}
+              onClick={openAddCountry}
               className="h-10 px-4 rounded-[8px] bg-[#f3a126] hover:bg-[#df9018] text-[#061426] text-[13px] font-bold shadow-2xs cursor-pointer"
             >
               {t("Add Country", "إضافة دولة")}
             </button>
             <button
               type="button"
-              onClick={onAddLocation}
+              onClick={openAddLocation}
               className="h-10 px-4 rounded-[8px] bg-[#f3a126] hover:bg-[#df9018] text-[#061426] text-[13px] font-bold shadow-2xs cursor-pointer"
             >
               {t("Add Location", "إضافة موقع")}
@@ -316,7 +426,7 @@ export function AdminLocationsTab({
                           <td className="py-3.5 px-6 text-end whitespace-nowrap space-x-3 rtl:space-x-reverse">
                             <button
                               type="button"
-                              onClick={() => onEditLocation(loc)}
+                              onClick={() => openEditLocation(loc)}
                               className="text-[12px] font-bold text-[#0062e6] hover:underline cursor-pointer"
                             >
                               {t("Edit", "تعديل")}
@@ -360,7 +470,7 @@ export function AdminLocationsTab({
                 {countries.map((c) => (
                   <tr key={c.id} className="hover:bg-[#f8fafc]">
                     <td className="py-3.5 px-6 font-mono font-bold text-[#0062e6]">
-                      {c.id}
+                      CTRY-{c.id}
                     </td>
                     <td className="py-3.5 px-4 font-bold text-[#061426]">
                       {c.nameEn}
@@ -379,6 +489,269 @@ export function AdminLocationsTab({
           </div>
         )}
       </div>
+
+      {/* Figma Location Dialog (1410:28581) */}
+      {showLocationDialog && (
+        <div className="fixed inset-0 z-50 bg-[#061426]/45 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSubmitLocation}
+            className="w-full max-w-[580px] rounded-[18px] bg-white shadow-[0_24px_60px_rgba(6,20,38,0.22)] border border-[#e5ecf5] p-6 space-y-5"
+          >
+            <div>
+              <h2 className="text-[18px] font-extrabold text-[#061426]">
+                {editingLocation
+                  ? t("Edit location", "تعديل الموقع")
+                  : t("Add location", "إضافة موقع")}
+              </h2>
+              <p className="text-[12px] text-[#64748b] mt-0.5">
+                {t(
+                  "Changes apply everywhere this location is used: requests, coverage and matching.",
+                  "تُطبق التغييرات في كل مكان يُستخدم فيه هذا الموقع: الطلبات والتغطية والمطابقة."
+                )}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-[12.5px]">
+              <div>
+                <label className="font-bold text-[#061426]">
+                  {t("English name", "الاسم بالإنجليزية")}{" "}
+                  <span className="text-[#dc2626]">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={locEn}
+                  onChange={(e) => setLocEn(e.target.value)}
+                  placeholder="Damietta Port"
+                  className="w-full h-10 px-3 mt-1.5 rounded-[8px] border border-[#cbd5e1] text-[#061426] font-medium focus:outline-none focus:ring-2 focus:ring-[#0062e6]"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-[#061426]">
+                  {t("Arabic name", "الاسم بالعربية")}{" "}
+                  <span className="text-[#dc2626]">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  dir="rtl"
+                  value={locAr}
+                  onChange={(e) => setLocAr(e.target.value)}
+                  placeholder="ميناء دمياط"
+                  className="w-full h-10 px-3 mt-1.5 rounded-[8px] border border-[#cbd5e1] text-[#061426] font-medium focus:outline-none focus:ring-2 focus:ring-[#0062e6]"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-[#061426]">
+                  {t("Country", "الدولة")}{" "}
+                  <span className="text-[#dc2626]">*</span>
+                </label>
+                <select
+                  value={locCountryId}
+                  onChange={(e) => setLocCountryId(e.target.value)}
+                  className="w-full h-10 px-3 mt-1.5 rounded-[8px] border border-[#cbd5e1] bg-white text-[#061426] font-medium"
+                >
+                  {countries.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {lang === "ar" ? c.nameAr : c.nameEn}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="font-bold text-[#061426]">
+                  {t("Type", "النوع")}{" "}
+                  <span className="text-[#dc2626]">*</span>
+                </label>
+                <select
+                  value={locType}
+                  onChange={(e) =>
+                    setLocType(e.target.value as "port" | "airport" | "city")
+                  }
+                  className="w-full h-10 px-3 mt-1.5 rounded-[8px] border border-[#cbd5e1] bg-white text-[#061426] font-medium"
+                >
+                  <option value="port">{t("Port", "ميناء")}</option>
+                  <option value="airport">{t("Airport", "مطار")}</option>
+                  <option value="city">{t("City", "مدينة")}</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="font-bold text-[#061426]">
+                  {t("Code", "الرمز")}
+                </label>
+                <input
+                  type="text"
+                  value={locCode}
+                  onChange={(e) => setLocCode(e.target.value.toUpperCase())}
+                  placeholder="EGDAM"
+                  className="w-full h-10 px-3 mt-1.5 rounded-[8px] border border-[#cbd5e1] text-[#061426] font-mono uppercase"
+                />
+                <p className="text-[11px] text-[#64748b] mt-1">
+                  {t("UN/LOCODE or IATA code", "رمز UN/LOCODE أو IATA")}
+                </p>
+              </div>
+
+              <div>
+                <label className="font-bold text-[#061426]">
+                  {t("Stable ID", "المعرّف الثابت")}
+                </label>
+                <input
+                  type="text"
+                  readOnly
+                  value={computedLocationId}
+                  className="w-full h-10 px-3 mt-1.5 rounded-[8px] border border-[#cbd5e1] bg-[#f1f5f9] text-[#475569] font-mono"
+                />
+                <p className="text-[11px] text-[#64748b] mt-1">
+                  {t("IDs never change.", "المعرفات لا تتغير أبداً.")}
+                </p>
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2.5 text-[12.5px] font-medium text-[#061426] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={locActive}
+                onChange={(e) => setLocActive(e.target.checked)}
+                className="w-4 h-4 rounded border-[#cbd5e1] accent-[#0062e6]"
+              />
+              <span>
+                {t(
+                  "Active · available in requests and coverage",
+                  "نشط · متاح في الطلبات والتغطية"
+                )}
+              </span>
+            </label>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowLocationDialog(false)}
+                className="h-10 px-5 rounded-[8px] bg-[#0062e6] hover:bg-[#0052c2] text-white text-[13px] font-bold cursor-pointer"
+              >
+                {t("Cancel", "إلغاء")}
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="h-10 px-5 rounded-[8px] bg-[#f3a126] hover:bg-[#df9018] text-[#061426] text-[13px] font-bold cursor-pointer"
+              >
+                {saving
+                  ? t("Saving...", "جاري الحفظ...")
+                  : t("Save location", "حفظ الموقع")}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Figma Country Dialog (1410:28684) */}
+      {showCountryDialog && (
+        <div className="fixed inset-0 z-50 bg-[#061426]/45 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSubmitCountry}
+            className="w-full max-w-[540px] rounded-[18px] bg-white shadow-[0_24px_60px_rgba(6,20,38,0.22)] border border-[#e5ecf5] p-6 space-y-5"
+          >
+            <div>
+              <h2 className="text-[18px] font-extrabold text-[#061426]">
+                {t("Add country", "إضافة دولة")}
+              </h2>
+              <p className="text-[12px] text-[#64748b] mt-0.5">
+                {t(
+                  "Countries use canonical IDs across the platform.",
+                  "تستخدم الدول معرفات موحدة في جميع أنحاء المنصة."
+                )}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-[12.5px]">
+              <div>
+                <label className="font-bold text-[#061426]">
+                  {t("English name", "الاسم بالإنجليزية")}{" "}
+                  <span className="text-[#dc2626]">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={countryEn}
+                  onChange={(e) => setCountryEn(e.target.value)}
+                  placeholder="Jordan"
+                  className="w-full h-10 px-3 mt-1.5 rounded-[8px] border border-[#cbd5e1] text-[#061426] font-medium"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-[#061426]">
+                  {t("Arabic name", "الاسم بالعربية")}{" "}
+                  <span className="text-[#dc2626]">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  dir="rtl"
+                  value={countryAr}
+                  onChange={(e) => setCountryAr(e.target.value)}
+                  placeholder="الأردن"
+                  className="w-full h-10 px-3 mt-1.5 rounded-[8px] border border-[#cbd5e1] text-[#061426] font-medium"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-[#061426]">
+                  {t("ISO code", "رمز ISO")}{" "}
+                  <span className="text-[#dc2626]">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={2}
+                  value={countryIso}
+                  onChange={(e) => setCountryIso(e.target.value.toUpperCase())}
+                  placeholder="JO"
+                  className="w-full h-10 px-3 mt-1.5 rounded-[8px] border border-[#cbd5e1] text-[#061426] font-mono uppercase"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-[#061426]">
+                  {t("Country ID", "معرف الدولة")}
+                </label>
+                <input
+                  type="text"
+                  readOnly
+                  value={`CTRY-${countryIso.trim().toUpperCase() || "XX"}`}
+                  className="w-full h-10 px-3 mt-1.5 rounded-[8px] border border-[#cbd5e1] bg-[#f1f5f9] text-[#475569] font-mono"
+                />
+                <p className="text-[11px] text-[#64748b] mt-1">
+                  {t("Generated on save.", "يتم توليده عند الحفظ.")}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowCountryDialog(false)}
+                className="h-10 px-5 rounded-[8px] bg-[#0062e6] hover:bg-[#0052c2] text-white text-[13px] font-bold cursor-pointer"
+              >
+                {t("Cancel", "إلغاء")}
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="h-10 px-5 rounded-[8px] bg-[#f3a126] hover:bg-[#df9018] text-[#061426] text-[13px] font-bold cursor-pointer"
+              >
+                {saving
+                  ? t("Adding...", "جاري الإضافة...")
+                  : t("Add country", "إضافة دولة")}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
