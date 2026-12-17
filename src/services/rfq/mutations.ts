@@ -64,16 +64,34 @@ function stripUndefinedDeep<T>(value: T): T {
   return value;
 }
 
+/**
+ * Returns true ONLY when the target Cloud Function endpoint is genuinely not
+ * deployed yet (`not-found` or browser preflight `Failed to fetch` on missing endpoint).
+ * NEVER masks explicit server-side business, validation, or permission rejections!
+ */
 function isCallableUnavailable(err: unknown): boolean {
-  const code = String((err as { code?: string })?.code || "");
+  const code = String((err as { code?: string })?.code || "").toLowerCase();
+  const details = (err as { details?: unknown })?.details;
+  // Any structured HttpsError from a deployed Cloud Function must propagate directly
+  if (
+    details !== undefined ||
+    code.includes("permission-denied") ||
+    code.includes("unauthenticated") ||
+    code.includes("invalid-argument") ||
+    code.includes("failed-precondition") ||
+    code.includes("already-exists") ||
+    code.includes("aborted") ||
+    code.includes("resource-exhausted") ||
+    code.includes("cancelled")
+  ) {
+    return false;
+  }
   const msg = String((err as { message?: string })?.message || "").toLowerCase();
   return (
     code.includes("not-found") ||
     code.includes("unavailable") ||
-    code.includes("internal") ||
-    msg.includes("cors") ||
     msg.includes("failed to fetch") ||
-    msg.includes("network")
+    (code === "functions/internal" && msg === "internal")
   );
 }
 
@@ -514,6 +532,20 @@ export async function awardQuote(rfqId: string, quoteId: string): Promise<void> 
       updatedAt: serverTimestamp(),
     });
   });
+
+  // Mirror award status to subcollection quote & blind provider projection when running pre-deploy
+  await Promise.allSettled([
+    setDoc(
+      doc(db, "rfqs", rfqId, "quotes", quoteId),
+      { status: "selected", updatedAt: serverTimestamp() },
+      { merge: true }
+    ),
+    setDoc(
+      doc(db, "providerRfqs", rfqId),
+      { stage: "approved", status: "selected", selectedQuoteId: quoteId, updatedAt: serverTimestamp() },
+      { merge: true }
+    ),
+  ]);
 }
 
 /**

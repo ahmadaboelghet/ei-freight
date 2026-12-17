@@ -84,7 +84,7 @@ export function RequestUpdateCard({
   const { t } = useLanguage();
   if (!rfq.amendment) return null;
 
-  const verStr = String(rfq.versionNumber || 2).padStart(2, "0");
+  const verStr = String(rfq.versionNumber ?? 2).padStart(2, "0");
   const fields = rfq.amendment.changedFields;
 
   return (
@@ -149,7 +149,7 @@ export function RequestUpdateCard({
 /* ── Offer Revision Status Badge ── */
 export function OfferRevisionBadge({
   revisionStatus,
-  version = 2,
+  version = 1,
 }: {
   revisionStatus?: "pending_reconfirmation" | "reconfirmed" | "updated";
   version?: number;
@@ -194,7 +194,7 @@ export function OfferRevisionBadge({
 /* ── 03 · Dialog · Reconfirm offer (540px) ── */
 export function ReconfirmOfferDialog({
   offerIndex,
-  requestVersion = 2,
+  requestVersion = 1,
   onCancel,
   onConfirm,
 }: {
@@ -272,7 +272,7 @@ export function ReviewUpdatedOfferDialog({
   offerIndex,
   prevVersion,
   nextVersion,
-  requestVersion = 2,
+  requestVersion = 1,
   changes,
   onBackToEditing,
   onSubmitUpdated,
@@ -502,7 +502,8 @@ export function RequestVersionHistoryDialog({
 }) {
   const { t, isArabic } = useLanguage();
   useBodyScrollLock(true);
-  const verStr = String(rfq.versionNumber || 2).padStart(2, "0");
+  const effectiveVer = rfq.versionNumber ?? (rfq.amendment ? 2 : 1);
+  const verStr = String(effectiveVer).padStart(2, "0");
   const fieldsCount = rfq.amendment?.changedFields.length || 0;
 
   return (

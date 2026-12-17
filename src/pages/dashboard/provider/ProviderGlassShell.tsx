@@ -110,10 +110,13 @@ export function ProviderGlassTopHeader({
   ];
 
   const initials = (() => {
-    const name = (user?.displayName || "Alex Salem").trim();
+    const fallbackName = firebaseUser
+      ? user?.companyName || user?.email || "SP"
+      : "Alex Salem";
+    const name = (user?.displayName || fallbackName).trim();
     const parts = name.split(/\s+/);
     if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-    return name.slice(0, 2).toUpperCase() || "AS";
+    return name.slice(0, 2).toUpperCase() || "SP";
   })();
 
   const handleNav = (id: string) => {
@@ -326,10 +329,16 @@ export function ProviderGlassTopHeader({
             <div className="absolute end-0 mt-2 w-[270px] rounded-[16px] bg-white border border-[#d0d9e6] shadow-[0_18px_42px_rgba(6,21,41,0.22)] overflow-hidden z-50 text-[#061426]">
               <div className="px-4 py-3 border-b border-[#e8edf4]">
                 <p className="text-[13px] font-bold truncate">
-                  {user?.displayName || "Tarek Mansour"}
+                  {user?.displayName ||
+                    (firebaseUser
+                      ? user?.email || t("Service Provider", "مقدم خدمة")
+                      : "Tarek Mansour")}
                 </p>
                 <p className="text-[11.5px] font-medium text-[#4e5e75] truncate">
-                  {user?.companyName || "SilkRoute Forwarding"}
+                  {user?.companyName ||
+                    (firebaseUser
+                      ? user?.email || ""
+                      : "SilkRoute Forwarding")}
                 </p>
               </div>
               <div className="p-2 border-b border-[#e8edf4]">

@@ -111,9 +111,14 @@ export function ProviderDashboard() {
   const [rawRfqs, setRawRfqs] = useState<RfqRecord[]>([]);
   const [proactiveOffers, setProactiveOffers] = useState<ProactiveOfferRecord[]>([]);
 
-  const providerCompany = user?.companyName || "SilkRoute Forwarding";
-  const isSilkRoute = providerCompany.toLowerCase().includes("silkroute");
-  const isBlueWave = providerCompany.toLowerCase().includes("bluewave");
+  const isRealAccount = Boolean(firebaseUser);
+  const providerCompany = isRealAccount
+    ? user?.companyName || user?.displayName || "Service Provider"
+    : user?.companyName || "SilkRoute Forwarding";
+  const isSilkRoute =
+    !isRealAccount && providerCompany.toLowerCase().includes("silkroute");
+  const isBlueWave =
+    !isRealAccount && providerCompany.toLowerCase().includes("bluewave");
   const currentProviderId =
     firebaseUser?.uid ||
     user?.uid ||
@@ -187,10 +192,12 @@ export function ProviderDashboard() {
         const providerQuotes = (r.quotes || []).filter(
           (q) =>
             q.status !== "withdrawn" &&
-            (q.providerId === currentProviderId ||
-              q.providerCompany.toLowerCase() === providerCompany.toLowerCase() ||
-              (isSilkRoute && q.providerId === "provider-silkroute") ||
-              (isBlueWave && q.providerId === "provider-bluewave"))
+            (isRealAccount
+              ? q.providerId === currentProviderId
+              : q.providerId === currentProviderId ||
+                q.providerCompany.toLowerCase() === providerCompany.toLowerCase() ||
+                (isSilkRoute && q.providerId === "provider-silkroute") ||
+                (isBlueWave && q.providerId === "provider-bluewave"))
         );
 
         const existingQuote =
@@ -566,7 +573,9 @@ export function ProviderDashboard() {
       id: quoteData.id || `q-${Date.now()}`,
       providerId: currentProviderId,
       providerCompany,
-      providerName: user?.displayName || "Tarek Mansour",
+      providerName: isRealAccount
+        ? user?.displayName || undefined
+        : user?.displayName || "Tarek Mansour",
       freightRate: quoteData.freightRate,
       originCharges: quoteData.originCharges,
       destCharges: quoteData.destCharges,
