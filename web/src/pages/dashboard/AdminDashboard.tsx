@@ -89,6 +89,7 @@ import { clsx } from "clsx";
 import { AdminCommandCenterTab } from "./admin/AdminCommandCenterTab";
 import { AdminRfqPipelineTab } from "./admin/AdminRfqPipelineTab";
 import { AdminAnalyticsTab } from "./admin/AdminAnalyticsTab";
+import { AdminRfqSourcingPanel } from "./admin/AdminRfqSourcingPanel";
 
 export function AdminDashboard() {
   const { user } = useAuth();
@@ -1119,7 +1120,24 @@ export function AdminDashboard() {
         </div>
       )}
 
-      {selectedRfq && renderRfqDetailWorkspace(selectedRfq)}
+      {selectedRfq &&
+        (selectedRfq.stage === "request" || selectedRfq.stage === "rfq") && (
+          <AdminRfqSourcingPanel
+            rfq={selectedRfq}
+            providers={providers}
+            onBack={() => setSelectedRfq(null)}
+            onDispatch={async (providerIds) => {
+              await dispatchRfq(selectedRfq.id, providerIds);
+            }}
+            onStartFinalCall={async (hours) => {
+              await startFinalCall(selectedRfq.id, hours, ["totalPrice", "transitDays"]);
+            }}
+          />
+        )}
+      {selectedRfq &&
+        selectedRfq.stage !== "request" &&
+        selectedRfq.stage !== "rfq" &&
+        renderRfqDetailWorkspace(selectedRfq)}
 
       {/* ═════════════════════════════════════════════════════
           TAB 1: مركز التحكم (COMMAND CENTER / DASHBOARD)
