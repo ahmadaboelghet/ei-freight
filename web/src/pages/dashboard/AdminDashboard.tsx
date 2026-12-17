@@ -1462,7 +1462,12 @@ export function AdminDashboard() {
       {/* ═════════════════════════════════════════════════════
           TAB 2: الإحصائيات (ANALYTICS)
       ═════════════════════════════════════════════════════ */}
-      {!selectedRfq && activeTab === "analytics" && <AdminAnalyticsTab rfqs={rfqs} />}
+      {!selectedRfq && activeTab === "analytics" && (
+        <AdminAnalyticsTab
+          rfqs={rfqs}
+          onOpenRfqWorkspace={(rfq) => setSelectedRfq(rfq)}
+        />
+      )}
 
       {false && !selectedRfq && activeTab === "analytics" && (
         <div className="analytics-page">
