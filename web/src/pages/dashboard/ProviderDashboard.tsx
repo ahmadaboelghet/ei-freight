@@ -400,9 +400,9 @@ export function ProviderDashboard() {
       });
   }, [rawRfqs, providerCompany, currentProviderId, isSilkRoute, isBlueWave, t]);
 
-  // Showcase fallback items when no Firestore RFQs exist yet (includes RFQ-1056 from Figma)
+  // Showcase fallback items ONLY for Demo Mode (!firebaseUser) when no RFQs exist
   const displayRfqs: ProviderMatchedRfq[] = useMemo(() => {
-    if (matchedRfqs.length > 0) return matchedRfqs;
+    if (firebaseUser || matchedRfqs.length > 0) return matchedRfqs;
     return [
       {
         id: "RFQ-1056",
@@ -530,7 +530,7 @@ export function ProviderDashboard() {
         },
       },
     ];
-  }, [matchedRfqs, isArabic, t]);
+  }, [firebaseUser, matchedRfqs, isArabic, t]);
 
   const activeComposerRfq = useMemo(() => {
     if (currentTab !== "rfq-detail" && !activeRfqIdParam) return null;
