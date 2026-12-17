@@ -90,6 +90,7 @@ import { AdminCommandCenterTab } from "./admin/AdminCommandCenterTab";
 import { AdminRfqPipelineTab } from "./admin/AdminRfqPipelineTab";
 import { AdminAnalyticsTab } from "./admin/AdminAnalyticsTab";
 import { AdminRfqSourcingPanel } from "./admin/AdminRfqSourcingPanel";
+import { AdminRfqCommercialExecutionPanel } from "./admin/AdminRfqCommercialExecutionPanel";
 
 export function AdminDashboard() {
   const { user } = useAuth();
@@ -1136,8 +1137,21 @@ export function AdminDashboard() {
         )}
       {selectedRfq &&
         selectedRfq.stage !== "request" &&
-        selectedRfq.stage !== "rfq" &&
-        renderRfqDetailWorkspace(selectedRfq)}
+        selectedRfq.stage !== "rfq" && (
+          <AdminRfqCommercialExecutionPanel
+            rfq={selectedRfq}
+            onBack={() => setSelectedRfq(null)}
+            onSendToClient={async (quoteIds) => {
+              await sendOffersToClient(selectedRfq.id, quoteIds, "");
+            }}
+            onStartExecution={async () => {
+              await startExecution(selectedRfq.id);
+            }}
+            onCompleteShipment={async () => {
+              await completeShipment(selectedRfq.id);
+            }}
+          />
+        )}
 
       {/* ═════════════════════════════════════════════════════
           TAB 1: مركز التحكم (COMMAND CENTER / DASHBOARD)
