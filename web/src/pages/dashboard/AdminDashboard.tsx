@@ -86,6 +86,7 @@ import {
 } from "../../services/rfqService";
 import { RfqRecord, RfqQuote, LifecycleStage, ShipmentMode, UserStatus } from "../../types/domain";
 import { clsx } from "clsx";
+import { AdminCommandCenterTab } from "./admin/AdminCommandCenterTab";
 
 export function AdminDashboard() {
   const { user } = useAuth();
@@ -1123,6 +1124,19 @@ export function AdminDashboard() {
           Exact replication of the user's prototype screenshot!
       ═════════════════════════════════════════════════════ */}
       {!selectedRfq && activeTab === "dashboard" && (
+        <AdminCommandCenterTab
+          rfqs={rfqs}
+          clients={clients}
+          providers={providers}
+          onOpenRfq={(r) => setSelectedRfq(r)}
+          onNavigateTab={(tab, stage) => {
+            setSearchParams({ tab, ...(stage ? { stage } : {}) });
+          }}
+          onOpenCreateRfq={() => setShowAssistedModal(true)}
+        />
+      )}
+
+      {false && !selectedRfq && activeTab === "dashboard" && (
         <>
           {/* Header */}
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-2">

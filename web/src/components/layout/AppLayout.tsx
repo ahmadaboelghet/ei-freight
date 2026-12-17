@@ -42,6 +42,10 @@ import {
   ProviderGlassTopHeader,
 } from "../../pages/dashboard/provider/ProviderGlassShell";
 import {
+  AdminGlassFooter,
+  AdminGlassTopHeader,
+} from "./AdminGlassShell";
+import {
   ClientWorkspaceProvider,
   useClientWorkspace,
 } from "../../contexts/ClientWorkspaceContext";
@@ -207,6 +211,33 @@ export function AppLayout({ children }: AppLayoutProps) {
       ? "bg-indigo-100 text-indigo-700 border-indigo-300"
       : "bg-blue-100 text-blue-700 border-blue-300";
 
+  const isAdminShell =
+    role === "admin" ||
+    role === "staff" ||
+    internalRole === "super_admin" ||
+    internalRole === "operations";
+
+  if (isAdminShell) {
+    return (
+      <div
+        dir={lang === "ar" ? "rtl" : "ltr"}
+        data-lang={lang}
+        className="spider-landing spider-client-fast-glass min-h-[100dvh] w-full relative flex flex-col pt-[64px] text-[#061426]"
+        style={{
+          backgroundColor: "#e8edf4",
+          backgroundImage:
+            "radial-gradient(circle at 14% 10%, rgba(63, 155, 235, 0.12) 0%, rgba(232, 237, 244, 0) 44%), linear-gradient(180deg, #eef3f9 0%, #e6ecf4 60%, #dfe7f2 100%)",
+        }}
+      >
+        <AdminGlassTopHeader />
+        <main className="relative flex-1 w-full">{children}</main>
+        <div className="relative z-10">
+          <AdminGlassFooter />
+        </div>
+      </div>
+    );
+  }
+
   const isProviderShell =
     role === "provider" &&
     internalRole !== "super_admin" &&
@@ -234,8 +265,6 @@ export function AppLayout({ children }: AppLayoutProps) {
   }
 
   const isClientShell =
-    role !== "admin" &&
-    role !== "staff" &&
     role !== "provider" &&
     internalRole !== "super_admin" &&
     internalRole !== "operations";
@@ -352,9 +381,7 @@ export function AppLayout({ children }: AppLayoutProps) {
               >
                 <span>➕</span>{" "}
                 <span>
-                  {role === "admin" || role === "staff"
-                    ? t("Create Request", "إنشاء طلب عرض سعر")
-                    : t("New Request", "طلب جديد")}
+                  {t("New Request", "طلب جديد")}
                 </span>
               </Link>
             )}
