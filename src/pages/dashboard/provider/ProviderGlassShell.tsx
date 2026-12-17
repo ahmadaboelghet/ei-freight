@@ -37,9 +37,11 @@ interface ProviderGlassTopHeaderProps {
 }
 
 export function ProviderGlassTopHeader({
-  matchedRfqCount = 4,
+  matchedRfqCount,
 }: ProviderGlassTopHeaderProps) {
-  const { user, logout, loginAsDemo } = useAuth();
+  const { user, firebaseUser, logout, loginAsDemo } = useAuth();
+  const effectiveMatchedCount =
+    matchedRfqCount !== undefined ? matchedRfqCount : firebaseUser ? 0 : 4;
   const { lang, toggleLanguage, t } = useLanguage();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -101,7 +103,7 @@ export function ProviderGlassTopHeader({
       id: "requests",
       en: "Matched RFQs",
       ar: "الطلبات المطابقة",
-      badge: matchedRfqCount,
+      badge: effectiveMatchedCount,
     },
     { id: "quotes", en: "My quotations", ar: "عروض الأسعار" },
     { id: "capabilities", en: "Company profile", ar: "ملف الشركة" },
