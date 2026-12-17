@@ -222,15 +222,21 @@ export function AppLayout({ children }: AppLayoutProps) {
       <div
         dir={lang === "ar" ? "rtl" : "ltr"}
         data-lang={lang}
-        className="spider-landing spider-client-fast-glass min-h-[100dvh] w-full relative flex flex-col pt-[64px] text-[#061426]"
+        className="spider-landing spider-client-fast-glass min-h-[100dvh] w-full relative flex flex-col pt-[64px] text-[#061426] overflow-x-clip"
         style={{
-          backgroundColor: "#e8edf4",
+          backgroundColor: "#eef3f9",
           backgroundImage:
-            "radial-gradient(circle at 14% 10%, rgba(63, 155, 235, 0.12) 0%, rgba(232, 237, 244, 0) 44%), linear-gradient(180deg, #eef3f9 0%, #e6ecf4 60%, #dfe7f2 100%)",
+            "radial-gradient(circle at 14% 10%, rgba(63, 155, 235, 0.10) 0%, rgba(232, 237, 244, 0) 44%), linear-gradient(180deg, #f2f6fb 0%, #eaeff6 58%, #e4ebf4 100%)",
         }}
       >
+        <img
+          src={`${import.meta.env.BASE_URL}spider/provider-analytics/world-map.svg`}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none select-none fixed top-[110px] left-1/2 -translate-x-1/2 w-[1380px] max-w-none opacity-[0.32] z-0"
+        />
         <AdminGlassTopHeader />
-        <main className="relative flex-1 w-full">{children}</main>
+        <main className="relative z-10 flex-1 w-full">{children}</main>
         <div className="relative z-10">
           <AdminGlassFooter />
         </div>

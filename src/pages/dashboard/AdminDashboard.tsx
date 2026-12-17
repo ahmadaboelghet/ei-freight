@@ -1113,7 +1113,7 @@ export function AdminDashboard() {
 
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto">
+    <div className="w-full">
       {/* Toast Notification Alert */}
       {actionSuccessMsg && (
         <div className="fixed top-20 right-6 rtl:right-auto rtl:left-6 z-50 bg-slate-900/95 text-white border border-emerald-500/40 px-5 py-3.5 rounded-2xl shadow-2xl flex items-center gap-3 text-xs font-bold toast-luxury">
@@ -1165,6 +1165,7 @@ export function AdminDashboard() {
           rfqs={rfqs}
           clients={clients}
           providers={providers}
+          loading={loading}
           onOpenRfq={(r) => setSelectedRfq(r)}
           onNavigateTab={(tab, stage) => {
             setSearchParams({ tab, ...(stage ? { stage } : {}) });
@@ -2377,7 +2378,7 @@ export function AdminDashboard() {
           TAB 7: المواقع والدول (LOCATIONS & COUNTRIES)
       ═════════════════════════════════════════════════════ */}
       {!selectedRfq && activeTab === "locations" && (
-        <div className="space-y-6">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-6 space-y-6">
           {/* Header */}
           <div className="heading flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
             <div>
@@ -2862,7 +2863,7 @@ export function AdminDashboard() {
           TAB 8: أدوات بيانات العرض (DEMO CONTROLS)
       ═════════════════════════════════════════════════════ */}
       {!selectedRfq && activeTab === "demo" && (
-        <div className="space-y-6">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-6 space-y-6">
           {/* Header */}
           <div className="heading">
             <div>
