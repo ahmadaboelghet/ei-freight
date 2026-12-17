@@ -1,5 +1,10 @@
 import React, { useMemo, useState } from "react";
-import { RfqRecord, RfqQuote, RfqTracking } from "../../../types/domain";
+import {
+  RfqRecord,
+  RfqQuote,
+  RfqTracking,
+  BestAvailableRateBenchmark,
+} from "../../../types/domain";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { AdminSubHeaderBar } from "../../../components/layout/AdminGlassShell";
 import { formatAdminStageReference } from "./AdminCommandCenterTab";
@@ -16,7 +21,15 @@ interface AdminRfqCommercialExecutionPanelProps {
     adminNotes: string,
     sellingPricesByQuoteId: Record<string, number>
   ) => Promise<void>;
-  onStartFinalCall?: (countdownMinutes: number, note?: string) => Promise<void>;
+  onStartFinalCall?: (
+    countdownMinutes: number,
+    visibleFields: string[],
+    note?: string
+  ) => Promise<void>;
+  onShareBestRate?: (
+    benchmark: BestAvailableRateBenchmark,
+    providerIds: string[]
+  ) => Promise<void>;
   onStartExecution: (initTracking?: { etd?: string; eta?: string }) => Promise<void>;
   onUpdateTracking: (patch: Partial<RfqTracking>) => Promise<void>;
   onCompleteShipment: () => Promise<void>;
@@ -29,6 +42,7 @@ export function AdminRfqCommercialExecutionPanel({
   onSaveMarkups,
   onSendToClient,
   onStartFinalCall,
+  onShareBestRate,
   onStartExecution,
   onUpdateTracking,
   onCompleteShipment,
@@ -73,9 +87,57 @@ export function AdminRfqCommercialExecutionPanel({
   const [showSendModal, setShowSendModal] = useState(false);
   const [adminNotes, setAdminNotes] = useState(rfq.adminNotes || "");
 
-  // Final Call dialog
+  // Configure Final Call dialog (Figma 1818:156054)
   const [showFinalCallModal, setShowFinalCallModal] = useState(false);
-  const [finalCallHours, setFinalCallHours] = useState(24);
+  const [finalCallMinutes, setFinalCallMinutes] = useState(240);
+  const [finalCallFields, setFinalCallFields] = useState<string[]>([
+    "lowestPrice",
+    "transitDays",
+  ]);
+  const [finalCallNote, setFinalCallNote] = useState("");
+
+  // Share Best Available Rate dialog (Figma 1715:14916)
+  const lowestQuote = useMemo(() => {
+    const active = quotes.filter((q) => q.status !== "withdrawn");
+    if (active.length === 0) return null;
+    return [...active].sort(
+      (a, b) => (a.freightRate || a.totalPrice) - (b.freightRate || b.totalPrice)
+    )[0];
+  }, [quotes]);
+
+  const [showShareBestModal, setShowShareBestModal] = useState(false);
+  const [bestPrice, setBestPrice] = useState<string>(() =>
+    String(
+      rfq.bestAvailableRate?.price ??
+        lowestQuote?.freightRate ??
+        lowestQuote?.totalPrice ??
+        3850
+    )
+  );
+  const [bestCurrency, setBestCurrency] = useState<string>(
+    rfq.bestAvailableRate?.currency || lowestQuote?.currency || "USD"
+  );
+  const [bestRouting, setBestRouting] = useState<"direct" | "indirect">(
+    rfq.bestAvailableRate?.routing || "direct"
+  );
+  const [bestOriginPort, setBestOriginPort] = useState<string>(
+    rfq.bestAvailableRate?.originPort || rfq.origin || ""
+  );
+  const [bestDestPort, setBestDestPort] = useState<string>(
+    rfq.bestAvailableRate?.destinationPort || rfq.destination || ""
+  );
+  const [bestTransit, setBestTransit] = useState<string>(
+    rfq.bestAvailableRate?.transitTime ||
+      (lowestQuote?.transitDays ? `${lowestQuote.transitDays} days` : "18 days")
+  );
+  const [bestRouteInfo, setBestRouteInfo] = useState<string>(
+    rfq.bestAvailableRate?.routeInfo || "Direct weekly service"
+  );
+  const [bestTags, setBestTags] = useState<string[]>(
+    rfq.bestAvailableRate?.tags || ["All-in freight", "Includes origin THC"]
+  );
+  const [tagDraft, setTagDraft] = useState("");
+  const [sharedToast, setSharedToast] = useState<string | null>(null);
 
   // Start Execution / Update Shipment dialog
   const [showStartExecModal, setShowStartExecModal] = useState(false);
@@ -245,6 +307,15 @@ export function AdminRfqCommercialExecutionPanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {rfq.stage === "offer" && onShareBestRate && (
+              <button
+                type="button"
+                onClick={() => setShowShareBestModal(true)}
+                className="h-10 px-4 rounded-[8px] bg-white border border-[#061426]/80 hover:bg-[#f8fafc] text-[#061426] text-[13px] font-bold cursor-pointer"
+              >
+                {t("Share best rate", "مشاركة أفضل سعر")}
+              </button>
+            )}
             {rfq.stage === "offer" && onStartFinalCall && (
               <button
                 type="button"
@@ -544,6 +615,22 @@ export function AdminRfqCommercialExecutionPanel({
             ) : (
               /* Commercial Review Offers Card (Figma 1410:25167 & 1854:16319) */
               <div className="rounded-[16px] bg-white/95 backdrop-blur-md border border-white shadow-[0_4px_20px_rgba(6,20,38,0.05)] p-5 sm:p-6 space-y-4">
+                {rfq.bestAvailableRate && (
+                  <div className="flex justify-center">
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#e6f7ee] text-[#15803d] text-[10.5px] font-extrabold uppercase tracking-wider">
+                      <span className="w-1.5 h-1.5 rounded-[2px] bg-[#16a34a]" />
+                      {t(
+                        `RATE SHARED · ${rfq.bestAvailableRate.sharedWithCount} PROVIDERS · ${new Date(
+                          rfq.bestAvailableRate.sharedAt
+                        ).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}`,
+                        `تمت مشاركة السعر · ${rfq.bestAvailableRate.sharedWithCount} مزودين`
+                      )}
+                    </span>
+                  </div>
+                )}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="text-[13px] font-semibold text-[#061426]">
                     {t("Provider offers", "عروض المزودين")} ·{" "}
@@ -1310,43 +1397,436 @@ export function AdminRfqCommercialExecutionPanel({
         </div>
       )}
 
-      {/* Final Call Modal */}
-      {showFinalCallModal && onStartFinalCall && (
-        <div className="fixed inset-0 z-50 bg-[#061426]/55 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-[440px] rounded-[20px] bg-white shadow-2xl border border-[#e2e8f0] p-6 space-y-4">
-            <h3 className="text-[16px] font-extrabold text-[#061426]">
-              {t("Send Final Call", "إرسال النداء الأخير")}
-            </h3>
-            <div>
-              <label className="text-[12px] font-bold text-[#061426]">
-                {t("Window (hours)", "المدة (ساعات)")}
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={168}
-                value={finalCallHours}
-                onChange={(e) => setFinalCallHours(Number(e.target.value) || 24)}
-                className="w-full h-10 px-3 mt-1 rounded-[10px] border border-[#cbd5e1] text-[13px]"
-              />
-            </div>
-            <div className="flex justify-end gap-2">
+      {/* Floating Toast for Shared Best Rate (Figma 1776:33828) */}
+      {sharedToast && (
+        <div className="fixed top-[76px] end-6 z-50 rounded-[10px] bg-[#061529] text-white px-4 py-3 shadow-2xl border border-white/10 flex items-center gap-3 text-[12.5px] font-semibold">
+          <span className="text-[#4ade80]">✓</span>
+          <span>{sharedToast}</span>
+          <button
+            type="button"
+            onClick={() => setSharedToast(null)}
+            className="text-[#9cb1c9] hover:text-white cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* Share Best Available Rate Dialog (Figma 1715:14916) */}
+      {showShareBestModal && onShareBestRate && (
+        <div className="fixed inset-0 z-50 bg-[#061426]/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-[660px] rounded-[18px] bg-white shadow-[0_24px_60px_rgba(6,20,38,0.22)] border border-[#e5ecf5] p-6 space-y-4 max-h-[92dvh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-[18px] font-extrabold text-[#061426]">
+                  {t("Share best available rate", "مشاركة أفضل سعر متاح")}
+                </h3>
+                <p className="text-[12px] text-[#64748b] mt-0.5">
+                  {t(
+                    "Send a price benchmark to providers who already submitted offers on this RFQ.",
+                    "أرسل سعراً مرجعياً للمزودين الذين قدموا عروضاً على هذا الطلب."
+                  )}
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={() => setShowFinalCallModal(false)}
-                className="h-9 px-4 rounded-[8px] border border-[#cbd5e1] text-[12px] font-bold cursor-pointer"
+                onClick={() => setShowShareBestModal(false)}
+                className="w-8 h-8 rounded-full hover:bg-[#f1f5f9] flex items-center justify-center cursor-pointer"
+              >
+                <IconClose className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#64748b]">
+              {t("BENCHMARK", "السعر المرجعي")}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[12px]">
+              <div>
+                <label className="font-bold text-[#061426]">
+                  {t("Price", "السعر")}
+                </label>
+                <input
+                  type="number"
+                  value={bestPrice}
+                  onChange={(e) => setBestPrice(e.target.value)}
+                  className="w-full h-10 px-3 mt-1 rounded-[8px] border border-[#cbd5e1] font-mono font-bold"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-[#061426]">
+                  {t("Currency", "العملة")}
+                </label>
+                <select
+                  value={bestCurrency}
+                  onChange={(e) => setBestCurrency(e.target.value)}
+                  className="w-full h-10 px-3 mt-1 rounded-[8px] border border-[#cbd5e1] bg-white font-semibold"
+                >
+                  <option value="USD">USD</option>
+                  <option value="EUR">EUR</option>
+                  <option value="EGP">EGP</option>
+                </select>
+              </div>
+              <div>
+                <label className="font-bold text-[#061426]">
+                  {t("Routing", "المسار")}
+                </label>
+                <div className="grid grid-cols-2 gap-1.5 mt-1">
+                  <button
+                    type="button"
+                    onClick={() => setBestRouting("direct")}
+                    className={`h-10 rounded-[8px] border text-[12px] font-bold cursor-pointer ${
+                      bestRouting === "direct"
+                        ? "bg-[#eef5ff] border-[#0062e6] text-[#0062e6]"
+                        : "bg-white border-[#cbd5e1] text-[#334155]"
+                    }`}
+                  >
+                    {bestRouting === "direct" ? "✓ " : ""}
+                    {t("Direct", "مباشر")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBestRouting("indirect")}
+                    className={`h-10 rounded-[8px] border text-[12px] font-bold cursor-pointer ${
+                      bestRouting === "indirect"
+                        ? "bg-[#eef5ff] border-[#0062e6] text-[#0062e6]"
+                        : "bg-white border-[#cbd5e1] text-[#334155]"
+                    }`}
+                  >
+                    {bestRouting === "indirect" ? "✓ " : ""}
+                    {t("Indirect", "ترانزيت")}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[12px]">
+              <div>
+                <label className="font-bold text-[#061426]">
+                  {t("Origin port", "ميناء الشحن")}
+                </label>
+                <input
+                  type="text"
+                  value={bestOriginPort}
+                  onChange={(e) => setBestOriginPort(e.target.value)}
+                  className="w-full h-10 px-3 mt-1 rounded-[8px] border border-[#cbd5e1]"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-[#061426]">
+                  {t("Destination port", "ميناء الوصول")}
+                </label>
+                <input
+                  type="text"
+                  value={bestDestPort}
+                  onChange={(e) => setBestDestPort(e.target.value)}
+                  className="w-full h-10 px-3 mt-1 rounded-[8px] border border-[#cbd5e1]"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-[#061426]">
+                  {t("Transit time", "مدة العبور")}
+                </label>
+                <input
+                  type="text"
+                  value={bestTransit}
+                  onChange={(e) => setBestTransit(e.target.value)}
+                  className="w-full h-10 px-3 mt-1 rounded-[8px] border border-[#cbd5e1]"
+                />
+              </div>
+            </div>
+
+            <div className="text-[12px]">
+              <label className="font-bold text-[#061426]">
+                {t("Route information", "معلومات المسار")}
+              </label>
+              <input
+                type="text"
+                value={bestRouteInfo}
+                onChange={(e) => setBestRouteInfo(e.target.value)}
+                className="w-full h-10 px-3 mt-1 rounded-[8px] border border-[#cbd5e1]"
+              />
+            </div>
+
+            <div className="text-[12px]">
+              <label className="font-bold text-[#061426]">
+                {t("Custom tags (optional)", "وسوم إضافية (اختياري)")}
+              </label>
+              <div className="mt-1 min-h-[42px] px-2.5 py-1.5 rounded-[8px] border border-[#cbd5e1] flex flex-wrap items-center gap-1.5">
+                {bestTags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] bg-[#eef2f7] text-[#061426] text-[11.5px] font-semibold"
+                  >
+                    <span>{tag}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBestTags((prev) => prev.filter((x) => x !== tag))
+                      }
+                      className="text-[#64748b] hover:text-[#061426] cursor-pointer"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+                <input
+                  type="text"
+                  value={tagDraft}
+                  onChange={(e) => setTagDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && tagDraft.trim()) {
+                      e.preventDefault();
+                      setBestTags((prev) =>
+                        prev.includes(tagDraft.trim())
+                          ? prev
+                          : [...prev, tagDraft.trim()]
+                      );
+                      setTagDraft("");
+                    }
+                  }}
+                  placeholder={t("Add a tag...", "أضف وسماً...")}
+                  className="flex-1 min-w-[100px] outline-none text-[12px]"
+                />
+              </div>
+            </div>
+
+            {/* Dark Preview Box (Figma 1715:14916) */}
+            <div className="rounded-[12px] bg-[#061529] text-white p-4 space-y-1">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#8fa7c4]">
+                {t("PREVIEW · WHAT PROVIDERS SEE", "معاينة · ما يراه المزودون")}
+              </div>
+              <div className="text-[15px] font-extrabold">
+                {t("Best Available Rate", "أفضل سعر متاح")} — {bestCurrency}{" "}
+                {(Number(bestPrice) || 0).toLocaleString()}
+              </div>
+              <div className="text-[11.5px] text-[#c5d4e6]">
+                {[
+                  bestRouting === "direct"
+                    ? t("Direct", "مباشر")
+                    : t("Indirect", "ترانزيت"),
+                  `${bestOriginPort} → ${bestDestPort}`,
+                  bestTransit,
+                  ...bestTags,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowShareBestModal(false)}
+                className="px-4 h-10 text-[13px] font-bold text-[#0062e6] hover:underline cursor-pointer"
               >
                 {t("Cancel", "إلغاء")}
               </button>
               <button
                 type="button"
+                disabled={submitting}
                 onClick={async () => {
-                  await onStartFinalCall(finalCallHours * 60);
-                  setShowFinalCallModal(false);
+                  setSubmitting(true);
+                  try {
+                    const quotingProviderIds = Array.from(
+                      new Set(
+                        quotes
+                          .filter((q) => q.status !== "withdrawn")
+                          .map((q) => q.providerId)
+                      )
+                    );
+                    const quotingNames = Array.from(
+                      new Set(
+                        quotes
+                          .filter((q) => q.status !== "withdrawn")
+                          .map((q) => q.providerCompany)
+                      )
+                    );
+                    await onShareBestRate(
+                      {
+                        price: Number(bestPrice) || 0,
+                        currency: bestCurrency,
+                        routing: bestRouting,
+                        originPort: bestOriginPort,
+                        destinationPort: bestDestPort,
+                        transitTime: bestTransit,
+                        routeInfo: bestRouteInfo,
+                        tags: bestTags,
+                        sharedWithCount: Math.max(1, quotingProviderIds.length),
+                        sharedAt: new Date().toISOString(),
+                      },
+                      quotingProviderIds
+                    );
+                    setShowShareBestModal(false);
+                    setSharedToast(
+                      t(
+                        `Best available rate shared with ${
+                          quotingNames.join(" and ") || "providers"
+                        }.`,
+                        `تمت مشاركة أفضل سعر متاح مع ${
+                          quotingNames.join(" و ") || "المزودين"
+                        }.`
+                      )
+                    );
+                    setTimeout(() => setSharedToast(null), 4500);
+                  } finally {
+                    setSubmitting(false);
+                  }
                 }}
-                className="h-9 px-5 rounded-[8px] bg-[#0062e6] text-white text-[12px] font-bold cursor-pointer"
+                className="h-10 px-5 rounded-[8px] bg-[#f3a126] hover:bg-[#df9018] text-[#061426] text-[13px] font-bold cursor-pointer"
               >
-                {t("Send Final Call", "إرسال")}
+                {t(
+                  `Share with ${Math.max(1, uniqueProviders.length)} providers`,
+                  `مشاركة مع ${Math.max(1, uniqueProviders.length)} مزودين`
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Configure Final Call Modal (Figma 1818:156054) */}
+      {showFinalCallModal && onStartFinalCall && (
+        <div className="fixed inset-0 z-50 bg-[#061426]/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-[580px] rounded-[18px] bg-white shadow-[0_24px_60px_rgba(6,20,38,0.22)] border border-[#e5ecf5] p-6 space-y-4">
+            <div>
+              <h3 className="text-[18px] font-extrabold text-[#061426]">
+                {t("Configure Final Call", "إعداد النداء الأخير")}
+              </h3>
+              <p className="text-[12px] text-[#64748b] mt-0.5">
+                {t(
+                  "Preview changes are private until you start Final Call.",
+                  "المعاينة خاصة بك حتى تبدأ جولة النداء الأخير."
+                )}
+              </p>
+            </div>
+
+            <div>
+              <label className="text-[12.5px] font-bold text-[#061426]">
+                {t("Duration in minutes", "المدة بالدقائق")}{" "}
+                <span className="text-[#dc2626]">*</span>
+              </label>
+              <input
+                type="number"
+                min={15}
+                max={4320}
+                value={finalCallMinutes}
+                onChange={(e) =>
+                  setFinalCallMinutes(Number(e.target.value) || 240)
+                }
+                className="w-full h-10 px-3 mt-1 rounded-[8px] border border-[#cbd5e1] font-mono font-bold text-[13px]"
+              />
+              <p className="text-[11px] text-[#64748b] mt-1">
+                {t(
+                  "Providers can update offers until the round ends.",
+                  "يمكن للمزودين تحديث عروضهم حتى نهاية الجولة."
+                )}
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-[12.5px] font-bold text-[#061426]">
+                {t("Fields visible to Providers", "الحقول الظاهرة للمزودين")}
+              </div>
+              <div className="space-y-2 text-[12.5px]">
+                {[
+                  {
+                    key: "lowestPrice",
+                    label: t("Lowest price per category", "أقل سعر لكل فئة"),
+                  },
+                  { key: "transitDays", label: t("Transit time", "مدة العبور") },
+                  { key: "freeTime", label: t("Free time", "أيام السماح") },
+                  { key: "validity", label: t("Validity", "الصلاحية") },
+                ].map((item) => {
+                  const checked = finalCallFields.includes(item.key);
+                  return (
+                    <label
+                      key={item.key}
+                      className="flex items-center gap-2.5 cursor-pointer text-[#061426]"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setFinalCallFields((prev) =>
+                            prev.includes(item.key)
+                              ? prev.filter((x) => x !== item.key)
+                              : [...prev, item.key]
+                          )
+                        }
+                        className="w-4 h-4 accent-[#0062e6]"
+                      />
+                      <span>{item.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <label className="text-[12.5px] font-bold text-[#061426]">
+                {t("Note to Providers", "ملاحظة للمزودين")}
+              </label>
+              <textarea
+                rows={3}
+                value={finalCallNote}
+                onChange={(e) => setFinalCallNote(e.target.value)}
+                placeholder={t(
+                  "Please confirm space for all containers.",
+                  "يرجى تأكيد توفر المساحة لجميع الحاويات."
+                )}
+                className="w-full p-3 mt-1 rounded-[8px] border border-[#cbd5e1] text-[12.5px]"
+              />
+              <p className="text-[11px] text-[#64748b] mt-0.5">
+                {t("Optional", "اختياري")}
+              </p>
+            </div>
+
+            <div className="rounded-[10px] bg-[#f8fafc] border border-[#e5ecf5] p-3.5 space-y-1">
+              <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#64748b]">
+                {t("PROVIDER NOTIFICATION", "إشعار المزود")}
+              </div>
+              <p className="text-[12px] text-[#061426]">
+                {t(
+                  `Final Call started for ${stageRef}. ${
+                    lowestQuote
+                      ? `${lowestQuote.currency} ${(
+                          lowestQuote.freightRate || lowestQuote.totalPrice
+                        ).toLocaleString()} · ${lowestQuote.transitDays} days. `
+                      : ""
+                  }You can update prices before time expires.`,
+                  `بدأ النداء الأخير للطلب ${stageRef}. يمكنك تحديث أسعارك قبل انتهاء المهلة.`
+                )}
+              </p>
+            </div>
+
+            <div className="flex justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowFinalCallModal(false)}
+                className="h-10 px-5 rounded-[8px] bg-[#0062e6] hover:bg-[#0052c2] text-white text-[13px] font-bold cursor-pointer"
+              >
+                {t("Cancel", "إلغاء")}
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={async () => {
+                  setSubmitting(true);
+                  try {
+                    await onStartFinalCall(
+                      finalCallMinutes,
+                      finalCallFields,
+                      finalCallNote
+                    );
+                    setShowFinalCallModal(false);
+                  } finally {
+                    setSubmitting(false);
+                  }
+                }}
+                className="h-10 px-5 rounded-[8px] bg-[#f3a126] hover:bg-[#df9018] text-[#061426] text-[13px] font-bold cursor-pointer"
+              >
+                {t("Start Final Call", "بدء النداء الأخير")}
               </button>
             </div>
           </div>
