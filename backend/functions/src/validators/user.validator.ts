@@ -76,7 +76,7 @@ export interface CompleteRegistrationInput {
   acceptedTerms: boolean;
 }
 
-export type AccountReviewDecision = "approved" | "rejected" | "suspended";
+export type AccountReviewDecision = "approved" | "rejected" | "suspended" | "blocked";
 
 export interface ReviewAccountInput {
   targetUid: string;
@@ -373,13 +373,21 @@ export function validateReviewAccountPayload(
   if (
     decision !== "approved" &&
     decision !== "rejected" &&
-    decision !== "suspended"
+    decision !== "suspended" &&
+    decision !== "blocked"
   ) {
-    errors.decision = "decision must be 'approved', 'rejected', or 'suspended'.";
+    errors.decision =
+      "decision must be 'approved', 'rejected', 'suspended', or 'blocked'.";
   }
 
-  if ((decision === "rejected" || decision === "suspended") && !reason) {
-    errors.reason = "A reason is required when rejecting or suspending an account.";
+  if (
+    (decision === "rejected" ||
+      decision === "suspended" ||
+      decision === "blocked") &&
+    !reason
+  ) {
+    errors.reason =
+      "A reason is required when rejecting, suspending, or blocking an account.";
   }
 
   if (Object.keys(errors).length > 0) {

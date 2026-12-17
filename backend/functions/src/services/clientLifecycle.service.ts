@@ -111,15 +111,23 @@ export const clientLifecycleService = {
     input: SelectClientOfferInput
   ): Promise<{ rfqId: string; quoteId: string; status: string }> {
     const rfqRef = db().collection("rfqs").doc(input.rfqId);
+    const projRef = db().collection("providerRfqs").doc(input.rfqId);
+    let winningProviderId = "";
+    let winningCompanyName = "";
+    let clientCompanyName = caller.companyName || caller.displayName || "Client";
 
     await db().runTransaction(async (tx) => {
-      const snap = await tx.get(rfqRef);
+      const [snap, subQuotesSnap] = await Promise.all([
+        tx.get(rfqRef),
+        tx.get(rfqRef.collection("quotes")),
+      ]);
       if (!snap.exists) {
         throw new HttpsError("not-found", `Request ${input.rfqId} not found.`);
       }
 
       const rfq = snap.data() as RfqDoc;
       assertRfqOwnership(rfq, caller);
+      if (rfq.clientCompany) clientCompanyName = rfq.clientCompany;
 
       if (rfq.status === "cancelled" || rfq.status === "completed") {
         throw new HttpsError(
@@ -132,12 +140,25 @@ export const clientLifecycleService = {
       const winning = quotes.find((q) => q.id === input.quoteId);
       const updatedQuotes = quotes.map((q) => ({
         ...q,
-        status: q.id === input.quoteId ? "selected" : "rejected",
+        status: q.id === input.quoteId ? "selected" : "declined",
       }));
+
+      // Sync award decision into `/rfqs/{rfqId}/quotes/{quoteId}` subcollection
+      for (const qDoc of subQuotesSnap.docs) {
+        const qData = qDoc.data() as Record<string, unknown>;
+        if (qDoc.id === input.quoteId) {
+          winningProviderId = String(qData.providerId || "");
+          winningCompanyName = String(qData.providerCompany || "");
+          tx.update(qDoc.ref, { status: "selected" });
+        } else if (qData.status !== "withdrawn") {
+          tx.update(qDoc.ref, { status: "declined" });
+        }
+      }
 
       tx.update(rfqRef, {
         stage: "approved",
-        status: "awarded",
+        status: "selected",
+        selectedQuoteId: input.quoteId,
         awardedQuoteId: input.quoteId,
         awardedAmount: winning?.amount ?? winning?.price ?? null,
         awardedCurrency: winning?.currency ?? "USD",
@@ -147,6 +168,17 @@ export const clientLifecycleService = {
         quotes: updatedQuotes,
         updatedAt: FieldValue.serverTimestamp(),
       });
+
+      tx.set(
+        projRef,
+        {
+          stage: "approved",
+          status: "selected",
+          selectedQuoteId: input.quoteId,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
     });
 
     await Promise.all([
@@ -157,6 +189,28 @@ export const clientLifecycleService = {
         bodyEn: "Our brokerage team has received your selection and will initiate booking.",
         bodyAr: "استلم فريق الوساطة اختيارك وسيبدأ إجراءات الحجز فورًا.",
         type: "offer_selected",
+        entityId: input.rfqId,
+      }),
+      ...(winningProviderId && winningProviderId !== "internal" && winningProviderId !== "blinded"
+        ? [
+            createNotification({
+              recipientUid: winningProviderId,
+              titleEn: "Your offer was selected!",
+              titleAr: "تم اختيار عرضك!",
+              bodyEn: `Your offer for ${input.rfqId} has been awarded. You can now update shipment dates and B/L status.`,
+              bodyAr: `تمت ترسية الطلب ${input.rfqId} على عرضك. يمكنك الآن تحديث تواريخ الشحنة وحالة البوليصة.`,
+              type: "offer_selected",
+              entityId: input.rfqId,
+            }),
+          ]
+        : []),
+      createNotification({
+        recipientUid: "role:admin",
+        titleEn: "Client awarded a quotation",
+        titleAr: "قام العميل بترسية عرض سعر",
+        bodyEn: `${clientCompanyName} awarded ${winningCompanyName || input.quoteId} on ${input.rfqId}.`,
+        bodyAr: `اختار ${clientCompanyName} عرض ${winningCompanyName || input.quoteId} للطلب ${input.rfqId}.`,
+        type: "client_awarded_quote",
         entityId: input.rfqId,
       }),
       appendAuditLog({

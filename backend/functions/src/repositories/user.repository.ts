@@ -18,7 +18,7 @@ export interface IUserRepository {
   createUserAtomic(user: UserDocument): Promise<void>;
   updateReviewDecisionAtomic(params: {
     targetUid: string;
-    decision: Extract<UserStatus, "approved" | "rejected" | "suspended">;
+    decision: Extract<UserStatus, "approved" | "rejected" | "suspended" | "blocked">;
     adminUid: string;
     reason?: string;
     now: Timestamp;
@@ -79,13 +79,21 @@ export class FirestoreUserRepository implements IUserRepository {
       });
 
       const notifRef = db.collection("notifications").doc(`ntf_${nanoid(12)}`);
+      const titleEn = "New provider awaiting review";
+      const titleAr = "مقدم خدمة جديد بانتظار المراجعة";
+      const bodyEn = `${user.companyName || user.displayName} submitted verification documents for approval.`;
+      const bodyAr = `قام ${user.companyName || user.displayName} بإرسال مستندات التوثيق للمراجعة.`;
       batch.set(notifRef, {
+        recipientUid: "role:admin",
         recipientRole: "admin",
         type: "provider_registration_pending",
-        titleEn: "New provider awaiting review",
-        titleAr: "مقدم خدمة جديد بانتظار المراجعة",
-        bodyEn: `${user.companyName || user.displayName} submitted verification documents for approval.`,
-        bodyAr: `قام ${user.companyName || user.displayName} بإرسال مستندات التوثيق للمراجعة.`,
+        entityId: user.uid,
+        title: titleEn,
+        titleEn,
+        titleAr,
+        body: bodyEn,
+        bodyEn,
+        bodyAr,
         targetUid: user.uid,
         read: false,
         createdAt: user.meta.createdAt,
@@ -93,13 +101,20 @@ export class FirestoreUserRepository implements IUserRepository {
     } else {
       // 4. Welcome in-app notification for approved client
       const notifRef = db.collection("notifications").doc(`ntf_${nanoid(12)}`);
+      const titleEn = "Welcome to Spider";
+      const titleAr = "أهلاً بك في Spider";
+      const bodyEn = "Your account is active. You can now submit freight quotation requests.";
+      const bodyAr = "حسابك مفعّل الآن. يمكنك البدء في إرسال طلبات عروض أسعار الشحن.";
       batch.set(notifRef, {
         recipientUid: user.uid,
+        recipientRole: "client",
         type: "client_welcome",
-        titleEn: "Welcome to Spider",
-        titleAr: "أهلاً بك في Spider",
-        bodyEn: "Your account is active. You can now submit freight quotation requests.",
-        bodyAr: "حسابك مفعّل الآن. يمكنك البدء في إرسال طلبات عروض أسعار الشحن.",
+        title: titleEn,
+        titleEn,
+        titleAr,
+        body: bodyEn,
+        bodyEn,
+        bodyAr,
         read: false,
         createdAt: user.meta.createdAt,
       });
@@ -110,7 +125,7 @@ export class FirestoreUserRepository implements IUserRepository {
 
   async updateReviewDecisionAtomic(params: {
     targetUid: string;
-    decision: Extract<UserStatus, "approved" | "rejected" | "suspended">;
+    decision: Extract<UserStatus, "approved" | "rejected" | "suspended" | "blocked">;
     adminUid: string;
     reason?: string;
     now: Timestamp;
@@ -148,12 +163,16 @@ export class FirestoreUserRepository implements IUserRepository {
         ? "Your Spider account is approved"
         : decision === "rejected"
         ? "Account application not approved"
+        : decision === "blocked"
+        ? "Your account has been restricted"
         : "Your account has been suspended";
     const titleAr =
       decision === "approved"
         ? "تمت الموافقة على حسابك في Spider"
         : decision === "rejected"
         ? "لم تتم الموافقة على طلب الحساب"
+        : decision === "blocked"
+        ? "تم تقييد حسابك من الإدارة"
         : "تم تعليق حسابك مؤقتاً";
     const bodyEn =
       decision === "approved"
@@ -167,8 +186,10 @@ export class FirestoreUserRepository implements IUserRepository {
     batch.set(notifRef, {
       recipientUid: targetUid,
       type: `account_${decision}`,
+      title: titleEn,
       titleEn,
       titleAr,
+      body: bodyEn,
       bodyEn,
       bodyAr,
       read: false,

@@ -26,8 +26,14 @@ service firebase.storage {
         );
     }
 
-    // Verification & onboarding documents uploaded during registration
+    // Verification & onboarding documents uploaded during registration or capability updates
     match /users/{userId}/documents/{fileName} {
+      allow read: if isOwner(userId) || isAdminOrStaff();
+      allow create, update: if isOwner(userId) && isAllowedDocumentFile();
+      allow delete: if isOwner(userId) || isAdminOrStaff();
+    }
+
+    match /users/{userId}/provider_documents/{fileName} {
       allow read: if isOwner(userId) || isAdminOrStaff();
       allow create, update: if isOwner(userId) && isAllowedDocumentFile();
       allow delete: if isOwner(userId) || isAdminOrStaff();

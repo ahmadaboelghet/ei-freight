@@ -120,66 +120,66 @@ service cloud.firestore {
     }
 
     // ─────────────────────────────────────────────────────────
-    // RFQS / SHIPMENTS COLLECTION (Double-Blind & Tenant Isolated)
+    // DOUBLE-BLIND PROVIDER RFQ PROJECTION (Zero Client Identity, Zero Competitor Quotes)
+    // ─────────────────────────────────────────────────────────
+    match /providerRfqs/{rfqId} {
+      allow read: if isAdminOrStaff() || (
+        isSignedIn() &&
+        resource.data.dispatchedProviders is list &&
+        request.auth.uid in resource.data.dispatchedProviders
+      );
+      allow write: if isAdminOrStaff();
+    }
+
+    // Collection-group rule for `collectionGroup(db, 'quotes')` scoped strictly to quote owner or Admin/Staff
+    match /{path=**}/quotes/{quoteId} {
+      allow read: if isAdminOrStaff() || (
+        isSignedIn() && resource.data.providerId == request.auth.uid
+      );
+    }
+
+    // ─────────────────────────────────────────────────────────
+    // RFQS / SHIPMENTS COLLECTION (Client & Admin Only — True Double-Blind)
+    //   - Providers NEVER read `/rfqs/{rfqId}` (they read `/providerRfqs/{rfqId}`).
+    //   - Clients NEVER read `/rfqs/{rfqId}/quotes/{quoteId}` (they only see
+    //     Admin-shortlisted, anonymized quotes published onto `/rfqs/{rfqId}.quotes`).
+    //   - Quote & award mutations execute through Cloud Functions (`providerLifecycle` / `clientLifecycle`).
     // ─────────────────────────────────────────────────────────
     match /rfqs/{rfqId} {
       function isRfqClient() {
         return isSignedIn() && resource.data.client == request.auth.uid;
       }
-      function isDispatchedProvider() {
-        return isSignedIn() &&
-          resource.data.dispatchedProviders is list &&
-          request.auth.uid in resource.data.dispatchedProviders;
-      }
 
-      allow read: if isAdminOrStaff() || isRfqClient() || isDispatchedProvider();
+      allow read: if isAdminOrStaff() || isRfqClient();
 
       allow create: if isAdminOrStaff() || (
         isApprovedAccount() &&
+        request.auth.token.role == 'client' &&
         request.resource.data.client == request.auth.uid
       );
 
-      allow update: if isAdminOrStaff() || (
-        isApprovedAccount() && isRfqClient() &&
-        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-          'client',
-          'dispatchedProviders',
-          'adminNotes',
-          'finalCall'
-        ])
-      ) || (
-        isApprovedAccount() && isDispatchedProvider() &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'quotes',
-          'stage',
-          'status',
-          'tracking',
-          'updatedAt'
-        ])
-      );
-
-      allow delete: if isAdminOrStaff();
+      allow update, delete: if isAdminOrStaff();
 
       match /quotes/{quoteId} {
-        allow read: if isAdminOrStaff() ||
-          get(/databases/$(database)/documents/rfqs/$(rfqId)).data.client == request.auth.uid ||
-          resource.data.providerId == request.auth.uid;
-        allow create, update: if isAdminOrStaff() || (
-          isApprovedAccount() &&
-          request.resource.data.providerId == request.auth.uid
+        allow read: if isAdminOrStaff() || (
+          isSignedIn() && resource.data.providerId == request.auth.uid
         );
-        allow delete: if isAdminOrStaff();
+        allow write: if isAdminOrStaff();
       }
 
       match /trackingEvents/{eventId} {
-        allow read: if isApprovedAccount();
-        allow create, update: if isApprovedAccount();
-        allow delete: if isAdminOrStaff();
+        allow read: if isAdminOrStaff() ||
+          get(/databases/$(database)/documents/rfqs/$(rfqId)).data.client == request.auth.uid;
+        allow write: if isAdminOrStaff();
       }
 
       match /clarifications/{clarificationId} {
-        allow read: if isApprovedAccount();
-        allow create: if isApprovedAccount();
+        allow read: if isAdminOrStaff() ||
+          get(/databases/$(database)/documents/rfqs/$(rfqId)).data.client == request.auth.uid;
+        allow create: if isAdminOrStaff() || (
+          isApprovedAccount() &&
+          get(/databases/$(database)/documents/rfqs/$(rfqId)).data.client == request.auth.uid
+        );
         allow update, delete: if isAdminOrStaff();
       }
     }
@@ -216,23 +216,18 @@ service cloud.firestore {
     }
 
     // ─────────────────────────────────────────────────────────
-    // NOTIFICATIONS COLLECTION (Recipient Read/Mark-Read & Validated Create)
+    // NOTIFICATIONS COLLECTION (Recipient Read/Mark-Read Only — Server-Only Create)
     // ─────────────────────────────────────────────────────────
     match /notifications/{notificationId} {
       allow read: if isSignedIn() && (
         resource.data.recipientUid == request.auth.uid ||
-        (isAdminOrStaff() && resource.data.recipientUid == 'role:admin') ||
         isAdminOrStaff()
       );
-      allow create: if isApprovedAccount() &&
-        request.resource.data.recipientUid is string &&
-        request.resource.data.read == false &&
-        request.resource.data.title is string;
       allow update: if isSignedIn() && (
         resource.data.recipientUid == request.auth.uid ||
         isAdminOrStaff()
       ) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'readAt']);
-      allow delete: if isAdminOrStaff();
+      allow create, delete: if false;
     }
 
     // ─────────────────────────────────────────────────────────

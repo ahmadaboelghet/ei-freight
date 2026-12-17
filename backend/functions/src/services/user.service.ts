@@ -227,7 +227,7 @@ export class UserService {
           : {}),
       },
       undefined,
-      input.decision === "suspended"
+      input.decision === "suspended" || input.decision === "blocked"
     );
 
     try {

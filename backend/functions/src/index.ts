@@ -40,6 +40,19 @@ export {
 } from "./controllers/clientLifecycle.controller";
 
 // ─────────────────────────────────────────────────────────────
+// PROVIDER & DOUBLE-BLIND COMMERCIAL LIFECYCLE FUNCTIONS
+// ─────────────────────────────────────────────────────────────
+export {
+  dispatchRfqToProvidersCallable as dispatchRfqToProviders,
+  submitProviderQuoteCallable as submitProviderQuote,
+  withdrawProviderQuoteCallable as withdrawProviderQuote,
+  sendShortlistedOffersToClientCallable as sendShortlistedOffersToClient,
+  startProviderFinalCallCallable as startProviderFinalCall,
+  updateProviderShipmentTrackingCallable as updateProviderShipmentTracking,
+  submitProactiveProviderOfferCallable as submitProactiveProviderOffer,
+} from "./controllers/providerLifecycle.controller";
+
+// ─────────────────────────────────────────────────────────────
 // PLACEHOLDER EXPORTS (to be implemented in Step 2+)
 // ─────────────────────────────────────────────────────────────
 // export { submitShipment }        from "./controllers/shipment.controller";

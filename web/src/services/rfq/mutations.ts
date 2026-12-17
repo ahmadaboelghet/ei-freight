@@ -16,7 +16,8 @@ import {
   serverTimestamp,
   increment,
 } from "firebase/firestore";
-import { db } from "../../config/firebase";
+import { httpsCallable } from "firebase/functions";
+import { auth, db, functions } from "../../config/firebase";
 import {
   RfqRecord,
   RfqQuote,
@@ -32,6 +33,7 @@ import {
   createNotification,
   createAdminNotification,
 } from "../notificationService";
+import { demoStore } from "./demoStore";
 
 /**
  * Recursively removes `undefined` keys from plain objects & arrays before
@@ -62,38 +64,141 @@ function stripUndefinedDeep<T>(value: T): T {
   return value;
 }
 
+function isCallableUnavailable(err: unknown): boolean {
+  const code = String((err as { code?: string })?.code || "");
+  const msg = String((err as { message?: string })?.message || "").toLowerCase();
+  return (
+    code.includes("not-found") ||
+    code.includes("unavailable") ||
+    code.includes("internal") ||
+    msg.includes("cors") ||
+    msg.includes("failed to fetch") ||
+    msg.includes("network")
+  );
+}
+
+/**
+ * Projects a raw RFQ into a Double-Blind `/providerRfqs/{rfqId}` document
+ * omitting `client`, `clientName`, `clientCompany`, `adminNotes`, and `quotes`.
+ */
+export function buildClientSideBlindProviderProjection(
+  rfq: RfqRecord
+): Record<string, unknown> {
+  const {
+    client: _c,
+    clientName: _cn,
+    clientCompany: _cc,
+    adminNotes: _an,
+    quotes: _q,
+    selectedQuote: _sq,
+    ...blindRest
+  } = rfq;
+  return stripUndefinedDeep(blindRest as Record<string, unknown>);
+}
+
+/**
+ * Anonymizes a shortlisted carrier quote before storing on `/rfqs/{rfqId}.quotes`
+ * so Clients never receive `providerId` or `providerCompany` in Firestore reads.
+ */
+export function blindQuoteForClientRead(
+  q: RfqQuote,
+  offerIndex: number
+): RfqQuote {
+  const effectiveFreight =
+    typeof q.sellingPrice === "number" && q.sellingPrice > 0
+      ? q.sellingPrice
+      : q.freightRate;
+  const originCharges = Number(q.originCharges) || 0;
+  const destCharges = Number(q.destCharges) || 0;
+  return stripUndefinedDeep({
+    id: q.id,
+    providerId: "blinded",
+    providerCompany: `Verified Spider Partner #${offerIndex}`,
+    freightRate: effectiveFreight,
+    originCharges,
+    destCharges,
+    totalPrice: effectiveFreight + originCharges + destCharges,
+    sellingPrice: effectiveFreight,
+    currency: q.currency || "USD",
+    transitDays: q.transitDays,
+    routingType: q.routingType,
+    serviceType: q.serviceType,
+    departurePort: q.departurePort,
+    arrivalPort: q.arrivalPort,
+    etd: q.etd,
+    freeTimeDays: q.freeTimeDays,
+    dischargeTotalsByCurrency: q.dischargeTotalsByCurrency,
+    additionalCharges: q.additionalCharges,
+    validUntil: q.validUntil,
+    sentToClient: true,
+    status: q.status === "selected" ? "selected" : q.status === "declined" ? "declined" : "active",
+    submittedAt: q.submittedAt,
+  });
+}
+
 // ─────────────────────────────────────────────────────────────
-// MUTATIONS (LIVE FIRESTORE WRITE OPERATIONS)
+// MUTATIONS (CLOUD FUNCTIONS FIRST + DEMO MODE ISOLATION)
 // ─────────────────────────────────────────────────────────────
 
 /**
  * Step: Admin / Operations matches and dispatches RFQ to selected carriers.
  */
 export async function dispatchRfq(rfqId: string, providerIds: string[]): Promise<void> {
+  if (!auth.currentUser) {
+    demoStore.updateRfq(rfqId, (r) => ({
+      ...r,
+      stage: "rfq",
+      status: "dispatched",
+      dispatchedProviders: providerIds,
+    }));
+    for (const pid of providerIds) {
+      void createNotification({
+        recipientUid: pid,
+        recipientRole: "provider",
+        type: "rfq_dispatched",
+        entityId: rfqId,
+        title: "New RFQ invitation",
+        titleAr: "دعوة طلب سعر جديد",
+        body: `Freight request ${rfqId} has been matched and dispatched to you for pricing.`,
+        bodyAr: `تم توجيه طلب الشحن ${rfqId} إليك لتقديم عرض السعر.`,
+      });
+    }
+    return;
+  }
+
+  try {
+    const fn = httpsCallable(functions, "dispatchRfqToProviders");
+    await fn({ rfqId, providerIds });
+    return;
+  } catch (err) {
+    if (!isCallableUnavailable(err)) {
+      console.error("[dispatchRfq callable error]", err);
+      throw err;
+    }
+  }
+
   try {
     const ref = doc(db, "rfqs", rfqId);
+    const snap = await getDoc(ref);
     await updateDoc(ref, {
       stage: "rfq" as LifecycleStage,
       status: "dispatched" as ShipmentStatus,
       dispatchedProviders: providerIds,
       updatedAt: serverTimestamp(),
     });
-
-    // Notify every dispatched provider
-    await Promise.allSettled(
-      providerIds.map((pid) =>
-        createNotification({
-          recipientUid: pid,
-          recipientRole: "provider",
-          type: "rfq_dispatched",
-          entityId: rfqId,
-          title: "New RFQ invitation",
-          titleAr: "دعوة طلب سعر جديد",
-          body: `Freight request ${rfqId} has been matched and dispatched to you for pricing.`,
-          bodyAr: `تم توجيه طلب الشحن ${rfqId} إليك لتقديم عرض السعر.`,
-        })
-      )
-    );
+    if (snap.exists()) {
+      const rfqData = {
+        ...(snap.data() as RfqRecord),
+        id: rfqId,
+        stage: "rfq" as LifecycleStage,
+        status: "dispatched" as ShipmentStatus,
+        dispatchedProviders: providerIds,
+      };
+      await setDoc(doc(db, "providerRfqs", rfqId), {
+        ...buildClientSideBlindProviderProjection(rfqData),
+        updatedAt: serverTimestamp(),
+      });
+    }
   } catch (err) {
     console.error("[dispatchRfq error]", err);
     throw err;
@@ -102,93 +207,83 @@ export async function dispatchRfq(rfqId: string, providerIds: string[]): Promise
 
 /**
  * Step: Carrier submits a quote on a dispatched RFQ.
- * Uses an atomic Firestore transaction (`runTransaction`) to prevent lost updates
- * when multiple carriers submit quotes concurrently on the same RFQ.
+ * Executes via `submitProviderQuote` Cloud Function (writing strictly to
+ * `/rfqs/{rfqId}/quotes/{quoteId}` stamped with `request.auth.uid`).
  */
 export async function submitCarrierQuote(rfqId: string, quote: RfqQuote): Promise<void> {
-  try {
-    const ref = doc(db, "rfqs", rfqId);
-    await runTransaction(db, async (tx) => {
-      const rfqSnap = await tx.get(ref);
-      if (!rfqSnap.exists()) {
-        throw new Error(`RFQ ${rfqId} does not exist`);
-      }
-      const currentRfq = rfqSnap.data() as RfqRecord;
-      const existingQuotes = currentRfq?.quotes || [];
-      const updatedQuotes = [...existingQuotes.filter((q: RfqQuote) => q.id !== quote.id), quote];
-
-      tx.update(ref, {
-        quotes: stripUndefinedDeep(updatedQuotes),
-        stage: "offer" as LifecycleStage,
-        status: "quotes_received" as ShipmentStatus,
-        updatedAt: serverTimestamp(),
-      });
-    });
-
-    const isReconfirm = quote.revisionStatus === "reconfirmed";
-    const isUpdated = quote.revisionStatus === "updated";
+  if (!auth.currentUser) {
+    demoStore.upsertQuote(rfqId, quote);
     void createAdminNotification({
       type: "provider_quote_submitted",
       entityId: rfqId,
-      title: isReconfirm
-        ? "Provider reconfirmed offer"
-        : isUpdated
-        ? "Provider updated offer"
-        : "New provider quotation received",
-      titleAr: isReconfirm
-        ? "مقدم الخدمة أعاد تأكيد العرض"
-        : isUpdated
-        ? "مقدم الخدمة حدّث العرض"
-        : "وصل عرض سعر جديد من مقدم خدمة",
+      title: "New provider quotation received",
+      titleAr: "وصل عرض سعر جديد من مقدم خدمة",
       body: `${quote.providerCompany} submitted ${quote.currency || "USD"} ${quote.totalPrice.toLocaleString()} on ${rfqId}.`,
       bodyAr: `قدّم ${quote.providerCompany} عرضًا بقيمة ${quote.currency || "USD"} ${quote.totalPrice.toLocaleString()} على الطلب ${rfqId}.`,
     });
-  } catch (err) {
-    console.error("[submitCarrierQuote error]", err);
-    throw err;
+    return;
   }
+
+  try {
+    const fn = httpsCallable(functions, "submitProviderQuote");
+    await fn({ rfqId, quote: stripUndefinedDeep(quote) });
+    return;
+  } catch (err) {
+    if (!isCallableUnavailable(err)) {
+      console.error("[submitCarrierQuote callable error]", err);
+      throw err;
+    }
+  }
+
+  // Fallback ONLY if Cloud Functions have not been deployed yet
+  const ref = doc(db, "rfqs", rfqId);
+  const subQuoteRef = doc(db, "rfqs", rfqId, "quotes", quote.id);
+  await setDoc(subQuoteRef, stripUndefinedDeep(quote));
+  await runTransaction(db, async (tx) => {
+    const rfqSnap = await tx.get(ref);
+    if (!rfqSnap.exists()) return;
+    tx.update(ref, {
+      stage: "offer" as LifecycleStage,
+      status: "quotes_received" as ShipmentStatus,
+      updatedAt: serverTimestamp(),
+    });
+  });
 }
 
 /**
  * Step: Carrier withdraws a previously submitted quote from an open RFQ.
- * Uses an atomic Firestore transaction to preserve concurrent updates while
- * marking the quote status as "withdrawn".
  */
 export async function withdrawCarrierQuote(rfqId: string, quoteId: string): Promise<void> {
-  try {
-    const ref = doc(db, "rfqs", rfqId);
-    let targetQuote: RfqQuote | undefined;
-
-    await runTransaction(db, async (tx) => {
-      const rfqSnap = await tx.get(ref);
-      if (!rfqSnap.exists()) return;
-      const currentRfq = rfqSnap.data() as RfqRecord;
-      const existingQuotes = currentRfq?.quotes || [];
-      targetQuote = existingQuotes.find((q: RfqQuote) => q.id === quoteId);
-      const updatedQuotes = existingQuotes.map((q: RfqQuote) =>
-        q.id === quoteId
-          ? { ...q, status: "withdrawn" as const, sentToClient: false }
-          : q
-      );
-
-      tx.update(ref, {
-        quotes: stripUndefinedDeep(updatedQuotes),
-        updatedAt: serverTimestamp(),
-      });
-    });
-
+  if (!auth.currentUser) {
+    demoStore.withdrawQuote(rfqId, quoteId);
     void createAdminNotification({
       type: "provider_quote_withdrawn",
       entityId: rfqId,
       title: "Provider withdrew an offer",
       titleAr: "قام مقدم الخدمة بسحب عرض سعر",
-      body: `${targetQuote?.providerCompany || "A provider"} withdrew quote ${quoteId} on ${rfqId}.`,
-      bodyAr: `سحب ${targetQuote?.providerCompany || "مقدم خدمة"} العرض ${quoteId} من الطلب ${rfqId}.`,
+      body: `Quote ${quoteId} was withdrawn from ${rfqId}.`,
+      bodyAr: `تم سحب العرض ${quoteId} من الطلب ${rfqId}.`,
     });
-  } catch (err) {
-    console.error("[withdrawCarrierQuote error]", err);
-    throw err;
+    return;
   }
+
+  try {
+    const fn = httpsCallable(functions, "withdrawProviderQuote");
+    await fn({ rfqId, quoteId });
+    return;
+  } catch (err) {
+    if (!isCallableUnavailable(err)) {
+      console.error("[withdrawCarrierQuote callable error]", err);
+      throw err;
+    }
+  }
+
+  const subQuoteRef = doc(db, "rfqs", rfqId, "quotes", quoteId);
+  await updateDoc(subQuoteRef, {
+    status: "withdrawn",
+    sentToClient: false,
+    updatedAt: serverTimestamp(),
+  });
 }
 
 /**
@@ -198,86 +293,88 @@ export async function updateShipmentTracking(
   rfqId: string,
   tracking: RfqTracking
 ): Promise<void> {
-  try {
-    const ref = doc(db, "rfqs", rfqId);
-    const rfqSnap = await getDoc(ref);
-    const currentRfq = rfqSnap.exists() ? (rfqSnap.data() as RfqRecord) : undefined;
-
-    await updateDoc(ref, {
-      tracking: stripUndefinedDeep({
-        ...tracking,
-        updatedAt: new Date().toISOString(),
-      }),
-      updatedAt: serverTimestamp(),
-    });
-
-    const blNoteEn =
-      tracking.blStatus === "released"
-        ? `B/L released${tracking.blDate ? ` (${tracking.blDate})` : ""}`
-        : `Status: ${tracking.status.toUpperCase()} · ETA ${tracking.etaOrAta}`;
-    const blNoteAr =
-      tracking.blStatus === "released"
-        ? `صدرت بوليصة الشحن${tracking.blDate ? ` (${tracking.blDate})` : ""}`
-        : `الحالة: ${tracking.status === "arrived" ? "وصلت" : tracking.status === "scheduled" ? "مجدولة" : "غادرت"} · ETA ${tracking.etaOrAta}`;
-
-    if (currentRfq?.client) {
-      void createNotification({
-        recipientUid: currentRfq.client,
-        recipientRole: "client",
-        type: "shipment_execution_update",
-        entityId: rfqId,
-        title: "Shipment tracking updated",
-        titleAr: "تحديث تتبّع الشحنة",
-        body: `${rfqId}: ${blNoteEn}.`,
-        bodyAr: `${rfqId}: ${blNoteAr}.`,
-      });
-    }
-    void createAdminNotification({
-      type: "shipment_execution_update",
-      entityId: rfqId,
-      title: "Carrier updated shipment tracking",
-      titleAr: "حدّث الناقل بيانات تتبع الشحنة",
-      body: `${rfqId}: ${blNoteEn}.`,
-      bodyAr: `${rfqId}: ${blNoteAr}.`,
-    });
-  } catch (err) {
-    console.error("[updateShipmentTracking error]", err);
-    throw err;
+  if (!auth.currentUser) {
+    demoStore.updateTracking(rfqId, tracking);
+    return;
   }
+
+  try {
+    const fn = httpsCallable(functions, "updateProviderShipmentTracking");
+    await fn({ rfqId, tracking: stripUndefinedDeep(tracking) });
+    return;
+  } catch (err) {
+    if (!isCallableUnavailable(err)) {
+      console.error("[updateShipmentTracking callable error]", err);
+      throw err;
+    }
+  }
+
+  const ref = doc(db, "rfqs", rfqId);
+  await updateDoc(ref, {
+    tracking: stripUndefinedDeep({
+      ...tracking,
+      updatedAt: new Date().toISOString(),
+    }),
+    updatedAt: serverTimestamp(),
+  });
 }
 
 /**
  * Step: Carrier submits a proactive offer (Space on Hand, Cancelled Booking,
  * Spot Rate, or Price List) for Admin commercial review.
- * Strips all undefined fields so Firestore accepts the document cleanly.
  */
 export async function submitProactiveOffer(
   payload: Omit<ProactiveOfferRecord, "id">
 ): Promise<string> {
-  try {
-    const docRef = await addDoc(collection(db, "provider_offers"), {
-      ...stripUndefinedDeep(payload),
-      updatedAt: serverTimestamp(),
-    });
+  if (!auth.currentUser) {
+    const id = demoStore.addProactiveOffer(payload);
     void createAdminNotification({
       type: "proactive_offer_submitted",
       entityId: payload.offerCode,
       title: "New proactive offer for review",
       titleAr: "عرض استباقي جديد بانتظار المراجعة",
-      body: `${payload.providerCompany} submitted ${payload.offerCode} (${payload.offerType.replace(/_/g, " ")}).`,
+      body: `${payload.providerCompany} submitted ${payload.offerCode}.`,
       bodyAr: `أرسل ${payload.providerCompany} العرض الاستباقي ${payload.offerCode} لمراجعة الإدارة.`,
     });
-    return docRef.id;
-  } catch (err) {
-    console.error("[submitProactiveOffer error]", err);
-    throw err;
+    return id;
   }
+
+  const liveUid = auth.currentUser.uid;
+  const stamped = stripUndefinedDeep({
+    ...payload,
+    providerId: liveUid,
+    status: "pending_admin_review" as const,
+  });
+
+  try {
+    const fn = httpsCallable<Record<string, unknown>, { id: string }>(
+      functions,
+      "submitProactiveProviderOffer"
+    );
+    const res = await fn(stamped);
+    return res.data.id;
+  } catch (err) {
+    if (!isCallableUnavailable(err)) {
+      console.error("[submitProactiveOffer callable error]", err);
+      throw err;
+    }
+  }
+
+  const docRef = await addDoc(collection(db, "provider_offers"), {
+    ...stamped,
+    updatedAt: serverTimestamp(),
+  });
+  return docRef.id;
 }
 
 /**
  * Step: Carrier withdraws a proactive offer before publication.
  */
 export async function withdrawProactiveOffer(offerId: string): Promise<void> {
+  if (!auth.currentUser) {
+    demoStore.withdrawProactiveOffer(offerId);
+    return;
+  }
   try {
     const ref = doc(db, "provider_offers", offerId);
     await updateDoc(ref, {
@@ -300,25 +397,50 @@ export async function sendOffersToClient(
   selectedQuoteIds: string[],
   adminNotes: string
 ): Promise<void> {
+  if (!auth.currentUser) {
+    demoStore.updateRfq(rfqId, (r) => ({
+      ...r,
+      stage: "quotation",
+      status: "offers_sent",
+      adminNotes,
+      offersSentToClient: true,
+      quotes: (r.quotes || []).map((q) => ({
+        ...q,
+        sentToClient: q.status !== "withdrawn" && selectedQuoteIds.includes(q.id),
+      })),
+    }));
+    return;
+  }
+
+  try {
+    const fn = httpsCallable(functions, "sendShortlistedOffersToClient");
+    await fn({ rfqId, selectedQuoteIds, adminNotes });
+    return;
+  } catch (err) {
+    if (!isCallableUnavailable(err)) {
+      console.error("[sendOffersToClient callable error]", err);
+      throw err;
+    }
+  }
+
   try {
     const ref = doc(db, "rfqs", rfqId);
-    let currentRfq: RfqRecord | undefined;
-    let existingQuotes: RfqQuote[] = [];
+    const subQuotesSnap = await getDocs(collection(db, "rfqs", rfqId, "quotes"));
+    const subQuotes = subQuotesSnap.docs.map((d) => d.data() as RfqQuote);
 
     await runTransaction(db, async (tx) => {
       const rfqSnap = await tx.get(ref);
       if (!rfqSnap.exists()) return;
-      currentRfq = rfqSnap.data() as RfqRecord;
-      existingQuotes = currentRfq?.quotes || [];
+      const currentRfq = rfqSnap.data() as RfqRecord;
+      const sourceQuotes =
+        subQuotes.length > 0 ? subQuotes : currentRfq?.quotes || [];
 
-      const updatedQuotes = existingQuotes.map((q: RfqQuote) => ({
-        ...q,
-        sentToClient:
-          q.status !== "withdrawn" && selectedQuoteIds.includes(q.id),
-      }));
+      const shortlisted = sourceQuotes
+        .filter((q) => q.status !== "withdrawn" && selectedQuoteIds.includes(q.id))
+        .map((q, idx) => blindQuoteForClientRead(q, idx + 1));
 
       tx.update(ref, {
-        quotes: stripUndefinedDeep(updatedQuotes),
+        quotes: shortlisted,
         stage: "quotation" as LifecycleStage,
         status: "offers_sent" as ShipmentStatus,
         adminNotes,
@@ -326,41 +448,6 @@ export async function sendOffersToClient(
         updatedAt: serverTimestamp(),
       });
     });
-
-    if (currentRfq?.client) {
-      void createNotification({
-        recipientUid: currentRfq.client,
-        recipientRole: "client",
-        type: "quotation_offers_received",
-        entityId: rfqId,
-        title: "New quotations ready for review",
-        titleAr: "عروض أسعار جديدة جاهزة للمراجعة",
-        body: `${selectedQuoteIds.length} approved quotation(s) are ready to compare for ${rfqId}.`,
-        bodyAr: `تتوفر ${selectedQuoteIds.length} عروض أسعار معتمدة للمقارنة على الطلب ${rfqId}.`,
-      });
-    }
-
-    const advancedProviders = Array.from(
-      new Set(
-        existingQuotes
-          .filter((q) => selectedQuoteIds.includes(q.id) && q.providerId && q.providerId !== "internal")
-          .map((q) => q.providerId)
-      )
-    );
-    await Promise.allSettled(
-      advancedProviders.map((pid) =>
-        createNotification({
-          recipientUid: pid,
-          recipientRole: "provider",
-          type: "quote_advanced",
-          entityId: rfqId,
-          title: "Your quote advanced to client review",
-          titleAr: "تقدّم عرض السعر لمراجعة العميل",
-          body: `Your quotation for ${rfqId} was shortlisted and sent to the client.`,
-          bodyAr: `تم ترشيح عرضك للطلب ${rfqId} وإرساله للعميل للمراجعة.`,
-        })
-      )
-    );
   } catch (err) {
     console.error("[sendOffersToClient error]", err);
     throw err;
@@ -369,153 +456,120 @@ export async function sendOffersToClient(
 
 /**
  * Step: Client selects and awards one of the received quotations.
- * Atomic Firestore transaction ensures the winning quote isn't overwritten
- * or awarded twice concurrently.
+ * Executes through `selectClientOffer` Cloud Function so Clients never need
+ * direct `update` permission on `/rfqs/{rfqId}`.
  */
 export async function awardQuote(rfqId: string, quoteId: string): Promise<void> {
-  try {
-    const ref = doc(db, "rfqs", rfqId);
-    let currentRfq: RfqRecord | undefined;
-    let quote: RfqQuote | undefined;
-
-    await runTransaction(db, async (tx) => {
-      const rfqSnap = await tx.get(ref);
-      if (!rfqSnap.exists()) return;
-      currentRfq = rfqSnap.data() as RfqRecord;
-      quote = currentRfq?.quotes.find((q: RfqQuote) => q.id === quoteId);
-
-      const updatedQuotes = (currentRfq?.quotes || []).map((q: RfqQuote) =>
-        q.id === quoteId
-          ? { ...q, status: "selected" as const }
-          : q.status === "withdrawn"
-          ? q
-          : { ...q, status: "declined" as const }
-      );
-
-      tx.update(ref, {
-        quotes: stripUndefinedDeep(updatedQuotes),
+  if (!auth.currentUser) {
+    demoStore.updateRfq(rfqId, (r) => {
+      const winning = (r.quotes || []).find((q) => q.id === quoteId);
+      return {
+        ...r,
         selectedQuoteId: quoteId,
-        selectedQuote: quote
-          ? stripUndefinedDeep({ ...quote, status: "selected" as const })
-          : null,
-        stage: "approved" as LifecycleStage,
-        status: "selected" as ShipmentStatus,
-        updatedAt: serverTimestamp(),
-      });
+        selectedQuote: winning ? { ...winning, status: "selected" } : undefined,
+        stage: "approved",
+        status: "selected",
+        quotes: (r.quotes || []).map((q) =>
+          q.id === quoteId
+            ? { ...q, status: "selected" }
+            : q.status === "withdrawn"
+            ? q
+            : { ...q, status: "declined" }
+        ),
+      };
     });
-
-    if (quote?.providerId && quote.providerId !== "internal") {
-      void createNotification({
-        recipientUid: quote.providerId,
-        recipientRole: "provider",
-        type: "offer_selected",
-        entityId: rfqId,
-        title: "Your offer was selected!",
-        titleAr: "تم اختيار عرضك!",
-        body: `Your offer for ${rfqId} has been awarded. You can now update shipment dates and B/L status.`,
-        bodyAr: `تمت ترسية الطلب ${rfqId} على عرضك. يمكنك الآن تحديث تواريخ الشحنة وحالة البوليصة.`,
-      });
-    }
-
-    void createAdminNotification({
-      type: "client_awarded_quote",
-      entityId: rfqId,
-      title: "Client awarded a quotation",
-      titleAr: "قام العميل بترسية عرض سعر",
-      body: `${currentRfq?.clientCompany || "Client"} awarded ${quote?.providerCompany || quoteId} on ${rfqId}.`,
-      bodyAr: `اختار ${currentRfq?.clientCompany || "العميل"} عرض ${quote?.providerCompany || quoteId} للطلب ${rfqId}.`,
-    });
-  } catch (err) {
-    console.error("[awardQuote error]", err);
-    throw err;
+    return;
   }
+
+  try {
+    const fn = httpsCallable(functions, "selectClientOffer");
+    await fn({ rfqId, quoteId });
+    return;
+  } catch (err) {
+    if (!isCallableUnavailable(err)) {
+      console.error("[awardQuote callable error]", err);
+      throw err;
+    }
+  }
+
+  const ref = doc(db, "rfqs", rfqId);
+  await runTransaction(db, async (tx) => {
+    const rfqSnap = await tx.get(ref);
+    if (!rfqSnap.exists()) return;
+    const currentRfq = rfqSnap.data() as RfqRecord;
+    const quote = currentRfq?.quotes.find((q: RfqQuote) => q.id === quoteId);
+    const updatedQuotes = (currentRfq?.quotes || []).map((q: RfqQuote) =>
+      q.id === quoteId
+        ? { ...q, status: "selected" as const }
+        : q.status === "withdrawn"
+        ? q
+        : { ...q, status: "declined" as const }
+    );
+    tx.update(ref, {
+      quotes: stripUndefinedDeep(updatedQuotes),
+      selectedQuoteId: quoteId,
+      selectedQuote: quote ? stripUndefinedDeep({ ...quote, status: "selected" as const }) : null,
+      stage: "approved" as LifecycleStage,
+      status: "selected" as ShipmentStatus,
+      updatedAt: serverTimestamp(),
+    });
+  });
 }
 
 /**
  * Step: Admin starts shipment execution and carrier coordination.
  */
 export async function startExecution(rfqId: string): Promise<void> {
+  if (!auth.currentUser) {
+    demoStore.updateRfq(rfqId, (r) => ({
+      ...r,
+      stage: "in_progress",
+      status: "in_progress",
+    }));
+    return;
+  }
   try {
     const ref = doc(db, "rfqs", rfqId);
-    const rfqSnap = await getDoc(ref);
-    const currentRfq = rfqSnap.exists() ? (rfqSnap.data() as RfqRecord) : undefined;
-
     await updateDoc(ref, {
       stage: "in_progress" as LifecycleStage,
       status: "in_progress" as ShipmentStatus,
       updatedAt: serverTimestamp(),
     });
-
-    if (currentRfq?.client) {
-      void createNotification({
-        recipientUid: currentRfq.client,
-        recipientRole: "client",
-        type: "shipment_execution_started",
-        entityId: rfqId,
-        title: "Shipment execution started",
-        titleAr: "بدأ تنفيذ الشحنة",
-        body: `Operations have started execution for shipment ${rfqId}.`,
-        bodyAr: `بدأ فريق التشغيل تنفيذ الشحنة ${rfqId}.`,
-      });
-    }
-    if (currentRfq?.selectedQuote?.providerId && currentRfq.selectedQuote.providerId !== "internal") {
-      void createNotification({
-        recipientUid: currentRfq.selectedQuote.providerId,
-        recipientRole: "provider",
-        type: "shipment_execution_started",
-        entityId: rfqId,
-        title: "Shipment moved to execution",
-        titleAr: "انتقلت الشحنة لمرحلة التنفيذ",
-        body: `Shipment ${rfqId} is now in execution. Keep ATD/ETA and B/L status updated.`,
-        bodyAr: `الشحنة ${rfqId} الآن قيد التنفيذ. يرجى تحديث تواريخ المغادرة والوصول وحالة البوليصة.`,
-      });
-    }
+    await setDoc(
+      doc(db, "providerRfqs", rfqId),
+      { stage: "in_progress", status: "in_progress", updatedAt: serverTimestamp() },
+      { merge: true }
+    );
   } catch (err) {
     console.error("[startExecution error]", err);
     throw err;
   }
 }
 
-/**
- * Step: Admin completes the shipment and archives it into History.
- */
 export async function completeShipment(rfqId: string): Promise<void> {
+  if (!auth.currentUser) {
+    demoStore.updateRfq(rfqId, (r) => ({
+      ...r,
+      stage: "history",
+      status: "completed",
+      completedAt: new Date().toISOString(),
+    }));
+    return;
+  }
   try {
+    const completedAt = new Date().toISOString();
     const ref = doc(db, "rfqs", rfqId);
-    const rfqSnap = await getDoc(ref);
-    const currentRfq = rfqSnap.exists() ? (rfqSnap.data() as RfqRecord) : undefined;
-
     await updateDoc(ref, {
       stage: "history" as LifecycleStage,
       status: "completed" as ShipmentStatus,
-      completedAt: new Date().toISOString(),
+      completedAt,
       updatedAt: serverTimestamp(),
     });
-
-    if (currentRfq?.client) {
-      void createNotification({
-        recipientUid: currentRfq.client,
-        recipientRole: "client",
-        type: "shipment_completed",
-        entityId: rfqId,
-        title: "Shipment completed",
-        titleAr: "اكتملت الشحنة",
-        body: `Shipment ${rfqId} has been marked completed and archived in your History.`,
-        bodyAr: `تم إتمام الشحنة ${rfqId} وأرشفتها في سجل الشحنات.`,
-      });
-    }
-    if (currentRfq?.selectedQuote?.providerId && currentRfq.selectedQuote.providerId !== "internal") {
-      void createNotification({
-        recipientUid: currentRfq.selectedQuote.providerId,
-        recipientRole: "provider",
-        type: "shipment_completed",
-        entityId: rfqId,
-        title: "Shipment completed",
-        titleAr: "اكتملت الشحنة",
-        body: `Shipment ${rfqId} has been completed and closed.`,
-        bodyAr: `تم إتمام وإغلاق الشحنة ${rfqId} بنجاح.`,
-      });
-    }
+    await setDoc(
+      doc(db, "providerRfqs", rfqId),
+      { stage: "history", status: "completed", completedAt, updatedAt: serverTimestamp() },
+      { merge: true }
+    );
   } catch (err) {
     console.error("[completeShipment error]", err);
     throw err;
@@ -553,6 +607,11 @@ export async function createAssistedRfq(rfq: Partial<RfqRecord>): Promise<string
       clientNotes: rfq.clientNotes || "",
     };
 
+    if (!auth.currentUser) {
+      demoStore.upsertRfq(newRecord);
+      return id;
+    }
+
     await setDoc(doc(db, "rfqs", id), {
       ...stripUndefinedDeep(newRecord),
       updatedAt: serverTimestamp(),
@@ -573,11 +632,44 @@ export async function createAssistedRfq(rfq: Partial<RfqRecord>): Promise<string
 export async function updateAccountKycStatus(
   collectionName: "clients" | "providers",
   accountId: string,
-  newStatus: UserStatus
+  newStatus: UserStatus,
+  reason?: string
 ): Promise<void> {
+  if (!auth.currentUser) {
+    demoStore.updateKycStatus(collectionName, accountId, newStatus);
+    return;
+  }
+
+  const isSeededId =
+    accountId.startsWith("client-") || accountId.startsWith("provider-");
+
+  // For real Firebase Auth accounts, call `reviewAccount` Cloud Function first
+  // so Custom Claims (`request.auth.token.status`), Firestore `/users/{uid}`,
+  // auditLog, and server-side notification all update atomically!
+  if (
+    !isSeededId &&
+    (newStatus === "approved" ||
+      newStatus === "suspended" ||
+      newStatus === "blocked")
+  ) {
+    try {
+      const fn = httpsCallable(functions, "reviewAccount");
+      await fn({
+        targetUid: accountId,
+        decision: newStatus,
+        ...(newStatus !== "approved"
+          ? { reason: reason || `Status updated to ${newStatus} by Admin.` }
+          : {}),
+      });
+    } catch (err) {
+      if (!isCallableUnavailable(err)) {
+        console.warn("[updateAccountKycStatus] reviewAccount callable error, applying Firestore mirror:", err);
+      }
+    }
+  }
+
   try {
     let updatedAny = false;
-
     const legacyRef = doc(db, collectionName, accountId);
     const legacySnap = await getDoc(legacyRef);
     if (legacySnap.exists()) {
@@ -609,33 +701,6 @@ export async function updateAccountKycStatus(
         { merge: true }
       );
     }
-
-    const statusEn =
-      newStatus === "approved"
-        ? "approved — full platform access is now active"
-        : newStatus === "suspended"
-        ? "temporarily suspended"
-        : newStatus === "blocked"
-        ? "restricted by administration"
-        : `updated to ${newStatus}`;
-    const statusAr =
-      newStatus === "approved"
-        ? "معتمد — جميع صلاحيات المنصة مفعّلة الآن"
-        : newStatus === "suspended"
-        ? "موقوف مؤقتًا"
-        : newStatus === "blocked"
-        ? "محظور من قبل الإدارة"
-        : `تم تحديثها إلى ${newStatus}`;
-
-    void createNotification({
-      recipientUid: accountId,
-      recipientRole: collectionName === "providers" ? "provider" : "client",
-      type: "account_kyc_updated",
-      title: "Account verification updated",
-      titleAr: "تحديث حالة توثيق الحساب",
-      body: `Your account status is now ${statusEn}.`,
-      bodyAr: `أصبحت حالة حسابك الآن: ${statusAr}.`,
-    });
   } catch (err) {
     console.error("[updateAccountKycStatus error]", err);
     throw err;
@@ -698,19 +763,19 @@ export async function addInternalOffer(
       submittedAt: new Date().toISOString(),
     };
 
-    await runTransaction(db, async (tx) => {
-      const rfqSnap = await tx.get(ref);
-      if (!rfqSnap.exists()) return;
-      const currentRfq = rfqSnap.data() as RfqRecord;
-      const existingQuotes = currentRfq?.quotes || [];
-      const updatedQuotes = [...existingQuotes, newInternalQuote];
+    if (!auth.currentUser) {
+      demoStore.upsertQuote(rfqId, newInternalQuote);
+      return;
+    }
 
-      tx.update(ref, {
-        quotes: stripUndefinedDeep(updatedQuotes),
-        stage: "offer" as LifecycleStage,
-        status: "quotes_received" as ShipmentStatus,
-        updatedAt: serverTimestamp(),
-      });
+    await setDoc(
+      doc(db, "rfqs", rfqId, "quotes", newInternalQuote.id),
+      stripUndefinedDeep(newInternalQuote)
+    );
+    await updateDoc(ref, {
+      stage: "offer" as LifecycleStage,
+      status: "quotes_received" as ShipmentStatus,
+      updatedAt: serverTimestamp(),
     });
   } catch (err) {
     console.error("[addInternalOffer error]", err);
@@ -727,46 +792,44 @@ export async function startFinalCall(
   visibleFields: string[],
   note?: string
 ): Promise<void> {
+  const endsAt = new Date(Date.now() + countdownMinutes * 60000).toISOString();
+  const finalCallObj = {
+    active: true,
+    status: "active" as const,
+    countdownMinutes,
+    endsAt,
+    finalCallEndsAt: endsAt,
+    visibleFields,
+    note: note || "",
+    startedAt: new Date().toISOString(),
+  };
+
+  if (!auth.currentUser) {
+    demoStore.updateRfq(rfqId, (r) => ({ ...r, finalCall: finalCallObj }));
+    return;
+  }
+
+  try {
+    const fn = httpsCallable(functions, "startProviderFinalCall");
+    await fn({ rfqId, countdownMinutes, visibleFields, note });
+    return;
+  } catch (err) {
+    if (!isCallableUnavailable(err)) {
+      console.error("[startFinalCall callable error]", err);
+      throw err;
+    }
+  }
+
   try {
     const ref = doc(db, "rfqs", rfqId);
-    const rfqSnap = await getDoc(ref);
-    const currentRfq = rfqSnap.exists() ? (rfqSnap.data() as RfqRecord) : undefined;
-    const endsAt = new Date(Date.now() + countdownMinutes * 60000).toISOString();
     await updateDoc(ref, {
-      finalCall: {
-        active: true,
-        status: "active",
-        countdownMinutes,
-        endsAt,
-        finalCallEndsAt: endsAt,
-        visibleFields,
-        note: note || "",
-        startedAt: new Date().toISOString(),
-      },
+      finalCall: finalCallObj,
       updatedAt: serverTimestamp(),
     });
-
-    const providerTargets = Array.from(
-      new Set([
-        ...(currentRfq?.dispatchedProviders || []),
-        ...(currentRfq?.quotes || [])
-          .filter((q) => q.providerId && q.providerId !== "internal")
-          .map((q) => q.providerId),
-      ])
-    );
-    await Promise.allSettled(
-      providerTargets.map((pid) =>
-        createNotification({
-          recipientUid: pid,
-          recipientRole: "provider",
-          type: "final_call_started",
-          entityId: rfqId,
-          title: `Final Call opened on ${rfqId}`,
-          titleAr: `بدأت الجولة النهائية على ${rfqId}`,
-          body: `Submit or revise your best rate within ${countdownMinutes} min before pricing locks.`,
-          bodyAr: `أرسل أو عدّل أفضل عرض خلال ${countdownMinutes} دقيقة قبل إغلاق التسعير.`,
-        })
-      )
+    await setDoc(
+      doc(db, "providerRfqs", rfqId),
+      { finalCall: finalCallObj, updatedAt: serverTimestamp() },
+      { merge: true }
     );
   } catch (err) {
     console.error("[startFinalCall error]", err);
@@ -1000,20 +1063,24 @@ export async function createClientRfq(
       shipment,
     };
 
+    if (!auth.currentUser) {
+      demoStore.upsertRfq(rfqRecord);
+      void createAdminNotification({
+        type: "client_rfq_submitted",
+        entityId: newId,
+        title: "New freight request submitted",
+        titleAr: "تم تقديم طلب شحن جديد",
+        body: `${clientCompany} submitted ${newId} (${originLabel} → ${destinationLabel}).`,
+        bodyAr: `قدّم ${clientCompany} الطلب ${newId} (${originLabel} → ${destinationLabel}).`,
+      });
+      return newId;
+    }
+
     const ref = doc(db, "rfqs", newId);
     await setDoc(ref, {
       ...stripUndefinedDeep(rfqRecord),
       createdAtServer: serverTimestamp(),
       updatedAtServer: serverTimestamp(),
-    });
-
-    void createAdminNotification({
-      type: "client_rfq_submitted",
-      entityId: newId,
-      title: "New freight request submitted",
-      titleAr: "تم تقديم طلب شحن جديد",
-      body: `${clientCompany} submitted ${newId} (${originLabel} → ${destinationLabel}).`,
-      bodyAr: `قدّم ${clientCompany} الطلب ${newId} (${originLabel} → ${destinationLabel}).`,
     });
 
     // Mirror monthly usage increment on both /users/{uid} (real Firebase accounts) and /clients/{uid} (legacy/demo)

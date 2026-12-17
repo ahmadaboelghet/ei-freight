@@ -24,7 +24,7 @@ export interface ProviderPendingEmailPayload {
 export interface AccountReviewEmailPayload {
   to: string;
   displayName: string;
-  decision: "approved" | "rejected" | "suspended";
+  decision: "approved" | "rejected" | "suspended" | "blocked";
   reason?: string;
   lang: "en" | "ar";
 }
