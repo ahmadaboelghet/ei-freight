@@ -17,6 +17,7 @@ interface AdminCommandCenterTabProps {
   rfqs: RfqRecord[];
   clients: ClientProfile[];
   providers: ProviderProfile[];
+  loading?: boolean;
   onOpenRfq: (rfq: RfqRecord) => void;
   onNavigateTab: (tab: string, stageFilter?: string) => void;
   onOpenCreateRfq: () => void;
@@ -41,6 +42,7 @@ export function AdminCommandCenterTab({
   rfqs,
   clients,
   providers,
+  loading = false,
   onOpenRfq,
   onNavigateTab,
   onOpenCreateRfq,
@@ -213,7 +215,21 @@ export function AdminCommandCenterTab({
   const renderStatusPill = (stage: string) => {
     switch (stage) {
       case "PENDING_ADMIN_REVIEW":
-        return (
+        if (loading) {
+    return (
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 space-y-6 animate-pulse">
+        <div className="h-9 w-64 rounded-full bg-white/70" />
+        <div className="h-[260px] rounded-[20px] bg-[#0a1d36]/20" />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="h-[260px] rounded-[16px] bg-white/70" />
+          <div className="h-[260px] rounded-[16px] bg-white/70" />
+          <div className="h-[260px] rounded-[16px] bg-white/70" />
+        </div>
+      </div>
+    );
+  }
+
+  return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#fee2e2] text-[#b91c1c]">
             <span className="w-1.5 h-1.5 rounded-full bg-[#ef4444]" />
             {t("MANUAL SOURCING", "توجيه يدوي")}
@@ -221,28 +237,84 @@ export function AdminCommandCenterTab({
         );
       case "QUOTES_RECEIVED":
       case "COMMERCIAL_REVIEW":
-        return (
+        if (loading) {
+    return (
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 space-y-6 animate-pulse">
+        <div className="h-9 w-64 rounded-full bg-white/70" />
+        <div className="h-[260px] rounded-[20px] bg-[#0a1d36]/20" />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="h-[260px] rounded-[16px] bg-white/70" />
+          <div className="h-[260px] rounded-[16px] bg-white/70" />
+          <div className="h-[260px] rounded-[16px] bg-white/70" />
+        </div>
+      </div>
+    );
+  }
+
+  return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#fef3c7] text-[#b45309]">
             <span className="w-1.5 h-1.5 rounded-full bg-[#f59e0b]" />
             {t("COMMERCIAL REVIEW", "مراجعة تجارية")}
           </span>
         );
       case "DISPATCHED_TO_PROVIDERS":
-        return (
+        if (loading) {
+    return (
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 space-y-6 animate-pulse">
+        <div className="h-9 w-64 rounded-full bg-white/70" />
+        <div className="h-[260px] rounded-[20px] bg-[#0a1d36]/20" />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="h-[260px] rounded-[16px] bg-white/70" />
+          <div className="h-[260px] rounded-[16px] bg-white/70" />
+          <div className="h-[260px] rounded-[16px] bg-white/70" />
+        </div>
+      </div>
+    );
+  }
+
+  return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#ede9fe] text-[#6d28d9]">
             <span className="w-1.5 h-1.5 rounded-full bg-[#8b5cf6]" />
             {t("AWAITING QUOTES", "بانتظار العروض")}
           </span>
         );
       case "OFFERS_SENT_TO_CLIENT":
-        return (
+        if (loading) {
+    return (
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 space-y-6 animate-pulse">
+        <div className="h-9 w-64 rounded-full bg-white/70" />
+        <div className="h-[260px] rounded-[20px] bg-[#0a1d36]/20" />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="h-[260px] rounded-[16px] bg-white/70" />
+          <div className="h-[260px] rounded-[16px] bg-white/70" />
+          <div className="h-[260px] rounded-[16px] bg-white/70" />
+        </div>
+      </div>
+    );
+  }
+
+  return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#fef9c3] text-[#a16207]">
             <span className="w-1.5 h-1.5 rounded-full bg-[#eab308]" />
             {t("OFFERS SENT", "تم إرسال العروض")}
           </span>
         );
       default:
-        return (
+        if (loading) {
+    return (
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 space-y-6 animate-pulse">
+        <div className="h-9 w-64 rounded-full bg-white/70" />
+        <div className="h-[260px] rounded-[20px] bg-[#0a1d36]/20" />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="h-[260px] rounded-[16px] bg-white/70" />
+          <div className="h-[260px] rounded-[16px] bg-white/70" />
+          <div className="h-[260px] rounded-[16px] bg-white/70" />
+        </div>
+      </div>
+    );
+  }
+
+  return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#dcfce7] text-[#15803d]">
             <span className="w-1.5 h-1.5 rounded-full bg-[#22c55e]" />
             {t("IN EXECUTION", "قيد التنفيذ")}
@@ -250,6 +322,20 @@ export function AdminCommandCenterTab({
         );
     }
   };
+
+  if (loading) {
+    return (
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 space-y-6 animate-pulse">
+        <div className="h-9 w-64 rounded-full bg-white/70" />
+        <div className="h-[260px] rounded-[20px] bg-[#0a1d36]/20" />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="h-[260px] rounded-[16px] bg-white/70" />
+          <div className="h-[260px] rounded-[16px] bg-white/70" />
+          <div className="h-[260px] rounded-[16px] bg-white/70" />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 space-y-6">
@@ -296,11 +382,15 @@ export function AdminCommandCenterTab({
                 {t("Command center", "مركز القيادة")}
               </h1>
               <p className="text-[13px] text-[#c5d4e6] mt-1">
-                {todayLabel} ·{" "}
-                {t(
-                  `${adminActionCount} items need your action · ${stageCounts.quotation} quotation awaiting client`,
-                  `${adminActionCount} عناصر تحتاج إجراءك · ${stageCounts.quotation} عروض بانتظار العميل`
-                )}
+                {adminActionCount === 0
+                  ? t(
+                      `${todayLabel} · Nothing needs your action right now`,
+                      `${todayLabel} · لا توجد عناصر تحتاج إجراءك حالياً`
+                    )
+                  : `${todayLabel} · ${t(
+                      `${adminActionCount} items need your action · ${stageCounts.quotation} quotation awaiting client`,
+                      `${adminActionCount} عناصر تحتاج إجراءك · ${stageCounts.quotation} عروض بانتظار العميل`
+                    )}`}
               </p>
             </div>
 
@@ -461,7 +551,21 @@ export function AdminCommandCenterTab({
                   ) : (
                     col.items.map((r) => {
                       const days = daysBetween(r.createdAt);
-                      return (
+                      if (loading) {
+    return (
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 space-y-6 animate-pulse">
+        <div className="h-9 w-64 rounded-full bg-white/70" />
+        <div className="h-[260px] rounded-[20px] bg-[#0a1d36]/20" />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="h-[260px] rounded-[16px] bg-white/70" />
+          <div className="h-[260px] rounded-[16px] bg-white/70" />
+          <div className="h-[260px] rounded-[16px] bg-white/70" />
+        </div>
+      </div>
+    );
+  }
+
+  return (
                         <button
                           key={r.id}
                           type="button"
@@ -578,7 +682,21 @@ export function AdminCommandCenterTab({
                         : t("Execution", "التنفيذ");
                     const days = daysBetween(r.createdAt);
 
-                    return (
+                    if (loading) {
+    return (
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 space-y-6 animate-pulse">
+        <div className="h-9 w-64 rounded-full bg-white/70" />
+        <div className="h-[260px] rounded-[20px] bg-[#0a1d36]/20" />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="h-[260px] rounded-[16px] bg-white/70" />
+          <div className="h-[260px] rounded-[16px] bg-white/70" />
+          <div className="h-[260px] rounded-[16px] bg-white/70" />
+        </div>
+      </div>
+    );
+  }
+
+  return (
                       <tr key={r.id} className="hover:bg-[#f8fafc] transition-colors">
                         <td className="py-3 pe-3">
                           <div className="font-bold text-[#061426]">{r.id}</div>
