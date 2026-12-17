@@ -10,6 +10,15 @@ import { UserStatus } from "../types/domain";
 // CLIENT & PROVIDER PROFILES
 // ─────────────────────────────────────────────────────────────
 
+export interface VerificationDocRecord {
+  id: string;
+  titleEn: string;
+  titleAr: string;
+  fileName: string;
+  meta?: string;
+  url?: string;
+}
+
 export interface ClientProfile {
   id: string;
   name: string;
@@ -22,6 +31,12 @@ export interface ClientProfile {
   used: number;
   limit: number;
   limitEnabled: boolean;
+  country?: string;
+  createdAt?: string;
+  assistedUsed?: number;
+  assistedLimit?: number;
+  documents?: Record<string, any>;
+  verificationDocs?: VerificationDocRecord[];
 }
 
 export interface ProviderProfile {
@@ -30,12 +45,19 @@ export interface ProviderProfile {
   company: string;
   email: string;
   phone: string;
-  classification: "carrier" | "freight_forwarder" | "agent";
+  classification: "carrier" | "freight_forwarder" | "agent" | "nvocc" | "consolidator";
   modes: ("sea" | "air" | "road" | "multimodal")[];
   countries: string[];
   docs: string;
   status: UserStatus;
   rating: number;
+  country?: string;
+  createdAt?: string;
+  capabilities?: Record<string, any>;
+  capabilitiesPendingApproval?: boolean;
+  adminLimitedCountries?: string[];
+  documents?: Record<string, any>;
+  verificationDocs?: VerificationDocRecord[];
 }
 
 export const INITIAL_CLIENTS: ClientProfile[] = [

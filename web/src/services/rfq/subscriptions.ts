@@ -288,8 +288,19 @@ export function subscribeToClients(
           industry: raw.industry || "commercial",
           status: raw.status || "approved",
           used: Number(raw.monthlyShipmentUsed ?? raw.used ?? 0),
-          limit: Number(raw.monthlyShipmentLimit ?? raw.limit ?? 10),
+          limit: Number(raw.monthlyShipmentLimit ?? raw.limit ?? 2),
           limitEnabled: raw.limitEnabled !== false,
+          country: raw.country || "",
+          createdAt:
+            typeof raw.createdAt === "string"
+              ? raw.createdAt
+              : raw.meta?.createdAt?.toDate?.()?.toISOString?.() || "",
+          assistedUsed: Number(raw.assistedUsed ?? 0),
+          assistedLimit: Number(raw.assistedLimit ?? 3),
+          documents: raw.documents || undefined,
+          verificationDocs: Array.isArray(raw.verificationDocs)
+            ? raw.verificationDocs
+            : undefined,
         };
       });
       emitMerged();
@@ -375,12 +386,21 @@ export function subscribeToProviders(
           email: raw.email || "",
           phone: raw.phone || "",
           classification:
-            raw.classification === "carrier" || raw.classification === "agent"
+            raw.classification === "carrier" ||
+            raw.classification === "agent" ||
+            raw.classification === "nvocc" ||
+            raw.classification === "consolidator"
               ? raw.classification
+              : raw.providerCategory === "nvocc"
+              ? "nvocc"
               : "freight_forwarder",
           modes: normalizedModes.length > 0 ? normalizedModes : ["sea", "air", "road"],
           countries:
-            Array.isArray(raw.operatingCountries) && raw.operatingCountries.length > 0
+            Array.isArray(raw.capabilities?.countries) &&
+            raw.capabilities.countries.length > 0
+              ? raw.capabilities.countries
+              : Array.isArray(raw.operatingCountries) &&
+                raw.operatingCountries.length > 0
               ? raw.operatingCountries
               : raw.country
               ? [raw.country]
@@ -390,6 +410,20 @@ export function subscribeToProviders(
             : "Verified via registration",
           status: raw.status || "pending_approval",
           rating: Number(raw.rating ?? 4.8),
+          country: raw.country || "",
+          createdAt:
+            typeof raw.createdAt === "string"
+              ? raw.createdAt
+              : raw.meta?.createdAt?.toDate?.()?.toISOString?.() || "",
+          capabilities: raw.capabilities || undefined,
+          capabilitiesPendingApproval: Boolean(raw.capabilitiesPendingApproval),
+          adminLimitedCountries: Array.isArray(raw.adminLimitedCountries)
+            ? raw.adminLimitedCountries
+            : undefined,
+          documents: raw.documents || undefined,
+          verificationDocs: Array.isArray(raw.verificationDocs)
+            ? raw.verificationDocs
+            : undefined,
         };
       });
       emitMerged();

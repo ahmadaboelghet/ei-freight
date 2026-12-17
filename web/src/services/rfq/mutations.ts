@@ -406,33 +406,100 @@ export async function withdrawProactiveOffer(offerId: string): Promise<void> {
 }
 
 /**
+ * Step: Persist Admin's freight-only commercial markup (`sellingPrice`) per quote
+ * without marking up origin/discharge charges.
+ */
+export async function saveQuoteFreightMarkup(
+  rfqId: string,
+  sellingPricesByQuoteId: Record<string, number>
+): Promise<void> {
+  if (!auth.currentUser) {
+    demoStore.updateRfq(rfqId, (r) => ({
+      ...r,
+      quotes: (r.quotes || []).map((q) => {
+        const nextSell = sellingPricesByQuoteId[q.id];
+        if (typeof nextSell !== "number" || nextSell <= 0) return q;
+        return {
+          ...q,
+          sellingPrice: nextSell,
+        };
+      }),
+    }));
+    return;
+  }
+
+  const entries = Object.entries(sellingPricesByQuoteId).filter(
+    ([, val]) => typeof val === "number" && val > 0
+  );
+  await Promise.allSettled(
+    entries.map(([quoteId, sellingPrice]) =>
+      setDoc(
+        doc(db, "rfqs", rfqId, "quotes", quoteId),
+        { sellingPrice, updatedAt: serverTimestamp() },
+        { merge: true }
+      )
+    )
+  );
+}
+
+/**
  * Step: Admin reviews received carrier quotes, sets commercial markup / note,
- * and sends an approved batch of 1–3 offers to the client.
+ * and sends an approved batch of offers to the client.
  * Uses an atomic Firestore transaction to avoid losing concurrent quotes.
  */
 export async function sendOffersToClient(
   rfqId: string,
   selectedQuoteIds: string[],
-  adminNotes: string
+  adminNotes: string,
+  sellingPricesByQuoteId?: Record<string, number>
 ): Promise<void> {
   if (!auth.currentUser) {
-    demoStore.updateRfq(rfqId, (r) => ({
-      ...r,
-      stage: "quotation",
-      status: "offers_sent",
-      adminNotes,
-      offersSentToClient: true,
-      quotes: (r.quotes || []).map((q) => ({
-        ...q,
-        sentToClient: q.status !== "withdrawn" && selectedQuoteIds.includes(q.id),
-      })),
-    }));
+    let clientUid = "";
+    demoStore.updateRfq(rfqId, (r) => {
+      clientUid = r.client;
+      return {
+        ...r,
+        stage: "quotation",
+        status: "offers_sent",
+        adminNotes,
+        offersSentToClient: true,
+        quotes: (r.quotes || []).map((q) => {
+          const override = sellingPricesByQuoteId?.[q.id];
+          const nextSell =
+            typeof override === "number" && override > 0
+              ? override
+              : q.sellingPrice;
+          return {
+            ...q,
+            ...(typeof nextSell === "number" ? { sellingPrice: nextSell } : {}),
+            sentToClient:
+              q.status !== "withdrawn" && selectedQuoteIds.includes(q.id),
+          };
+        }),
+      };
+    });
+    if (clientUid) {
+      void createNotification({
+        recipientUid: clientUid,
+        recipientRole: "client",
+        type: "offers_sent_to_client",
+        entityId: rfqId,
+        title: "Quotations ready for review",
+        titleAr: "عروض الأسعار جاهزة للمراجعة",
+        body: `${selectedQuoteIds.length} freight quotation(s) have been sent for ${rfqId}.`,
+        bodyAr: `تم إرسال ${selectedQuoteIds.length} عروض أسعار للطلب ${rfqId}.`,
+      });
+    }
     return;
+  }
+
+  if (sellingPricesByQuoteId && Object.keys(sellingPricesByQuoteId).length > 0) {
+    await saveQuoteFreightMarkup(rfqId, sellingPricesByQuoteId);
   }
 
   try {
     const fn = httpsCallable(functions, "sendShortlistedOffersToClient");
-    await fn({ rfqId, selectedQuoteIds, adminNotes });
+    await fn({ rfqId, selectedQuoteIds, adminNotes, sellingPricesByQuoteId });
     return;
   } catch (err) {
     if (!isCallableUnavailable(err)) {
@@ -445,17 +512,26 @@ export async function sendOffersToClient(
     const ref = doc(db, "rfqs", rfqId);
     const subQuotesSnap = await getDocs(collection(db, "rfqs", rfqId, "quotes"));
     const subQuotes = subQuotesSnap.docs.map((d) => d.data() as RfqQuote);
+    let clientUid = "";
 
     await runTransaction(db, async (tx) => {
       const rfqSnap = await tx.get(ref);
       if (!rfqSnap.exists()) return;
       const currentRfq = rfqSnap.data() as RfqRecord;
+      clientUid = currentRfq.client;
       const sourceQuotes =
         subQuotes.length > 0 ? subQuotes : currentRfq?.quotes || [];
 
       const shortlisted = sourceQuotes
         .filter((q) => q.status !== "withdrawn" && selectedQuoteIds.includes(q.id))
-        .map((q, idx) => blindQuoteForClientRead(q, idx + 1));
+        .map((q, idx) => {
+          const override = sellingPricesByQuoteId?.[q.id];
+          const withMarkup =
+            typeof override === "number" && override > 0
+              ? { ...q, sellingPrice: override }
+              : q;
+          return blindQuoteForClientRead(withMarkup, idx + 1);
+        });
 
       tx.update(ref, {
         quotes: shortlisted,
@@ -466,6 +542,19 @@ export async function sendOffersToClient(
         updatedAt: serverTimestamp(),
       });
     });
+
+    if (clientUid) {
+      await createNotification({
+        recipientUid: clientUid,
+        recipientRole: "client",
+        type: "offers_sent_to_client",
+        entityId: rfqId,
+        title: "Quotations ready for review",
+        titleAr: "عروض الأسعار جاهزة للمراجعة",
+        body: `${selectedQuoteIds.length} freight quotation(s) are ready for ${rfqId}.`,
+        bodyAr: `تم إرسال ${selectedQuoteIds.length} عروض أسعار للطلب ${rfqId}.`,
+      });
+    }
   } catch (err) {
     console.error("[sendOffersToClient error]", err);
     throw err;
@@ -551,46 +640,232 @@ export async function awardQuote(rfqId: string, quoteId: string): Promise<void> 
 /**
  * Step: Admin starts shipment execution and carrier coordination.
  */
-export async function startExecution(rfqId: string): Promise<void> {
+export async function startExecution(
+  rfqId: string,
+  initTracking?: { etd?: string; eta?: string }
+): Promise<void> {
+  const nowIso = new Date().toISOString();
+  const defaultEtd =
+    initTracking?.etd ||
+    new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
+  const defaultEta =
+    initTracking?.eta ||
+    new Date(Date.now() + 23 * 86400000).toISOString().slice(0, 10);
+
+  const trackingObj: RfqTracking = {
+    status: "scheduled",
+    atdOrEtd: defaultEtd,
+    plannedEtd: defaultEtd,
+    etaOrAta: defaultEta,
+    blStatus: "pending",
+    updatedAt: nowIso,
+  };
+
   if (!auth.currentUser) {
-    demoStore.updateRfq(rfqId, (r) => ({
+    const updated = demoStore.updateRfq(rfqId, (r) => ({
       ...r,
       stage: "in_progress",
       status: "in_progress",
+      tracking: r.tracking || trackingObj,
     }));
+    if (updated?.client) {
+      void createNotification({
+        recipientUid: updated.client,
+        recipientRole: "client",
+        type: "shipment_execution_started",
+        entityId: rfqId,
+        title: "Shipment execution started",
+        titleAr: "بدأ تنفيذ الشحنة",
+        body: `Execution and booking coordination have started for ${rfqId}.`,
+        bodyAr: `بدأ التنفيذ وتنسيق الحجز للطلب ${rfqId}.`,
+      });
+    }
     return;
   }
   try {
     const ref = doc(db, "rfqs", rfqId);
+    const snap = await getDoc(ref);
+    const curr = snap.exists() ? (snap.data() as RfqRecord) : null;
+    const mergedTracking = curr?.tracking
+      ? {
+          ...curr.tracking,
+          ...(initTracking?.etd ? { atdOrEtd: initTracking.etd } : {}),
+          ...(initTracking?.eta ? { etaOrAta: initTracking.eta } : {}),
+          updatedAt: nowIso,
+        }
+      : trackingObj;
+
     await updateDoc(ref, {
       stage: "in_progress" as LifecycleStage,
       status: "in_progress" as ShipmentStatus,
+      tracking: stripUndefinedDeep(mergedTracking),
       updatedAt: serverTimestamp(),
     });
     await setDoc(
       doc(db, "providerRfqs", rfqId),
-      { stage: "in_progress", status: "in_progress", updatedAt: serverTimestamp() },
+      {
+        stage: "in_progress",
+        status: "in_progress",
+        tracking: stripUndefinedDeep(mergedTracking),
+        updatedAt: serverTimestamp(),
+      },
       { merge: true }
     );
+    if (curr?.client) {
+      await createNotification({
+        recipientUid: curr.client,
+        recipientRole: "client",
+        type: "shipment_execution_started",
+        entityId: rfqId,
+        title: "Shipment execution started",
+        titleAr: "بدأ تنفيذ الشحنة",
+        body: `Execution and carrier coordination have started for ${rfqId}.`,
+        bodyAr: `بدأ تنفيذ الشحنة والتنسيق للطلب ${rfqId}.`,
+      });
+    }
   } catch (err) {
     console.error("[startExecution error]", err);
     throw err;
   }
 }
 
+/**
+ * Step: Admin updates live shipment ETD/ETA/status or B/L release status and notifies Client.
+ */
+export async function updateAdminShipmentTracking(
+  rfqId: string,
+  patch: Partial<RfqTracking>
+): Promise<void> {
+  const nowIso = new Date().toISOString();
+
+  if (!auth.currentUser) {
+    let clientUid = "";
+    demoStore.updateRfq(rfqId, (r) => {
+      clientUid = r.client;
+      const base: RfqTracking = r.tracking || {
+        status: "scheduled",
+        atdOrEtd: "",
+        etaOrAta: "",
+        blStatus: "pending",
+      };
+      return {
+        ...r,
+        tracking: {
+          ...base,
+          ...patch,
+          ...(patch.blStatus === "released" && !base.blDate
+            ? { blDate: nowIso.slice(0, 10) }
+            : {}),
+          updatedAt: nowIso,
+        },
+      };
+    });
+    if (clientUid) {
+      const isBlRelease = patch.blStatus === "released";
+      void createNotification({
+        recipientUid: clientUid,
+        recipientRole: "client",
+        type: isBlRelease ? "bl_released" : "shipment_tracking_updated",
+        entityId: rfqId,
+        title: isBlRelease
+          ? "Bill of Lading (B/L) released"
+          : "Shipment schedule updated",
+        titleAr: isBlRelease
+          ? "تم إصدار بوليصة الشحن (B/L)"
+          : "تم تحديث مواعيد الشحنة",
+        body: isBlRelease
+          ? `The Bill of Lading for ${rfqId} has been marked as released.`
+          : `Shipment dates and status for ${rfqId} were updated by Operations.`,
+        bodyAr: isBlRelease
+          ? `تم إصدار بوليصة الشحن للطلب ${rfqId}.`
+          : `تم تحديث مواعيد وحالة الشحنة للطلب ${rfqId}.`,
+      });
+    }
+    return;
+  }
+
+  const ref = doc(db, "rfqs", rfqId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return;
+  const curr = snap.data() as RfqRecord;
+  const base: RfqTracking = curr.tracking || {
+    status: "scheduled",
+    atdOrEtd: "",
+    etaOrAta: "",
+    blStatus: "pending",
+  };
+  const nextTracking: RfqTracking = stripUndefinedDeep({
+    ...base,
+    ...patch,
+    ...(patch.blStatus === "released" && !base.blDate
+      ? { blDate: nowIso.slice(0, 10) }
+      : {}),
+    updatedAt: nowIso,
+  });
+
+  await Promise.allSettled([
+    updateDoc(ref, {
+      tracking: nextTracking,
+      updatedAt: serverTimestamp(),
+    }),
+    setDoc(
+      doc(db, "providerRfqs", rfqId),
+      { tracking: nextTracking, updatedAt: serverTimestamp() },
+      { merge: true }
+    ),
+  ]);
+
+  if (curr.client) {
+    const isBlRelease = patch.blStatus === "released";
+    await createNotification({
+      recipientUid: curr.client,
+      recipientRole: "client",
+      type: isBlRelease ? "bl_released" : "shipment_tracking_updated",
+      entityId: rfqId,
+      title: isBlRelease
+        ? "Bill of Lading (B/L) released"
+        : "Shipment schedule updated",
+      titleAr: isBlRelease
+        ? "تم إصدار بوليصة الشحن (B/L)"
+        : "تم تحديث مواعيد الشحنة",
+      body: isBlRelease
+        ? `The Bill of Lading for ${rfqId} has been marked as released.`
+        : `Shipment dates and status for ${rfqId} were updated by Operations.`,
+      bodyAr: isBlRelease
+        ? `تم إصدار بوليصة الشحن للطلب ${rfqId}.`
+        : `تم تحديث مواعيد وحالة الشحنة للطلب ${rfqId}.`,
+    });
+  }
+}
+
 export async function completeShipment(rfqId: string): Promise<void> {
   if (!auth.currentUser) {
-    demoStore.updateRfq(rfqId, (r) => ({
+    const updated = demoStore.updateRfq(rfqId, (r) => ({
       ...r,
       stage: "history",
       status: "completed",
       completedAt: new Date().toISOString(),
     }));
+    if (updated?.client) {
+      void createNotification({
+        recipientUid: updated.client,
+        recipientRole: "client",
+        type: "shipment_completed",
+        entityId: rfqId,
+        title: "Shipment completed",
+        titleAr: "اكتملت الشحنة",
+        body: `Shipment ${rfqId} is complete and archived in your History.`,
+        bodyAr: `اكتملت الشحنة ${rfqId} وتم نقلها إلى السجل.`,
+      });
+    }
     return;
   }
   try {
     const completedAt = new Date().toISOString();
     const ref = doc(db, "rfqs", rfqId);
+    const snap = await getDoc(ref);
+    const curr = snap.exists() ? (snap.data() as RfqRecord) : null;
+
     await updateDoc(ref, {
       stage: "history" as LifecycleStage,
       status: "completed" as ShipmentStatus,
@@ -602,9 +877,133 @@ export async function completeShipment(rfqId: string): Promise<void> {
       { stage: "history", status: "completed", completedAt, updatedAt: serverTimestamp() },
       { merge: true }
     );
+    if (curr?.client) {
+      await createNotification({
+        recipientUid: curr.client,
+        recipientRole: "client",
+        type: "shipment_completed",
+        entityId: rfqId,
+        title: "Shipment completed",
+        titleAr: "اكتملت الشحنة",
+        body: `Shipment ${rfqId} is complete and archived in your History.`,
+        bodyAr: `اكتملت الشحنة ${rfqId} وتم نقلها إلى السجل.`,
+      });
+    }
   } catch (err) {
     console.error("[completeShipment error]", err);
     throw err;
+  }
+}
+
+/**
+ * Step: Admin requests clarification from Client on a submitted request,
+ * or edits request parameters before/during sourcing.
+ */
+export async function requestClientClarification(
+  rfqId: string,
+  note: string
+): Promise<void> {
+  if (!auth.currentUser) {
+    const updated = demoStore.updateRfq(rfqId, (r) => ({
+      ...r,
+      stage: "request",
+      status: "clarification_required",
+      adminNotes: note,
+    }));
+    if (updated?.client) {
+      void createNotification({
+        recipientUid: updated.client,
+        recipientRole: "client",
+        type: "clarification_required",
+        entityId: rfqId,
+        title: "Clarification needed on your request",
+        titleAr: "مطلوب توضيح على طلب الشحن",
+        body: note || `Operations requested clarification on ${rfqId}.`,
+        bodyAr: note || `طلبت الإدارة توضيحاً على الطلب ${rfqId}.`,
+      });
+    }
+    return;
+  }
+
+  const ref = doc(db, "rfqs", rfqId);
+  const snap = await getDoc(ref);
+  const curr = snap.exists() ? (snap.data() as RfqRecord) : null;
+  await updateDoc(ref, {
+    stage: "request" as LifecycleStage,
+    status: "clarification_required" as ShipmentStatus,
+    adminNotes: note,
+    updatedAt: serverTimestamp(),
+  });
+  if (curr?.client) {
+    await createNotification({
+      recipientUid: curr.client,
+      recipientRole: "client",
+      type: "clarification_required",
+      entityId: rfqId,
+      title: "Clarification needed on your request",
+      titleAr: "مطلوب توضيح على طلب الشحن",
+      body: note || `Operations requested clarification on ${rfqId}.`,
+      bodyAr: note || `طلبت الإدارة توضيحاً على الطلب ${rfqId}.`,
+    });
+  }
+}
+
+export async function updateRfqAdminFields(
+  rfqId: string,
+  patch: Partial<
+    Pick<
+      RfqRecord,
+      | "origin"
+      | "destination"
+      | "incoterm"
+      | "cargo"
+      | "weight"
+      | "ready"
+      | "shipmentType"
+      | "containerType"
+    >
+  >
+): Promise<void> {
+  const cleanPatch = stripUndefinedDeep(patch);
+  if (!auth.currentUser) {
+    demoStore.updateRfq(rfqId, (r) => ({
+      ...r,
+      ...cleanPatch,
+      route: `${cleanPatch.origin || r.origin} ➔ ${
+        cleanPatch.destination || r.destination
+      }`,
+      versionNumber: (r.versionNumber || 1) + 1,
+    }));
+    return;
+  }
+
+  const ref = doc(db, "rfqs", rfqId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return;
+  const curr = snap.data() as RfqRecord;
+  const nextRoute = `${cleanPatch.origin || curr.origin} ➔ ${
+    cleanPatch.destination || curr.destination
+  }`;
+  const nextVersion = (curr.versionNumber || 1) + 1;
+
+  await updateDoc(ref, {
+    ...cleanPatch,
+    route: nextRoute,
+    versionNumber: nextVersion,
+    updatedAt: serverTimestamp(),
+  });
+
+  if ((curr.dispatchedProviders || []).length > 0) {
+    await setDoc(
+      doc(db, "providerRfqs", rfqId),
+      {
+        ...cleanPatch,
+        route: nextRoute,
+        versionNumber: nextVersion,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
   }
 }
 
@@ -740,19 +1139,173 @@ export async function updateAccountKycStatus(
 }
 
 /**
- * Step: Admin toggles 2-request monthly limit on a client account.
+ * Step: Admin toggles or overrides monthly request limit & assisted limit on a client account.
+ * Mirrors updates to both `/users/{clientId}` and `/clients/{clientId}` plus `demoStore`.
  */
-export async function toggleClientLimit(clientId: string, limitEnabled: boolean): Promise<void> {
-  try {
-    const ref = doc(db, "clients", clientId);
-    await updateDoc(ref, {
-      limitEnabled,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    console.error("[toggleClientLimit error]", err);
-    throw err;
+export async function updateClientAllowance(
+  clientId: string,
+  patch: { limit?: number; limitEnabled?: boolean; assistedLimit?: number; used?: number }
+): Promise<void> {
+  if (!auth.currentUser) {
+    demoStore.updateClient(clientId, (c) => ({
+      ...c,
+      ...(typeof patch.limit === "number" ? { limit: patch.limit } : {}),
+      ...(typeof patch.limitEnabled === "boolean"
+        ? { limitEnabled: patch.limitEnabled }
+        : {}),
+      ...(typeof patch.assistedLimit === "number"
+        ? { assistedLimit: patch.assistedLimit }
+        : {}),
+      ...(typeof patch.used === "number" ? { used: patch.used } : {}),
+    }));
+    return;
   }
+
+  const userPayload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  const legacyPayload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+
+  if (typeof patch.limit === "number") {
+    userPayload.monthlyShipmentLimit = patch.limit;
+    legacyPayload.limit = patch.limit;
+  }
+  if (typeof patch.limitEnabled === "boolean") {
+    userPayload.limitEnabled = patch.limitEnabled;
+    legacyPayload.limitEnabled = patch.limitEnabled;
+  }
+  if (typeof patch.assistedLimit === "number") {
+    userPayload.assistedLimit = patch.assistedLimit;
+    legacyPayload.assistedLimit = patch.assistedLimit;
+  }
+  if (typeof patch.used === "number") {
+    userPayload.monthlyShipmentUsed = patch.used;
+    legacyPayload.used = patch.used;
+  }
+
+  const userRef = doc(db, "users", clientId);
+  const legacyRef = doc(db, "clients", clientId);
+  const [userSnap, legacySnap] = await Promise.all([
+    getDoc(userRef).catch(() => null),
+    getDoc(legacyRef).catch(() => null),
+  ]);
+
+  const ops: Promise<unknown>[] = [];
+  if (userSnap?.exists()) {
+    ops.push(updateDoc(userRef, userPayload));
+  }
+  if (legacySnap?.exists() || !userSnap?.exists()) {
+    ops.push(setDoc(legacyRef, { id: clientId, ...legacyPayload }, { merge: true }));
+  }
+  await Promise.allSettled(ops);
+}
+
+export async function toggleClientLimit(
+  clientId: string,
+  limitEnabled: boolean
+): Promise<void> {
+  await updateClientAllowance(clientId, { limitEnabled });
+}
+
+/**
+ * Step: Admin approves or rejects a Provider's pending capability change,
+ * or updates Admin Geographic Limits for a Provider.
+ */
+export async function reviewProviderCapabilityChange(
+  providerId: string,
+  decision: "approve" | "reject"
+): Promise<void> {
+  if (!auth.currentUser) {
+    demoStore.updateProvider(providerId, (p) => ({
+      ...p,
+      capabilitiesPendingApproval: false,
+    }));
+    return;
+  }
+
+  const payload = {
+    capabilitiesPendingApproval: false,
+    updatedAt: serverTimestamp(),
+  };
+
+  await Promise.allSettled([
+    setDoc(doc(db, "users", providerId), payload, { merge: true }),
+    setDoc(doc(db, "providers", providerId), payload, { merge: true }),
+    createNotification({
+      recipientUid: providerId,
+      recipientRole: "provider",
+      type:
+        decision === "approve"
+          ? "capability_change_approved"
+          : "capability_change_rejected",
+      entityId: providerId,
+      title:
+        decision === "approve"
+          ? "Capability update approved"
+          : "Capability update not approved",
+      titleAr:
+        decision === "approve"
+          ? "تم اعتماد تحديث القدرات"
+          : "تم رفض تحديث القدرات",
+      body:
+        decision === "approve"
+          ? "Your updated shipping scope and service capabilities are now active for RFQ matching."
+          : "Operations kept your previously approved capability profile active.",
+      bodyAr:
+        decision === "approve"
+          ? "أصبحت قدرات ونطاق الشحن المحدثة مفعلة الآن لمطابقة الطلبات."
+          : "أبقت الإدارة على ملف القدرات المعتمد سابقاً.",
+    }),
+  ]);
+}
+
+export async function updateProviderGeographicLimits(
+  providerId: string,
+  limitedCountries: string[]
+): Promise<void> {
+  if (!auth.currentUser) {
+    demoStore.updateProvider(providerId, (p) => ({
+      ...p,
+      adminLimitedCountries: limitedCountries,
+    }));
+    return;
+  }
+
+  const payload = {
+    adminLimitedCountries: limitedCountries,
+    ...(limitedCountries.length > 0
+      ? { operatingCountries: limitedCountries }
+      : {}),
+    updatedAt: serverTimestamp(),
+  };
+
+  await Promise.allSettled([
+    setDoc(doc(db, "users", providerId), payload, { merge: true }),
+    setDoc(doc(db, "providers", providerId), payload, { merge: true }),
+  ]);
+}
+
+export async function requestAccountMoreInfo(
+  role: "client" | "provider",
+  accountId: string,
+  message: string
+): Promise<void> {
+  await createNotification({
+    recipientUid: accountId,
+    recipientRole: role,
+    type: "kyc_more_info_requested",
+    entityId: accountId,
+    title: "Additional registration information needed",
+    titleAr: "مطلوب معلومات إضافية لتفعيل الحساب",
+    body:
+      message ||
+      "Please review your company profile and upload the required verification documents.",
+    bodyAr:
+      message ||
+      "يرجى مراجعة ملف الشركة ورفع مستندات التحقق المطلوبة.",
+  });
 }
 
 /**
@@ -942,15 +1495,7 @@ export async function resetAllClientLimits(): Promise<void> {
  * Reset monthly usage counter for a single client to 0
  */
 export async function resetClientLimit(clientId: string): Promise<void> {
-  try {
-    await updateDoc(doc(db, "clients", clientId), {
-      used: 0,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    console.error("[resetClientLimit error]", err);
-    throw err;
-  }
+  await updateClientAllowance(clientId, { used: 0 });
 }
 
 /**
