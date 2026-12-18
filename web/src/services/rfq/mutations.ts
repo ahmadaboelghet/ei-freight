@@ -96,8 +96,11 @@ function isCallableUnavailable(err: unknown): boolean {
   return (
     code.includes("not-found") ||
     code.includes("unavailable") ||
+    code.includes("internal") ||
+    code.includes("unknown") ||
     msg.includes("failed to fetch") ||
-    (code === "functions/internal" && msg === "internal")
+    msg.includes("network") ||
+    msg.includes("cors")
   );
 }
 
@@ -204,10 +207,16 @@ export async function dispatchRfq(rfqId: string, providerIds: string[]): Promise
   try {
     const ref = doc(db, "rfqs", rfqId);
     const snap = await getDoc(ref);
+    const existingDispatched = snap.exists()
+      ? ((snap.data() as RfqRecord).dispatchedProviders || [])
+      : [];
+    const mergedProviders = Array.from(
+      new Set([...existingDispatched, ...providerIds].filter(Boolean))
+    );
     await updateDoc(ref, {
       stage: "rfq" as LifecycleStage,
       status: "dispatched" as ShipmentStatus,
-      dispatchedProviders: providerIds,
+      dispatchedProviders: mergedProviders,
       updatedAt: serverTimestamp(),
     });
     if (snap.exists()) {
@@ -216,10 +225,12 @@ export async function dispatchRfq(rfqId: string, providerIds: string[]): Promise
         id: rfqId,
         stage: "rfq" as LifecycleStage,
         status: "dispatched" as ShipmentStatus,
-        dispatchedProviders: providerIds,
+        dispatchedProviders: mergedProviders,
       };
       await setDoc(doc(db, "providerRfqs", rfqId), {
         ...buildClientSideBlindProviderProjection(rfqData),
+        id: rfqId,
+        dispatchedProviders: mergedProviders,
         updatedAt: serverTimestamp(),
       });
     }
@@ -263,14 +274,12 @@ export async function submitCarrierQuote(rfqId: string, quote: RfqQuote): Promis
   const ref = doc(db, "rfqs", rfqId);
   const subQuoteRef = doc(db, "rfqs", rfqId, "quotes", quote.id);
   await setDoc(subQuoteRef, stripUndefinedDeep(quote));
-  await runTransaction(db, async (tx) => {
-    const rfqSnap = await tx.get(ref);
-    if (!rfqSnap.exists()) return;
-    tx.update(ref, {
-      stage: "offer" as LifecycleStage,
-      status: "quotes_received" as ShipmentStatus,
-      updatedAt: serverTimestamp(),
-    });
+  // Use direct updateDoc (never getDoc/tx.get) to preserve Double-Blind security:
+  // providers cannot read `/rfqs/{rfqId}`, only advance stage -> "offer".
+  await updateDoc(ref, {
+    stage: "offer" as LifecycleStage,
+    status: "quotes_received" as ShipmentStatus,
+    updatedAt: serverTimestamp(),
   });
 }
 

@@ -135,7 +135,6 @@ service cloud.firestore {
     match /providerRfqs/{rfqId} {
       allow read: if isAdminOrStaff() || (
         isSignedIn() &&
-        resource.data.dispatchedProviders is list &&
         request.auth.uid in resource.data.dispatchedProviders
       );
       allow write: if isAdminOrStaff();
@@ -168,13 +167,38 @@ service cloud.firestore {
         request.resource.data.client == request.auth.uid
       );
 
-      allow update, delete: if isAdminOrStaff();
+      allow update: if isAdminOrStaff() || (
+        // Approved dispatched provider advancing stage to offer on quote submission
+        isApprovedAccount() &&
+        request.auth.uid in resource.data.dispatchedProviders &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'stage', 'status', 'updatedAt'
+        ]) &&
+        request.resource.data.stage == 'offer'
+      ) || (
+        // Client selecting/declining shortlisted offers on their own RFQ
+        isRfqClient() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'stage', 'status', 'selectedQuoteId', 'selectedQuote', 'quotes', 'updatedAt'
+        ])
+      );
+
+      allow delete: if isAdminOrStaff();
 
       match /quotes/{quoteId} {
         allow read: if isAdminOrStaff() || (
           isSignedIn() && resource.data.providerId == request.auth.uid
         );
-        allow write: if isAdminOrStaff();
+        allow create: if isAdminOrStaff() || (
+          isApprovedAccount() &&
+          request.resource.data.providerId == request.auth.uid
+        );
+        allow update: if isAdminOrStaff() || (
+          isApprovedAccount() &&
+          resource.data.providerId == request.auth.uid &&
+          request.resource.data.providerId == request.auth.uid
+        );
+        allow delete: if isAdminOrStaff();
       }
 
       match /trackingEvents/{eventId} {

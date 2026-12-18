@@ -203,6 +203,7 @@ export function subscribeToProviderRfqs(
     (snapshot) => {
       blindRfqs = snapshot.docs.map((d) => ({
         ...(d.data() as RfqRecord),
+        id: d.id,
         client: "blinded",
         clientName: "Protected Client",
         clientCompany: "Client identity protected",
