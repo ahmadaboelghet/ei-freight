@@ -373,6 +373,13 @@ export interface RfqVersionEntry {
   snapshot: RfqVersionSnapshot;
 }
 
+export interface AmendmentAuditEvent {
+  id: string;
+  timestamp: string;
+  textEn: string;
+  textAr: string;
+}
+
 export interface RfqRecord {
   id: string;
   requestId?: string;
@@ -415,6 +422,7 @@ export interface RfqRecord {
   versionNumber?: number;
   versionHistory?: RfqVersionEntry[];
   amendment?: RfqAmendment;
+  amendmentAuditTrail?: AmendmentAuditEvent[];
   finalCall?: RfqFinalCall;
   bestAvailableRate?: BestAvailableRateBenchmark;
   tracking?: RfqTracking;

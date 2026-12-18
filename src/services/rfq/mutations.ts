@@ -27,6 +27,7 @@ import {
   RfqVersionEntry,
   RfqVersionSnapshot,
   RfqAmendment,
+  AmendmentAuditEvent,
   ProactiveOfferRecord,
   LifecycleStage,
   ShipmentStatus,
@@ -1166,6 +1167,31 @@ export async function publishAdminRequestVersion(
     });
     const providerIds = Array.from(providerIdSet);
 
+    const newAuditEvents: AmendmentAuditEvent[] = [
+      {
+        id: `audit-${Date.now()}-1`,
+        timestamp: nowIso,
+        textEn: `${input.editedBy} published Version ${nextVersion < 10 ? `0${nextVersion}` : nextVersion} · ${input.changedFields.length} fields changed`,
+        textAr: `نشر ${input.editedBy} الإصدار ${nextVersion < 10 ? `0${nextVersion}` : nextVersion} · تم تعديل ${input.changedFields.length} حقول`,
+      },
+      {
+        id: `audit-${Date.now()}-2`,
+        timestamp: nowIso,
+        textEn:
+          affectedOfferCount > 0
+            ? `Client and ${providerIds.length} providers notified · ${affectedOfferCount} offers marked Pending Reconfirmation`
+            : providerIds.length > 0
+              ? `Client and ${providerIds.length} providers notified`
+              : `Client notified of Version ${nextVersion < 10 ? `0${nextVersion}` : nextVersion}`,
+        textAr:
+          affectedOfferCount > 0
+            ? `تم إشعار العميل و ${providerIds.length} مزودين · تعليم ${affectedOfferCount} عروض بانتظار إعادة التأكيد`
+            : providerIds.length > 0
+              ? `تم إشعار العميل و ${providerIds.length} مزودين`
+              : `تم إشعار العميل بالإصدار ${nextVersion < 10 ? `0${nextVersion}` : nextVersion}`,
+      },
+    ];
+
     const patch: Partial<RfqRecord> = stripUndefinedDeep({
       mode: input.snapshot.mode,
       shipmentType: input.snapshot.shipmentType,
@@ -1183,6 +1209,7 @@ export async function publishAdminRequestVersion(
       versionNumber: nextVersion,
       versionHistory: nextHistory,
       amendment,
+      amendmentAuditTrail: [...(curr.amendmentAuditTrail || []), ...newAuditEvents],
       quotes: nextQuotes,
       ...(mergedShipment ? { shipment: mergedShipment } : {}),
     });
@@ -1257,7 +1284,22 @@ export async function publishAdminRequestVersion(
   const vLabelAr = `الإصدار 0${built.nextVersion}`;
   const changeCount = input.changedFields.length;
 
-  const notifyPromises: Promise<unknown>[] = [];
+  const notifyPromises: Promise<unknown>[] = [
+    createAdminNotification({
+      type: "rfq_amended",
+      entityId: rfqId,
+      title: "Request amendment published",
+      titleAr: "تم نشر تعديل الطلب",
+      body:
+        built.affectedOfferCount > 0
+          ? `${rfqId} · ${vLabel} published by Operations. ${built.affectedOfferCount} offers pending reconfirmation.`
+          : `${rfqId} · ${vLabel} published by Operations (${changeCount} fields changed).`,
+      bodyAr:
+        built.affectedOfferCount > 0
+          ? `${rfqId} · تم نشر ${vLabelAr}. ${built.affectedOfferCount} عروض بانتظار إعادة التأكيد.`
+          : `${rfqId} · تم نشر ${vLabelAr} (${changeCount} حقول معدلة).`,
+    }),
+  ];
   if (built.clientUid) {
     notifyPromises.push(
       createNotification({
