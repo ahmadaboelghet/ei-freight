@@ -260,12 +260,7 @@ export function AdminDashboard() {
   }
 
   // RFQ Detail Workspace Interactive State
-  const [selectedCarriers, setSelectedCarriers] = useState<string[]>([
-    "provider-bluewave",
-    "provider-falcon",
-    "provider-silkroute",
-    "provider-transmena",
-  ]);
+  const [selectedCarriers, setSelectedCarriers] = useState<string[]>([]);
   const [showAddCarrierModal, setShowAddCarrierModal] = useState(false);
   const [showInternalOfferModal, setShowInternalOfferModal] = useState(false);
   const [showFinalCallModal, setShowFinalCallModal] = useState(false);

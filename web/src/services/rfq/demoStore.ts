@@ -15,48 +15,18 @@ import {
 } from "../../types/domain";
 import {
   ClientProfile,
-  INITIAL_CLIENTS,
-  INITIAL_PROVIDERS,
   ProviderProfile,
 } from "../masterData";
-import { INITIAL_SEEDED_RFQS } from "./seed";
 import type { PlatformNotification } from "../notificationService";
 
 type Listener = () => void;
 
 class InMemoryDemoStore {
-  private rfqs: RfqRecord[] = structuredClone(INITIAL_SEEDED_RFQS);
-  private clients: ClientProfile[] = structuredClone(INITIAL_CLIENTS);
-  private providers: ProviderProfile[] = structuredClone(INITIAL_PROVIDERS);
+  private rfqs: RfqRecord[] = [];
+  private clients: ClientProfile[] = [];
+  private providers: ProviderProfile[] = [];
   private proactiveOffers: ProactiveOfferRecord[] = [];
-  private notifications: PlatformNotification[] = [
-    {
-      id: "demo-ntf-1",
-      recipientUid: "provider-silkroute",
-      recipientRole: "provider",
-      type: "rfq_dispatched",
-      entityId: "RFQ-1056",
-      title: "New RFQ invitation",
-      titleAr: "دعوة طلب سعر جديد",
-      body: "Freight request RFQ-1056 is matched and ready for your quotation.",
-      bodyAr: "طلب الشحن RFQ-1056 مطابق وجاهز لتقديم عرض السعر.",
-      read: false,
-      createdAtMs: Date.now() - 5 * 60_000,
-    },
-    {
-      id: "demo-ntf-2",
-      recipientUid: "role:admin",
-      recipientRole: "admin",
-      type: "client_rfq_submitted",
-      entityId: "RFQ-1052",
-      title: "New freight request submitted",
-      titleAr: "تم تقديم طلب شحن جديد",
-      body: "Atlas Homeware submitted RFQ-1052 for Admin review.",
-      bodyAr: "قدّمت Atlas Homeware الطلب RFQ-1052 لمراجعة الإدارة.",
-      read: false,
-      createdAtMs: Date.now() - 15 * 60_000,
-    },
-  ];
+  private notifications: PlatformNotification[] = [];
 
   private listeners = new Set<Listener>();
 

@@ -14,18 +14,34 @@ import {
 } from "firebase/firestore";
 import { auth, db } from "../../config/firebase";
 import { RfqRecord, RfqQuote, ProactiveOfferRecord } from "../../types/domain";
-import { seedFirestoreIfEmpty, INITIAL_SEEDED_RFQS } from "./seed";
 import { demoStore } from "./demoStore";
 import {
   ClientProfile,
   ProviderProfile,
   MasterCountry,
   MasterLocation,
-  INITIAL_CLIENTS,
-  INITIAL_PROVIDERS,
   DEFAULT_COUNTRIES,
   DEFAULT_LOCATIONS,
 } from "../masterData";
+
+const LEGACY_SEEDED_RFQ_IDS = new Set([
+  "REQ-P-1792591729749-E0ZB",
+  "RFQ-1048",
+  "RFQ-1049",
+  "RFQ-1050",
+  "RFQ-1051",
+]);
+
+const LEGACY_SEEDED_ACCOUNT_IDS = new Set([
+  "client-atlas",
+  "client-nile",
+  "client-delta",
+  "provider-bluewave",
+  "provider-silkroute",
+  "provider-falcon",
+  "provider-transmena",
+  "provider-redsea",
+]);
 
 /**
  * Real-time listener for RFQ documents.
@@ -76,8 +92,6 @@ export function subscribeToRfqs(
 
   // Authenticated Admin / Operations session: merge `/rfqs` with `/rfqs/{id}/quotes` subcollection
   // so Admin sees full unblinded carrier quotes while `/rfqs.quotes` holds only blinded client offers.
-  seedFirestoreIfEmpty();
-
   let baseRfqs: RfqRecord[] = [];
   const subQuotesByRfq = new Map<string, RfqQuote[]>();
 
@@ -100,15 +114,15 @@ export function subscribeToRfqs(
   const unsubRfqs = onSnapshot(
     collection(db, "rfqs"),
     (snapshot) => {
-      baseRfqs = snapshot.empty
-        ? INITIAL_SEEDED_RFQS
-        : snapshot.docs.map((d) => d.data() as RfqRecord);
+      baseRfqs = snapshot.docs
+        .map((d) => d.data() as RfqRecord)
+        .filter((r) => !LEGACY_SEEDED_RFQ_IDS.has(r.id));
       emitAdmin();
     },
     (err) => {
-      console.warn("[EI Freight Firestore] subscribeToRfqs offline/fallback:", err);
+      console.warn("[EI Freight Firestore] subscribeToRfqs error:", err);
       if (onError) onError(err);
-      onUpdate(INITIAL_SEEDED_RFQS);
+      onUpdate([]);
     }
   );
 
@@ -250,8 +264,7 @@ export function subscribeToClients(
 
   const emitMerged = () => {
     const map = new Map<string, ClientProfile>();
-    const base = legacyClients.length > 0 ? legacyClients : INITIAL_CLIENTS;
-    for (const c of base) map.set(c.id, c);
+    for (const c of legacyClients) map.set(c.id, c);
     for (const u of userClients) {
       const existing = map.get(u.id);
       map.set(u.id, existing ? { ...existing, ...u } : u);
@@ -262,13 +275,16 @@ export function subscribeToClients(
   const unsubLegacy = onSnapshot(
     collection(db, "clients"),
     (snapshot) => {
-      legacyClients = snapshot.empty
-        ? INITIAL_CLIENTS
-        : snapshot.docs.map((d) => ({ ...(d.data() as ClientProfile), id: d.id }));
+      legacyClients = snapshot.docs
+        .map((d) => ({
+          ...(d.data() as ClientProfile),
+          id: d.id,
+        }))
+        .filter((c) => !LEGACY_SEEDED_ACCOUNT_IDS.has(c.id));
       emitMerged();
     },
     () => {
-      legacyClients = INITIAL_CLIENTS;
+      legacyClients = [];
       emitMerged();
     }
   );
@@ -334,31 +350,27 @@ export function subscribeToProviders(
 
   const emitMerged = () => {
     const map = new Map<string, ProviderProfile>();
-    const base = legacyProviders.length > 0 ? legacyProviders : INITIAL_PROVIDERS;
-    for (const p of base) map.set(p.id, p);
+    for (const p of legacyProviders) map.set(p.id, p);
     for (const u of userProviders) {
       const existing = map.get(u.id);
       map.set(u.id, existing ? { ...existing, ...u } : u);
     }
-    // Put real registered Firebase accounts first so Admin sees them immediately
-    const merged = Array.from(map.values()).sort((a, b) => {
-      const aSeeded = a.id.startsWith("provider-") ? 1 : 0;
-      const bSeeded = b.id.startsWith("provider-") ? 1 : 0;
-      return aSeeded - bSeeded;
-    });
-    onUpdate(merged);
+    onUpdate(Array.from(map.values()));
   };
 
   const unsubLegacy = onSnapshot(
     collection(db, "providers"),
     (snapshot) => {
-      legacyProviders = snapshot.empty
-        ? INITIAL_PROVIDERS
-        : snapshot.docs.map((d) => ({ ...(d.data() as ProviderProfile), id: d.id }));
+      legacyProviders = snapshot.docs
+        .map((d) => ({
+          ...(d.data() as ProviderProfile),
+          id: d.id,
+        }))
+        .filter((p) => !LEGACY_SEEDED_ACCOUNT_IDS.has(p.id));
       emitMerged();
     },
     () => {
-      legacyProviders = INITIAL_PROVIDERS;
+      legacyProviders = [];
       emitMerged();
     }
   );
