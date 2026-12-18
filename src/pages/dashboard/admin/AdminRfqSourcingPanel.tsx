@@ -6,6 +6,14 @@ import { AdminSubHeaderBar } from "../../../components/layout/AdminGlassShell";
 import { formatAdminStageReference } from "./AdminCommandCenterTab";
 import { AdminRfqLeftSidebar } from "./AdminRfqLeftSidebar";
 import { IconClose } from "../../../components/ui/Icons";
+import {
+  PublishAdminRequestVersionInput,
+  PublishAdminRequestVersionResult,
+} from "../../../services/rfq/mutations";
+import {
+  AdminEditRequestFlow,
+  AdminVersionHistoryCard,
+} from "./AdminRequestEditAndHistory";
 
 interface AdminRfqSourcingPanelProps {
   rfq: RfqRecord;
@@ -23,6 +31,9 @@ interface AdminRfqSourcingPanelProps {
       >
     >
   ) => Promise<void>;
+  onPublishVersion?: (
+    input: PublishAdminRequestVersionInput
+  ) => Promise<PublishAdminRequestVersionResult>;
 }
 
 export function AdminRfqSourcingPanel({
@@ -34,9 +45,11 @@ export function AdminRfqSourcingPanel({
   onStartFinalCall,
   onRequestClarification,
   onEditRequest,
+  onPublishVersion,
 }: AdminRfqSourcingPanelProps) {
   const { lang, t } = useLanguage();
   const stageRef = formatAdminStageReference(rfq);
+  const [versionToast, setVersionToast] = useState<string | null>(null);
 
   const evaluatedProviders = useMemo(() => {
     const invitedSet = new Set(rfq.dispatchedProviders || []);
@@ -121,14 +134,6 @@ export function AdminRfqSourcingPanel({
   const [clarifyNote, setClarifyNote] = useState("");
 
   const [showEditModal, setShowEditModal] = useState(false);
-  const [editForm, setEditForm] = useState({
-    origin: rfq.origin || "",
-    destination: rfq.destination || "",
-    incoterm: rfq.incoterm || "FOB",
-    cargo: rfq.cargo || "",
-    weight: rfq.weight || "",
-    ready: rfq.ready || "",
-  });
 
   const toggleProvider = (id: string) => {
     setSelectedIds((prev) =>
@@ -388,6 +393,9 @@ export function AdminRfqSourcingPanel({
                 </div>
               </div>
             </div>
+
+            {/* Version History Card (Figma 4369:19364) */}
+            <AdminVersionHistoryCard rfq={rfq} />
           </div>
         </div>
       </div>
@@ -620,100 +628,25 @@ export function AdminRfqSourcingPanel({
         </div>
       )}
 
-      {/* Edit Request Dialog */}
-      {showEditModal && onEditRequest && (
-        <div className="fixed inset-0 z-50 bg-[#061426]/55 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-[520px] rounded-[20px] bg-white shadow-2xl border border-[#e2e8f0] p-6 space-y-4">
-            <h3 className="text-[16px] font-extrabold text-[#061426]">
-              {t("Edit request details", "تعديل بيانات الطلب")}
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12.5px]">
-              <div>
-                <label className="font-bold text-[#475569]">
-                  {t("Origin", "المنشأ")}
-                </label>
-                <input
-                  type="text"
-                  value={editForm.origin}
-                  onChange={(e) =>
-                    setEditForm({ ...editForm, origin: e.target.value })
-                  }
-                  className="w-full h-9 px-3 mt-1 rounded-[8px] border border-[#cbd5e1]"
-                />
-              </div>
-              <div>
-                <label className="font-bold text-[#475569]">
-                  {t("Destination", "الوجهة")}
-                </label>
-                <input
-                  type="text"
-                  value={editForm.destination}
-                  onChange={(e) =>
-                    setEditForm({ ...editForm, destination: e.target.value })
-                  }
-                  className="w-full h-9 px-3 mt-1 rounded-[8px] border border-[#cbd5e1]"
-                />
-              </div>
-              <div>
-                <label className="font-bold text-[#475569]">
-                  {t("Incoterm", "شروط التسليم")}
-                </label>
-                <input
-                  type="text"
-                  value={editForm.incoterm}
-                  onChange={(e) =>
-                    setEditForm({ ...editForm, incoterm: e.target.value })
-                  }
-                  className="w-full h-9 px-3 mt-1 rounded-[8px] border border-[#cbd5e1]"
-                />
-              </div>
-              <div>
-                <label className="font-bold text-[#475569]">
-                  {t("Gross weight", "الوزن")}
-                </label>
-                <input
-                  type="text"
-                  value={editForm.weight}
-                  onChange={(e) =>
-                    setEditForm({ ...editForm, weight: e.target.value })
-                  }
-                  className="w-full h-9 px-3 mt-1 rounded-[8px] border border-[#cbd5e1]"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="font-bold text-[#475569]">
-                  {t("Commodity", "وصف البضاعة")}
-                </label>
-                <input
-                  type="text"
-                  value={editForm.cargo}
-                  onChange={(e) =>
-                    setEditForm({ ...editForm, cargo: e.target.value })
-                  }
-                  className="w-full h-9 px-3 mt-1 rounded-[8px] border border-[#cbd5e1]"
-                />
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowEditModal(false)}
-                className="h-9 px-4 rounded-[8px] border border-[#cbd5e1] text-[12px] font-bold cursor-pointer"
-              >
-                {t("Cancel", "إلغاء")}
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  await onEditRequest(editForm);
-                  setShowEditModal(false);
-                }}
-                className="h-9 px-5 rounded-[8px] bg-[#0062e6] text-white text-[12px] font-bold cursor-pointer"
-              >
-                {t("Save changes", "حفظ التغييرات")}
-              </button>
-            </div>
-          </div>
+      {/* Edit Request Full 2-Column Flow + Review Changes (Figma 4369:19098) */}
+      {onPublishVersion && (
+        <AdminEditRequestFlow
+          rfq={rfq}
+          isOpen={showEditModal}
+          onClose={() => setShowEditModal(false)}
+          onPublishVersion={onPublishVersion}
+          onPublishedToast={(msg) => {
+            setVersionToast(msg);
+            setTimeout(() => setVersionToast(null), 5000);
+          }}
+        />
+      )}
+
+      {/* Dark Floating Confirmation Toast (Figma 4369:19364) */}
+      {versionToast && (
+        <div className="fixed bottom-6 end-6 z-50 rounded-[12px] bg-[#0c2340] text-white border border-white/15 px-5 py-3.5 shadow-2xl flex items-center gap-3 text-[12.5px] font-semibold max-w-[460px]">
+          <span className="text-emerald-400 font-black">✓</span>
+          <span>{versionToast}</span>
         </div>
       )}
     </div>

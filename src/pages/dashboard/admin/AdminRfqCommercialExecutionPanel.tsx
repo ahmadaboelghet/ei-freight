@@ -10,6 +10,16 @@ import { AdminSubHeaderBar } from "../../../components/layout/AdminGlassShell";
 import { formatAdminStageReference } from "./AdminCommandCenterTab";
 import { AdminRfqLeftSidebar } from "./AdminRfqLeftSidebar";
 import { IconClose } from "../../../components/ui/Icons";
+import {
+  PublishAdminRequestVersionInput,
+  PublishAdminRequestVersionResult,
+} from "../../../services/rfq/mutations";
+import {
+  AdminEditRequestFlow,
+  AdminRequestLockedBanner,
+  AdminVersionHistoryCard,
+  isRequestEditLocked,
+} from "./AdminRequestEditAndHistory";
 
 interface AdminRfqCommercialExecutionPanelProps {
   rfq: RfqRecord;
@@ -30,6 +40,9 @@ interface AdminRfqCommercialExecutionPanelProps {
     benchmark: BestAvailableRateBenchmark,
     providerIds: string[]
   ) => Promise<void>;
+  onPublishVersion?: (
+    input: PublishAdminRequestVersionInput
+  ) => Promise<PublishAdminRequestVersionResult>;
   onStartExecution: (initTracking?: { etd?: string; eta?: string }) => Promise<void>;
   onUpdateTracking: (patch: Partial<RfqTracking>) => Promise<void>;
   onCompleteShipment: () => Promise<void>;
@@ -43,6 +56,7 @@ export function AdminRfqCommercialExecutionPanel({
   onSendToClient,
   onStartFinalCall,
   onShareBestRate,
+  onPublishVersion,
   onStartExecution,
   onUpdateTracking,
   onCompleteShipment,
@@ -50,6 +64,9 @@ export function AdminRfqCommercialExecutionPanel({
   const { lang, t } = useLanguage();
   const stageRef = formatAdminStageReference(rfq);
   const quotes = rfq.quotes || [];
+  const editLocked = isRequestEditLocked(rfq.stage);
+  const [showEditRequestModal, setShowEditRequestModal] = useState(false);
+  const [versionToast, setVersionToast] = useState<string | null>(null);
 
   const [selectedQuoteIds, setSelectedQuoteIds] = useState<string[]>(() =>
     quotes
@@ -307,6 +324,20 @@ export function AdminRfqCommercialExecutionPanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {onPublishVersion && (
+              <button
+                type="button"
+                disabled={editLocked}
+                onClick={() => setShowEditRequestModal(true)}
+                className={`h-10 px-4 rounded-[8px] text-[13px] font-bold transition-colors ${
+                  editLocked
+                    ? "bg-white/60 border border-[#cbd5e1] text-[#94a3b8] cursor-not-allowed"
+                    : "bg-white border border-[#061426]/80 hover:bg-[#f8fafc] text-[#061426] cursor-pointer"
+                }`}
+              >
+                {t("Edit request", "تعديل الطلب")}
+              </button>
+            )}
             {rfq.stage === "offer" && onShareBestRate && (
               <button
                 type="button"
@@ -400,6 +431,9 @@ export function AdminRfqCommercialExecutionPanel({
             )}
           </div>
         </div>
+
+        {/* Locked Stage Banner (Figma 09 · Approved / In progress / History) */}
+        {editLocked && <AdminRequestLockedBanner />}
 
         {/* 2-Column Workspace */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -1098,6 +1132,9 @@ export function AdminRfqCommercialExecutionPanel({
                 )}
               </div>
             )}
+
+            {/* Version History Card (Figma 4369:19364) */}
+            <AdminVersionHistoryCard rfq={rfq} />
           </div>
         </div>
       </div>
@@ -1830,6 +1867,27 @@ export function AdminRfqCommercialExecutionPanel({
               </button>
             </div>
           </div>
+        </div>
+      )}
+      {/* Edit Request Flow (Figma 4369:19098) */}
+      {onPublishVersion && !editLocked && (
+        <AdminEditRequestFlow
+          rfq={rfq}
+          isOpen={showEditRequestModal}
+          onClose={() => setShowEditRequestModal(false)}
+          onPublishVersion={onPublishVersion}
+          onPublishedToast={(msg) => {
+            setVersionToast(msg);
+            setTimeout(() => setVersionToast(null), 5000);
+          }}
+        />
+      )}
+
+      {/* Dark Floating Confirmation Toast */}
+      {versionToast && (
+        <div className="fixed bottom-6 end-6 z-50 rounded-[12px] bg-[#0c2340] text-white border border-white/15 px-5 py-3.5 shadow-2xl flex items-center gap-3 text-[12.5px] font-semibold max-w-[460px]">
+          <span className="text-emerald-400 font-black">✓</span>
+          <span>{versionToast}</span>
         </div>
       )}
     </div>

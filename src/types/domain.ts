@@ -334,6 +334,45 @@ export interface BestAvailableRateBenchmark {
   sharedAt: string;
 }
 
+export interface RfqVersionChange {
+  fieldKey: string;
+  fieldEn: string;
+  fieldAr: string;
+  previous: string;
+  updated: string;
+}
+
+export interface RfqVersionSnapshot {
+  operationType: "import" | "export";
+  mode: ShipmentMode;
+  shipmentType: string;
+  origin: string;
+  destination: string;
+  incoterm: string;
+  cargo: string;
+  hsCode: string;
+  containerType: string;
+  weightKg: number;
+  volumeCbm?: number;
+  ready: string;
+  dangerousGoods: "yes" | "no";
+  temperatureControl: "yes" | "no";
+  routingPreference: "direct" | "transit" | "both";
+  fclServicePreference: "liner" | "nvocc" | "both";
+  paymentTermsType: "cash" | "credit";
+  clientNotes: string;
+}
+
+export interface RfqVersionEntry {
+  version: number;
+  createdAt: string;
+  editedBy: string;
+  role: "client" | "admin";
+  reason?: string;
+  changedFields: RfqVersionChange[];
+  snapshot: RfqVersionSnapshot;
+}
+
 export interface RfqRecord {
   id: string;
   requestId?: string;
@@ -374,6 +413,7 @@ export interface RfqRecord {
   copiedFrom?: string | null;
   shipment?: CanonicalShipmentData;
   versionNumber?: number;
+  versionHistory?: RfqVersionEntry[];
   amendment?: RfqAmendment;
   finalCall?: RfqFinalCall;
   bestAvailableRate?: BestAvailableRateBenchmark;
