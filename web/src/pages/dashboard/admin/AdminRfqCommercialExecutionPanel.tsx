@@ -20,6 +20,7 @@ import {
   AdminVersionHistoryCard,
   isRequestEditLocked,
 } from "./AdminRequestEditAndHistory";
+import { AdminOfferRevisionMonitor } from "./AdminOfferRevisionMonitor";
 
 interface AdminRfqCommercialExecutionPanelProps {
   rfq: RfqRecord;
@@ -67,12 +68,27 @@ export function AdminRfqCommercialExecutionPanel({
   const editLocked = isRequestEditLocked(rfq.stage);
   const [showEditRequestModal, setShowEditRequestModal] = useState(false);
   const [versionToast, setVersionToast] = useState<string | null>(null);
+  const versionHistoryRef = React.useRef<HTMLDivElement>(null);
 
   const [selectedQuoteIds, setSelectedQuoteIds] = useState<string[]>(() =>
     quotes
-      .filter((q) => q.status === "active" || q.status === "selected")
+      .filter(
+        (q) =>
+          (q.status === "active" || q.status === "selected") &&
+          q.revisionStatus !== "pending_reconfirmation"
+      )
       .map((q) => q.id)
   );
+
+  // Safeguard: automatically remove any offer that becomes pending_reconfirmation
+  React.useEffect(() => {
+    setSelectedQuoteIds((prev) =>
+      prev.filter((id) => {
+        const q = quotes.find((x) => x.id === id);
+        return q && q.revisionStatus !== "pending_reconfirmation";
+      })
+    );
+  }, [quotes]);
   const [groupBy, setGroupBy] = useState<"route" | "provider">("route");
   const [expandedQuoteId, setExpandedQuoteId] = useState<string | null>(null);
   const [providerFilter, setProviderFilter] = useState<string>("all");
@@ -647,8 +663,20 @@ export function AdminRfqCommercialExecutionPanel({
                 </div>
               </>
             ) : (
-              /* Commercial Review Offers Card (Figma 1410:25167 & 1854:16319) */
-              <div className="rounded-[16px] bg-white/95 backdrop-blur-md border border-white shadow-[0_4px_20px_rgba(6,20,38,0.05)] p-5 sm:p-6 space-y-4">
+              <>
+                {/* Request Amendment · Offer Revision Monitoring Card (Figma 4399:30401) */}
+                <AdminOfferRevisionMonitor
+                  rfq={rfq}
+                  onScrollToVersionHistory={() =>
+                    versionHistoryRef.current?.scrollIntoView({
+                      behavior: "smooth",
+                      block: "center",
+                    })
+                  }
+                />
+
+                {/* Commercial Review Offers Card (Figma 1410:25167 & 1854:16319) */}
+                <div className="rounded-[16px] bg-white/95 backdrop-blur-md border border-white shadow-[0_4px_20px_rgba(6,20,38,0.05)] p-5 sm:p-6 space-y-4">
                 {rfq.bestAvailableRate && (
                   <div className="flex justify-center">
                     <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#e6f7ee] text-[#15803d] text-[10.5px] font-extrabold uppercase tracking-wider">
@@ -877,11 +905,24 @@ export function AdminRfqCommercialExecutionPanel({
                                                 <input
                                                   type="checkbox"
                                                   checked={checked}
-                                                  disabled={isWithdrawn}
+                                                  disabled={
+                                                    isWithdrawn ||
+                                                    q.revisionStatus ===
+                                                      "pending_reconfirmation"
+                                                  }
+                                                  title={
+                                                    q.revisionStatus ===
+                                                    "pending_reconfirmation"
+                                                      ? t(
+                                                          "Pending reconfirmation — provider must reconfirm or update before quoting.",
+                                                          "بانتظار إعادة التأكيد — يجب على المزود التأكيد أو التحديث أولاً."
+                                                        )
+                                                      : undefined
+                                                  }
                                                   onChange={() =>
                                                     toggleQuote(q.id)
                                                   }
-                                                  className="w-4 h-4 rounded accent-[#0062e6] cursor-pointer"
+                                                  className="w-4 h-4 rounded accent-[#0062e6] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                                                 />
                                               )}
                                             </div>
@@ -923,19 +964,31 @@ export function AdminRfqCommercialExecutionPanel({
                                               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase ${
                                                 isWithdrawn
                                                   ? "bg-[#f1f5f9] text-[#64748b]"
-                                                  : "bg-[#e6f7ee] text-[#15803d]"
+                                                  : q.revisionStatus ===
+                                                      "pending_reconfirmation"
+                                                    ? "bg-[#fef3c7] text-[#92400e]"
+                                                    : "bg-[#e6f7ee] text-[#15803d]"
                                               }`}
                                             >
                                               <span
                                                 className={`w-1.5 h-1.5 rounded-[2px] ${
                                                   isWithdrawn
                                                     ? "bg-[#94a3b8]"
-                                                    : "bg-[#16a34a]"
+                                                    : q.revisionStatus ===
+                                                        "pending_reconfirmation"
+                                                      ? "bg-[#d97706]"
+                                                      : "bg-[#16a34a]"
                                                 }`}
                                               />
                                               {isWithdrawn
                                                 ? t("WITHDRAWN", "مسحوب")
-                                                : t("COMPATIBLE", "متوافق")}
+                                                : q.revisionStatus ===
+                                                    "pending_reconfirmation"
+                                                  ? t(
+                                                      "PENDING RECONFIRMATION",
+                                                      "بانتظار التأكيد"
+                                                    )
+                                                  : t("COMPATIBLE", "متوافق")}
                                             </span>
                                           </td>
                                         </tr>
@@ -1131,10 +1184,13 @@ export function AdminRfqCommercialExecutionPanel({
                   </div>
                 )}
               </div>
+              </>
             )}
 
             {/* Version History Card (Figma 4369:19364) */}
-            <AdminVersionHistoryCard rfq={rfq} />
+            <div ref={versionHistoryRef}>
+              <AdminVersionHistoryCard rfq={rfq} />
+            </div>
           </div>
         </div>
       </div>
