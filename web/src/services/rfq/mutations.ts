@@ -23,6 +23,10 @@ import {
   RfqQuote,
   RfqTracking,
   BestAvailableRateBenchmark,
+  RfqVersionChange,
+  RfqVersionEntry,
+  RfqVersionSnapshot,
+  RfqAmendment,
   ProactiveOfferRecord,
   LifecycleStage,
   ShipmentStatus,
@@ -1006,6 +1010,309 @@ export async function updateRfqAdminFields(
       { merge: true }
     );
   }
+}
+
+export interface PublishAdminRequestVersionInput {
+  snapshot: RfqVersionSnapshot;
+  previousSnapshot: RfqVersionSnapshot;
+  changedFields: RfqVersionChange[];
+  reason?: string;
+  editedBy: string;
+}
+
+export interface PublishAdminRequestVersionResult {
+  versionNumber: number;
+  notifiedProviderCount: number;
+  affectedOfferCount: number;
+}
+
+/**
+ * Step: Admin publishes a new versioned edit of a request (Figma 4369:19098).
+ * - Hard-locked from `approved` onward (`approved`, `in_progress`, `history`).
+ * - Appends immutable Version 01 (if missing) + Version N entry into `versionHistory`.
+ * - Updates `amendment` so Client & Provider amendment UI reflects the exact diff.
+ * - Stage-aware: in `offer` / `quotation`, flags active quotes as `pending_reconfirmation`.
+ * - Syncs Double-Blind projection `/providerRfqs/{rfqId}` and sends real-time notifications.
+ */
+export async function publishAdminRequestVersion(
+  rfqId: string,
+  input: PublishAdminRequestVersionInput
+): Promise<PublishAdminRequestVersionResult> {
+  const nowIso = new Date().toISOString();
+  const formattedEn = new Date(nowIso).toLocaleString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const formattedAr = new Date(nowIso).toLocaleString("ar-EG", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  const buildUpdatePayload = (curr: RfqRecord) => {
+    if (["approved", "in_progress", "history"].includes(curr.stage)) {
+      throw new Error(
+        "Request editing is closed from Approved stage onward."
+      );
+    }
+
+    const prevVersion = curr.versionNumber || 1;
+    const nextVersion = prevVersion + 1;
+
+    const existingHistory: RfqVersionEntry[] =
+      curr.versionHistory && curr.versionHistory.length > 0
+        ? [...curr.versionHistory]
+        : [
+            {
+              version: 1,
+              createdAt: curr.createdAt || nowIso,
+              editedBy: curr.clientCompany || curr.clientName || "Client",
+              role: "client",
+              changedFields: [],
+              snapshot: input.previousSnapshot,
+            },
+          ];
+
+    const newEntry: RfqVersionEntry = {
+      version: nextVersion,
+      createdAt: nowIso,
+      editedBy: input.editedBy,
+      role: "admin",
+      ...(input.reason?.trim() ? { reason: input.reason.trim() } : {}),
+      changedFields: input.changedFields,
+      snapshot: input.snapshot,
+    };
+
+    const nextHistory = [...existingHistory, newEntry];
+    const nextRoute = `${input.snapshot.origin} ➔ ${input.snapshot.destination}`;
+    const nextWeightLabel = `${input.snapshot.weightKg.toLocaleString("en-US")} kg`;
+
+    const amendment: RfqAmendment = {
+      publishedAtEn: formattedEn,
+      publishedAtAr: formattedAr,
+      changedFields: input.changedFields.map((c) => ({
+        fieldEn: c.fieldEn,
+        fieldAr: c.fieldAr,
+        previousEn: c.previous,
+        previousAr: c.previous,
+        updatedEn: c.updated,
+        updatedAr: c.updated,
+        type: "modified",
+      })),
+    };
+
+    // Stage-aware quote handling: keep active offers and flag pending_reconfirmation
+    const isOfferOrQuotation =
+      curr.stage === "offer" || curr.stage === "quotation";
+    let affectedOfferCount = 0;
+    const nextQuotes: RfqQuote[] = (curr.quotes || []).map((q) => {
+      if (isOfferOrQuotation && q.status === "active") {
+        affectedOfferCount += 1;
+        return {
+          ...q,
+          revisionStatus: "pending_reconfirmation" as const,
+          submittedAgainstVersion: q.submittedAgainstVersion ?? prevVersion,
+        };
+      }
+      return q;
+    });
+
+    const mergedShipment: CanonicalShipmentData | undefined = curr.shipment
+      ? {
+          ...curr.shipment,
+          common: {
+            ...curr.shipment.common,
+            operationType: input.snapshot.operationType,
+            incoterm: input.snapshot.incoterm,
+            cargo: input.snapshot.cargo,
+            hsCode: input.snapshot.hsCode,
+            ready: input.snapshot.ready,
+            routingPreference: input.snapshot.routingPreference,
+            notes: input.snapshot.clientNotes,
+          },
+          specific: {
+            ...curr.shipment.specific,
+            shipmentType: input.snapshot.shipmentType.toLowerCase() as
+              | "fcl"
+              | "lcl"
+              | "ftl"
+              | "ltl"
+              | "",
+            grossWeight: String(input.snapshot.weightKg),
+            cargoWeight: String(input.snapshot.weightKg),
+            cargoVolume:
+              input.snapshot.volumeCbm !== undefined
+                ? String(input.snapshot.volumeCbm)
+                : curr.shipment.specific.cargoVolume,
+            dangerousGoods: input.snapshot.dangerousGoods,
+            refrigeratedCargo: input.snapshot.temperatureControl,
+            fclServicePreference: input.snapshot.fclServicePreference,
+          },
+          paymentTerms: {
+            ...curr.shipment.paymentTerms,
+            type: input.snapshot.paymentTermsType,
+          },
+        }
+      : undefined;
+
+    const providerIdSet = new Set<string>(curr.dispatchedProviders || []);
+    (curr.quotes || []).forEach((q) => {
+      if (q.providerId) providerIdSet.add(q.providerId);
+    });
+    const providerIds = Array.from(providerIdSet);
+
+    const patch: Partial<RfqRecord> = stripUndefinedDeep({
+      mode: input.snapshot.mode,
+      shipmentType: input.snapshot.shipmentType,
+      containerType: input.snapshot.containerType,
+      origin: input.snapshot.origin,
+      destination: input.snapshot.destination,
+      route: nextRoute,
+      incoterm: input.snapshot.incoterm,
+      cargo: input.snapshot.cargo,
+      weightKg: input.snapshot.weightKg,
+      weight: nextWeightLabel,
+      volumeCbm: input.snapshot.volumeCbm,
+      ready: input.snapshot.ready,
+      clientNotes: input.snapshot.clientNotes,
+      versionNumber: nextVersion,
+      versionHistory: nextHistory,
+      amendment,
+      quotes: nextQuotes,
+      ...(mergedShipment ? { shipment: mergedShipment } : {}),
+    });
+
+    return {
+      patch,
+      nextVersion,
+      providerIds,
+      affectedOfferCount,
+      stage: curr.stage,
+      clientUid: curr.client,
+    };
+  };
+
+  if (!auth.currentUser) {
+    const existing = demoStore.getRfqs().find((r) => r.id === rfqId);
+    if (!existing) {
+      throw new Error(`RFQ ${rfqId} not found`);
+    }
+    const built = buildUpdatePayload(existing);
+    demoStore.updateRfq(rfqId, (r) => ({ ...r, ...built.patch }));
+    return {
+      versionNumber: built.nextVersion,
+      notifiedProviderCount: built.providerIds.length,
+      affectedOfferCount: built.affectedOfferCount,
+    };
+  }
+
+  const ref = doc(db, "rfqs", rfqId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) {
+    throw new Error(`RFQ ${rfqId} not found`);
+  }
+  const curr = snap.data() as RfqRecord;
+  const built = buildUpdatePayload(curr);
+
+  await updateDoc(ref, {
+    ...built.patch,
+    updatedAt: serverTimestamp(),
+  });
+
+  // Sync Double-Blind provider projection (no client PII)
+  if (built.providerIds.length > 0) {
+    const providerSafePatch = stripUndefinedDeep({
+      mode: built.patch.mode,
+      shipmentType: built.patch.shipmentType,
+      containerType: built.patch.containerType,
+      origin: built.patch.origin,
+      destination: built.patch.destination,
+      route: built.patch.route,
+      incoterm: built.patch.incoterm,
+      cargo: built.patch.cargo,
+      weightKg: built.patch.weightKg,
+      weight: built.patch.weight,
+      volumeCbm: built.patch.volumeCbm,
+      ready: built.patch.ready,
+      versionNumber: built.nextVersion,
+      amendment: built.patch.amendment,
+    });
+    await setDoc(
+      doc(db, "providerRfqs", rfqId),
+      {
+        ...providerSafePatch,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  }
+
+  // Real-time notifications to Client + Providers
+  const vLabel = `Version 0${built.nextVersion}`;
+  const vLabelAr = `الإصدار 0${built.nextVersion}`;
+  const changeCount = input.changedFields.length;
+
+  const notifyPromises: Promise<unknown>[] = [];
+  if (built.clientUid) {
+    notifyPromises.push(
+      createNotification({
+        recipientUid: built.clientUid,
+        recipientRole: "client",
+        type: "rfq_amended",
+        entityId: rfqId,
+        title: `Request updated (${vLabel})`,
+        titleAr: `تم تحديث الطلب (${vLabelAr})`,
+        body:
+          built.stage === "quotation"
+            ? `${rfqId} was updated (${changeCount} fields changed). Existing quotations are being revalidated.`
+            : `${rfqId} was updated by Operations (${changeCount} fields changed).`,
+        bodyAr:
+          built.stage === "quotation"
+            ? `تم تحديث الطلب ${rfqId} (${changeCount} حقول). جاري إعادة التحقق من عروض الأسعار.`
+            : `تم تحديث الطلب ${rfqId} من قِبل الإدارة (${changeCount} حقول).`,
+      })
+    );
+  }
+
+  built.providerIds.forEach((pid) => {
+    notifyPromises.push(
+      createNotification({
+        recipientUid: pid,
+        recipientRole: "provider",
+        type: "rfq_amended",
+        entityId: rfqId,
+        title:
+          built.affectedOfferCount > 0
+            ? `Offer reconfirmation needed (${vLabel})`
+            : `RFQ updated (${vLabel})`,
+        titleAr:
+          built.affectedOfferCount > 0
+            ? `مطلوب إعادة تأكيد العرض (${vLabelAr})`
+            : `تم تحديث طلب التسعير (${vLabelAr})`,
+        body:
+          built.affectedOfferCount > 0
+            ? `${rfqId} was updated to ${vLabel} (${changeCount} fields changed). Please reconfirm or update your offer.`
+            : `${rfqId} specifications were updated to ${vLabel} (${changeCount} fields changed).`,
+        bodyAr:
+          built.affectedOfferCount > 0
+            ? `تم تحديث ${rfqId} إلى ${vLabelAr} (${changeCount} حقول). يرجى إعادة تأكيد عرضك أو تحديثه.`
+            : `تم تحديث مواصفات ${rfqId} إلى ${vLabelAr} (${changeCount} حقول).`,
+      })
+    );
+  });
+
+  await Promise.allSettled(notifyPromises);
+
+  return {
+    versionNumber: built.nextVersion,
+    notifiedProviderCount: built.providerIds.length,
+    affectedOfferCount: built.affectedOfferCount,
+  };
 }
 
 /**

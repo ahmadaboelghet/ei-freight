@@ -79,6 +79,7 @@ import {
   addInternalOffer,
   startFinalCall,
   shareBestAvailableRate,
+  publishAdminRequestVersion,
   ClientProfile,
   ProviderProfile,
   MasterCountry,
@@ -1171,6 +1172,9 @@ export function AdminDashboard() {
             onEditRequest={async (patch) => {
               await updateRfqAdminFields(selectedRfq.id, patch);
             }}
+            onPublishVersion={async (input) =>
+              publishAdminRequestVersion(selectedRfq.id, input)
+            }
           />
         )}
       {selectedRfq &&
@@ -1200,6 +1204,9 @@ export function AdminDashboard() {
             onShareBestRate={async (benchmark, providerIds) => {
               await shareBestAvailableRate(selectedRfq.id, benchmark, providerIds);
             }}
+            onPublishVersion={async (input) =>
+              publishAdminRequestVersion(selectedRfq.id, input)
+            }
             onStartExecution={async (initTracking) => {
               await startExecution(selectedRfq.id, initTracking);
             }}
