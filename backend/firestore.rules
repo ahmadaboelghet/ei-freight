@@ -13,14 +13,22 @@ service cloud.firestore {
     function isAdminOrStaff() {
       return isSignedIn() && (
         request.auth.token.role == 'admin' ||
-        request.auth.token.role == 'staff'
+        request.auth.token.role == 'staff' ||
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'staff']
+        )
       );
     }
 
     function isApprovedAccount() {
       return isSignedIn() && (
         isAdminOrStaff() ||
-        request.auth.token.status == 'approved'
+        request.auth.token.status == 'approved' ||
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'approved'
+        )
       );
     }
 

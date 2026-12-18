@@ -135,6 +135,21 @@ export function AdminDashboard() {
   const [selectedRfq, setSelectedRfq] = useState<RfqRecord | null>(null);
   const [showAssistedModal, setShowAssistedModal] = useState(false);
   const [actionSuccessMsg, setActionSuccessMsg] = useState<string | null>(null);
+  const [actionErrorMsg, setActionErrorMsg] = useState<string | null>(null);
+
+  async function runSafeAdminAction(fn: () => Promise<void>) {
+    try {
+      setActionErrorMsg(null);
+      await fn();
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : t("Operation failed. Please check permissions and try again.", "تعذر تنفيذ العملية. يرجى التحقق من الصلاحيات والمحاولة مجدداً.");
+      setActionErrorMsg(msg);
+      setTimeout(() => setActionErrorMsg(null), 6000);
+    }
+  }
 
   // Commercial Review inputs inside modal
   const [adminNote, setAdminNote] = useState(
@@ -1144,6 +1159,14 @@ export function AdminDashboard() {
           <span className="tracking-wide text-slate-100">{actionSuccessMsg}</span>
         </div>
       )}
+      {actionErrorMsg && (
+        <div className="fixed top-20 right-6 rtl:right-auto rtl:left-6 z-50 bg-rose-950/95 text-white border border-rose-500/50 px-5 py-3.5 rounded-2xl shadow-2xl flex items-center gap-3 text-xs font-bold max-w-[440px]">
+          <div className="w-6 h-6 rounded-full bg-rose-500/20 text-rose-300 flex items-center justify-center font-black text-sm border border-rose-400/40 shrink-0">
+            !
+          </div>
+          <span className="tracking-wide text-rose-100">{actionErrorMsg}</span>
+        </div>
+      )}
 
       {selectedRfq &&
         (selectedRfq.stage === "request" || selectedRfq.stage === "rfq") && (
@@ -1156,21 +1179,29 @@ export function AdminDashboard() {
               setSearchParams({ tab: "clients" });
             }}
             onDispatch={async (providerIds) => {
-              await dispatchRfq(selectedRfq.id, providerIds);
+              await runSafeAdminAction(() =>
+                dispatchRfq(selectedRfq.id, providerIds)
+              );
             }}
             onStartFinalCall={async (countdownMinutes, note) => {
-              await startFinalCall(
-                selectedRfq.id,
-                countdownMinutes,
-                ["lowestPrice", "transitTime", "freeTime", "validity"],
-                note
+              await runSafeAdminAction(() =>
+                startFinalCall(
+                  selectedRfq.id,
+                  countdownMinutes,
+                  ["lowestPrice", "transitTime", "freeTime", "validity"],
+                  note
+                )
               );
             }}
             onRequestClarification={async (note) => {
-              await requestClientClarification(selectedRfq.id, note);
+              await runSafeAdminAction(() =>
+                requestClientClarification(selectedRfq.id, note)
+              );
             }}
             onEditRequest={async (patch) => {
-              await updateRfqAdminFields(selectedRfq.id, patch);
+              await runSafeAdminAction(() =>
+                updateRfqAdminFields(selectedRfq.id, patch)
+              );
             }}
             onPublishVersion={async (input) =>
               publishAdminRequestVersion(selectedRfq.id, input)
@@ -1188,33 +1219,45 @@ export function AdminDashboard() {
               setSearchParams({ tab: "clients" });
             }}
             onSaveMarkups={async (sellingPrices) => {
-              await saveQuoteFreightMarkup(selectedRfq.id, sellingPrices);
+              await runSafeAdminAction(() =>
+                saveQuoteFreightMarkup(selectedRfq.id, sellingPrices)
+              );
             }}
             onSendToClient={async (quoteIds, notes, sellingPrices) => {
-              await sendOffersToClient(selectedRfq.id, quoteIds, notes, sellingPrices);
+              await runSafeAdminAction(() =>
+                sendOffersToClient(selectedRfq.id, quoteIds, notes, sellingPrices)
+              );
             }}
             onStartFinalCall={async (countdownMinutes, visibleFields, note) => {
-              await startFinalCall(
-                selectedRfq.id,
-                countdownMinutes,
-                visibleFields,
-                note
+              await runSafeAdminAction(() =>
+                startFinalCall(
+                  selectedRfq.id,
+                  countdownMinutes,
+                  visibleFields,
+                  note
+                )
               );
             }}
             onShareBestRate={async (benchmark, providerIds) => {
-              await shareBestAvailableRate(selectedRfq.id, benchmark, providerIds);
+              await runSafeAdminAction(() =>
+                shareBestAvailableRate(selectedRfq.id, benchmark, providerIds)
+              );
             }}
             onPublishVersion={async (input) =>
               publishAdminRequestVersion(selectedRfq.id, input)
             }
             onStartExecution={async (initTracking) => {
-              await startExecution(selectedRfq.id, initTracking);
+              await runSafeAdminAction(() =>
+                startExecution(selectedRfq.id, initTracking)
+              );
             }}
             onUpdateTracking={async (patch) => {
-              await updateAdminShipmentTracking(selectedRfq.id, patch);
+              await runSafeAdminAction(() =>
+                updateAdminShipmentTracking(selectedRfq.id, patch)
+              );
             }}
             onCompleteShipment={async () => {
-              await completeShipment(selectedRfq.id);
+              await runSafeAdminAction(() => completeShipment(selectedRfq.id));
             }}
           />
         )}
