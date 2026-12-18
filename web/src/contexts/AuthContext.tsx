@@ -202,7 +202,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
               profileUnsub?.();
               profileUnsub = null;
               lastObservedStatus = undefined;
-              setUser(null);
+              setUser((prev) => (prev && prev.uid.startsWith("demo-") ? prev : null));
             }
             if (active) setLoading(false);
           });
@@ -258,8 +258,18 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   const loginAsDemo = useCallback((demo: Partial<AppUser>) => {
     setAuthError(null);
+    // Ensure any previous real Firebase Auth session (e.g. client/provider) is signed out
+    // so Demo Admin actions never hit real Firestore with a non-admin token.
+    setFirebaseUser(null);
+    void loadFirebaseAuth()
+      .then(({ authMod, auth }) => {
+        if (auth.currentUser) {
+          return authMod.signOut(auth);
+        }
+      })
+      .catch(() => {});
     const mock: AppUser = {
-      uid: demo.uid || `demo-${Date.now()}`,
+      uid: demo.uid?.startsWith("demo-") ? demo.uid : `demo-${demo.uid || Date.now()}`,
       email: demo.email || "demo@eifreight.demo",
       displayName: demo.displayName || "Demo User",
       role: demo.role || "client",

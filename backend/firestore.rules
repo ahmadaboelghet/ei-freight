@@ -15,8 +15,10 @@ service cloud.firestore {
         request.auth.token.role == 'admin' ||
         request.auth.token.role == 'staff' ||
         (
-          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'staff']
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) && (
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'staff'] ||
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.internalRole in ['super_admin', 'operations']
+          )
         )
       );
     }
