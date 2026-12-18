@@ -21,7 +21,6 @@ import React, {
 import { useAuth } from "./AuthContext";
 import { RfqRecord } from "../types/domain";
 import {
-  INITIAL_SEEDED_RFQS,
   subscribeToLocations,
   subscribeToRfqs,
 } from "../services/rfqService";
@@ -60,9 +59,7 @@ export function ClientWorkspaceProvider({ children }: { children: ReactNode }) {
   const { user, firebaseUser } = useAuth();
   const isRealAccount = Boolean(firebaseUser);
 
-  const [allRfqs, setAllRfqs] = useState<RfqRecord[]>(() =>
-    firebaseUser ? [] : INITIAL_SEEDED_RFQS
-  );
+  const [allRfqs, setAllRfqs] = useState<RfqRecord[]>([]);
   const [loadingRfqs, setLoadingRfqs] = useState(() => Boolean(firebaseUser));
   const [savedDrafts, setSavedDrafts] = useState<SavedClientDraft[]>(() =>
     loadClientDrafts(user?.uid)
@@ -71,7 +68,7 @@ export function ClientWorkspaceProvider({ children }: { children: ReactNode }) {
   // Single shared RFQs subscription
   useEffect(() => {
     if (!firebaseUser || !user?.uid) {
-      setAllRfqs(INITIAL_SEEDED_RFQS);
+      setAllRfqs([]);
       setLoadingRfqs(false);
       return;
     }
@@ -119,31 +116,11 @@ export function ClientWorkspaceProvider({ children }: { children: ReactNode }) {
   } = useClientNotifications(user?.uid, !isRealAccount);
 
   const clientRfqs = useMemo(() => {
-    if (isRealAccount) {
-      if (!user?.uid) return [];
-      return allRfqs.filter(
-        (r) => r.client === user.uid || r.clientName === user.email
-      );
-    }
-
-    const list = allRfqs.filter((r) => {
-      if (user?.email && r.client === user.uid) return true;
-      const comp = (r.clientCompany || "").toLowerCase();
-      const name = (r.clientName || "").toLowerCase();
-      return (
-        r.client === "client-atlas" ||
-        comp.includes("atlas") ||
-        name.includes("nour") ||
-        r.id.startsWith("REQ-P-") ||
-        r.id === "RFQ-1048"
-      );
-    });
-    return list.length > 0
-      ? list
-      : INITIAL_SEEDED_RFQS.filter(
-          (r) => r.client === "client-atlas" || r.id === "RFQ-1048"
-        );
-  }, [allRfqs, user, isRealAccount]);
+    if (!user?.uid) return [];
+    return allRfqs.filter(
+      (r) => r.client === user.uid || (user.email && r.clientName === user.email)
+    );
+  }, [allRfqs, user]);
 
   const quota = useMemo(
     () => computeClientMonthlyQuota(user, clientRfqs, isRealAccount),

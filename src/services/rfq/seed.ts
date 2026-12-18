@@ -231,48 +231,16 @@ const SEED_SESSION_KEY = "ei_freight_seeded_v1";
  * ✅ FIX: Uses sessionStorage to avoid 5x getDocs calls on every page refresh.
  */
 export async function seedFirestoreIfEmpty(): Promise<void> {
-  // ✅ Skip if already seeded in this browser session (survives SPA navigation, not full reload)
+  // ✅ Skip if already checked in this browser session
   if (sessionStorage.getItem(SEED_SESSION_KEY)) return;
   if (isSeeding) return;
   isSeeding = true;
 
   try {
-    const rfqsSnap = await getDocs(collection(db, "rfqs"));
-    if (rfqsSnap.empty) {
-      console.info("[EI Freight Firestore] Seeding initial prototype RFQs...");
-      for (const rfq of INITIAL_SEEDED_RFQS) {
-        await setDoc(doc(db, "rfqs", rfq.id), {
-          ...rfq,
-          updatedAt: serverTimestamp(),
-        });
-      }
-    }
-
-    const clientsSnap = await getDocs(collection(db, "clients"));
-    if (clientsSnap.empty) {
-      console.info("[EI Freight Firestore] Seeding initial prototype Clients...");
-      for (const client of INITIAL_CLIENTS) {
-        await setDoc(doc(db, "clients", client.id), {
-          ...client,
-          updatedAt: serverTimestamp(),
-        });
-      }
-    }
-
-    const providersSnap = await getDocs(collection(db, "providers"));
-    if (providersSnap.empty) {
-      console.info("[EI Freight Firestore] Seeding initial prototype Providers...");
-      for (const provider of INITIAL_PROVIDERS) {
-        await setDoc(doc(db, "providers", provider.id), {
-          ...provider,
-          updatedAt: serverTimestamp(),
-        });
-      }
-    }
-
+    // Only seed geographic master reference data (countries & ports/airports) if empty.
+    // Never seed dummy RFQs, clients, or providers into production Firestore.
     const countriesSnap = await getDocs(collection(db, "countries"));
     if (countriesSnap.empty) {
-      console.info("[EI Freight Firestore] Seeding initial prototype Countries...");
       for (const country of DEFAULT_COUNTRIES) {
         await setDoc(doc(db, "countries", country.id), {
           ...country,

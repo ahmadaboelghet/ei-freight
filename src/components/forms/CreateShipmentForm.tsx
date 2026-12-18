@@ -29,7 +29,6 @@ import {
   MasterCountry,
   MasterLocation,
   subscribeToRfqs,
-  INITIAL_SEEDED_RFQS,
   createClientRfq,
 } from "../../services/rfqService";
 import {
@@ -136,7 +135,7 @@ export function CreateShipmentForm({ isModal, onClose, onSuccess }: CreateShipme
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   // ── Previous RFQs list for cloning ──
-  const [allRfqs, setAllRfqs] = useState<RfqRecord[]>(INITIAL_SEEDED_RFQS);
+  const [allRfqs, setAllRfqs] = useState<RfqRecord[]>([]);
   useEffect(() => {
     const unsub = subscribeToRfqs((list) => setAllRfqs(list));
     return unsub;
