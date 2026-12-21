@@ -380,6 +380,38 @@ export interface AmendmentAuditEvent {
   textAr: string;
 }
 
+export type AmendmentRequestStatus =
+  | "pending_authorization"
+  | "editing_approved"
+  | "pending_review"
+  | "returned_for_correction"
+  | "published"
+  | "rejected";
+
+export interface ClientAmendmentRequest {
+  status: AmendmentRequestStatus;
+  reason: string;
+  submittedAt: string;
+  submittedByName?: string;
+  authorizedBy?: string;
+  authorizedAt?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  rejectionReason?: string;
+  correctionFeedback?: string;
+  proposedVersion?: number;
+  proposedChanges?: Array<{
+    fieldEn: string;
+    fieldAr: string;
+    previousEn: string;
+    previousAr: string;
+    updatedEn: string;
+    updatedAr: string;
+    type?: "modified" | "added" | "removed";
+  }>;
+  proposedSnapshot?: Partial<RfqRecord>;
+}
+
 export interface RfqRecord {
   id: string;
   requestId?: string;
@@ -422,6 +454,7 @@ export interface RfqRecord {
   versionNumber?: number;
   versionHistory?: RfqVersionEntry[];
   amendment?: RfqAmendment;
+  amendmentRequest?: ClientAmendmentRequest;
   amendmentAuditTrail?: AmendmentAuditEvent[];
   finalCall?: RfqFinalCall;
   bestAvailableRate?: BestAvailableRateBenchmark;
