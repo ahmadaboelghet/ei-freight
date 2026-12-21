@@ -64,7 +64,7 @@ export function OperationsRfqWorkspaceView({
     status: "scheduled",
     atdOrEtd: "",
     etaOrAta: "",
-    blStatus: "pending",
+    blStatus: "not_released",
   };
 
   // Update Shipment Dialog state (Figma 4035:4720)
@@ -129,8 +129,8 @@ export function OperationsRfqWorkspaceView({
     setSavingBl(true);
     try {
       await updateAdminShipmentTracking(rfq.id, {
-        blStatus: blChoice === "released" ? "released" : "pending",
-        ...(blChoice === "released" ? { blDate: blReleaseDate } : {}),
+        blStatus: blChoice,
+        blDate: blChoice === "released" ? blReleaseDate : "",
       });
       setShowBlModal(false);
     } finally {

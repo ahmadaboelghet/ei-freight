@@ -135,7 +135,7 @@ export interface RfqTracking {
   atdOrEtd: string;
   plannedEtd?: string;
   etaOrAta: string;
-  blStatus: "released" | "pending";
+  blStatus: "not_released" | "pending" | "released";
   blDate?: string;
   updatedAt?: string;
 }
@@ -459,6 +459,16 @@ export interface RfqRecord {
   finalCall?: RfqFinalCall;
   bestAvailableRate?: BestAvailableRateBenchmark;
   tracking?: RfqTracking;
+  operation?: "import" | "export";
+  createdByRole?: "client" | "operations" | "admin" | "staff";
+  createdByStaff?: boolean;
+  createdByName?: string;
+  externalClient?: {
+    companyName: string;
+    contactPerson: string;
+    jobTitle?: string;
+    email: string;
+  };
 }
 
 // ─────────────────────────────────────────────────────────────

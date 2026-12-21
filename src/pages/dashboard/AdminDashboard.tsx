@@ -2129,7 +2129,6 @@ export function AdminDashboard() {
               <option value="sea">{t("Sea Freight", "شحن بحري")}</option>
               <option value="air">{t("Air Cargo", "شحن جوي")}</option>
               <option value="road">{t("Road Trucking", "شحن بري")}</option>
-              <option value="multimodal">{t("Multimodal", "متعدد الوسائط")}</option>
             </select>
           </div>
 
@@ -3353,7 +3352,6 @@ export function AdminDashboard() {
                     <option value="sea">{t("Sea Freight", "شحن بحري")}</option>
                     <option value="air">{t("Air Cargo", "شحن جوي")}</option>
                     <option value="road">{t("Road Freight", "شحن بري")}</option>
-                    <option value="multimodal">{t("Multimodal", "متعدد الوسائط")}</option>
                   </select>
                 </div>
                 <div>

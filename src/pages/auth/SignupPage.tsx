@@ -91,7 +91,7 @@ export function SignupPage() {
         companyName: companyName.trim() || undefined,
         commercialRegistrationNo: commercialRegNo.trim() || undefined,
         taxId: taxId.trim() || undefined,
-        providerType: providerModes[0] || "multimodal",
+        providerType: providerModes[0] || "sea",
         supportedServices: providerModes.map((m) => m.toUpperCase()),
         status: "approved" as const, // Approved for seamless prototype testing
       };
@@ -383,13 +383,12 @@ export function SignupPage() {
                   <label className="block text-xs font-bold text-slate-700 mb-2">
                     {t("Transport Capabilities (Select all that apply)", "إمكانيات ووسائط النقل المتاحة لديك")}
                   </label>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="grid grid-cols-3 gap-2">
                     {(
                       [
                         { id: "sea" as const, label: t("🚢 Sea Freight", "🚢 شحن بحري") },
                         { id: "air" as const, label: t("✈️ Air Cargo", "✈️ شحن جوي") },
                         { id: "road" as const, label: t("🚛 Road Trucking", "🚛 شحن بري") },
-                        { id: "multimodal" as const, label: t("🔗 Multimodal", "🔗 متعدد الوسائط") },
                       ]
                     ).map((m) => (
                       <button

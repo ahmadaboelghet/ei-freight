@@ -401,25 +401,36 @@ export function AdminRfqCommercialExecutionPanel({
                 >
                   {t("Update shipment", "تحديث الشحنة")}
                 </button>
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={async () => {
-                    setSubmitting(true);
-                    try {
-                      const nextBl =
-                        rfq.tracking?.blStatus === "released"
-                          ? "pending"
-                          : "released";
-                      await onUpdateTracking({ blStatus: nextBl });
-                    } finally {
-                      setSubmitting(false);
-                    }
-                  }}
-                  className="h-10 px-4 rounded-[8px] bg-white border border-[#061426]/80 hover:bg-[#f8fafc] text-[#061426] text-[13px] font-bold cursor-pointer"
-                >
-                  {t("Update B/L status", "تحديث حالة B/L")}
-                </button>
+                {rfq.mode === "sea" && (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={async () => {
+                      setSubmitting(true);
+                      try {
+                        const currBl = rfq.tracking?.blStatus || "not_released";
+                        const nextBl: "not_released" | "pending" | "released" =
+                          currBl === "not_released"
+                            ? "pending"
+                            : currBl === "pending"
+                            ? "released"
+                            : "not_released";
+                        await onUpdateTracking({
+                          blStatus: nextBl,
+                          blDate:
+                            nextBl === "released"
+                              ? new Date().toISOString().slice(0, 10)
+                              : "",
+                        });
+                      } finally {
+                        setSubmitting(false);
+                      }
+                    }}
+                    className="h-10 px-4 rounded-[8px] bg-white border border-[#061426]/80 hover:bg-[#f8fafc] text-[#061426] text-[13px] font-bold cursor-pointer"
+                  >
+                    {t("Update B/L status", "تحديث حالة B/L")}
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={submitting}
@@ -581,43 +592,56 @@ export function AdminRfqCommercialExecutionPanel({
                     </div>
                   </div>
 
-                  <div className="pt-4 border-t border-[#eef2f7] flex items-center justify-between gap-3">
-                    <div>
-                      <div className="text-[11px] text-[#64748b]">
-                        {t("B/L release status", "حالة إصدار بوليصة الشحن")}
+                  {rfq.mode === "sea" && (
+                    <div className="pt-4 border-t border-[#eef2f7] flex items-center justify-between gap-3">
+                      <div>
+                        <div className="text-[11px] text-[#64748b]">
+                          {t("B/L release status", "حالة إصدار بوليصة الشحن")}
+                        </div>
+                        <div className="text-[12.5px] font-semibold text-[#061426] mt-0.5">
+                          {rfq.tracking?.blStatus === "released" && rfq.tracking?.blDate
+                            ? t(
+                                `Released on ${rfq.tracking.blDate}`,
+                                `تم الإصدار بتاريخ ${rfq.tracking.blDate}`
+                              )
+                            : t(
+                                "The client is notified when the B/L is released.",
+                                "يتم إشعار العميل فور إصدار بوليصة الشحن."
+                              )}
+                        </div>
+                        <div className="text-[11px] text-[#64748b] mt-1">
+                          {t(
+                            "Each update is sent to the client as a notification.",
+                            "يُرسل كل تحديث إلى العميل كإشعار فوري."
+                          )}
+                        </div>
                       </div>
-                      <div className="text-[12.5px] font-semibold text-[#061426] mt-0.5">
-                        {t(
-                          "The client is notified when the B/L is released.",
-                          "يتم إشعار العميل فور إصدار بوليصة الشحن."
-                        )}
-                      </div>
-                      <div className="text-[11px] text-[#64748b] mt-1">
-                        {t(
-                          "Each update is sent to the client as a notification.",
-                          "يُرسل كل تحديث إلى العميل كإشعار فوري."
-                        )}
-                      </div>
-                    </div>
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase shrink-0 ${
-                        rfq.tracking?.blStatus === "released"
-                          ? "bg-[#e6f7ee] text-[#15803d]"
-                          : "bg-[#eef2f7] text-[#475569]"
-                      }`}
-                    >
                       <span
-                        className={`w-1.5 h-1.5 rounded-[2px] ${
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase shrink-0 ${
                           rfq.tracking?.blStatus === "released"
-                            ? "bg-[#16a34a]"
-                            : "bg-[#64748b]"
+                            ? "bg-[#e6f7ee] text-[#15803d]"
+                            : rfq.tracking?.blStatus === "pending"
+                            ? "bg-[#fff4dc] text-[#8a5a00]"
+                            : "bg-[#eef2f7] text-[#475569]"
                         }`}
-                      />
-                      {rfq.tracking?.blStatus === "released"
-                        ? t("RELEASED", "تم الإصدار")
-                        : t("NOT RELEASED", "لم تصدر بعد")}
-                    </span>
-                  </div>
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-[2px] ${
+                            rfq.tracking?.blStatus === "released"
+                              ? "bg-[#16a34a]"
+                              : rfq.tracking?.blStatus === "pending"
+                              ? "bg-[#8a5a00]"
+                              : "bg-[#64748b]"
+                          }`}
+                        />
+                        {rfq.tracking?.blStatus === "released"
+                          ? t("RELEASED", "تم الإصدار")
+                          : rfq.tracking?.blStatus === "pending"
+                          ? t("PENDING RELEASE", "قيد الإصدار")
+                          : t("NOT RELEASED", "لم تصدر بعد")}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Card 3: Activity (Figma 1410:25850) */}
