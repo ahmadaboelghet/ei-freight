@@ -670,11 +670,13 @@ export const providerLifecycleService = {
       selectedQuoteIds: string[];
       adminNotes?: string;
       sellingPrices?: Record<string, number>;
+      sellingPricesByQuoteId?: Record<string, number>;
     }
   ): Promise<{ rfqId: string; sentCount: number }> {
     assertAdminOrStaff(caller);
     const rfqId = String(input.rfqId || "").trim();
     const selectedIds = Array.from(new Set((input.selectedQuoteIds || []).filter(Boolean)));
+    const sellingPricesMap = input.sellingPrices ?? input.sellingPricesByQuoteId;
     if (!rfqId || selectedIds.length === 0) {
       throw new HttpsError("invalid-argument", "rfqId and selectedQuoteIds are required.");
     }
@@ -705,7 +707,7 @@ export const providerLifecycleService = {
         (q) => q.status !== "withdrawn" && selectedIds.includes(q.id)
       );
       const blindedClientQuotes = selectedQuotes.map((q, idx) =>
-        blindQuoteForClient(q, input.sellingPrices?.[q.id], idx + 1)
+        blindQuoteForClient(q, sellingPricesMap?.[q.id], idx + 1)
       );
 
       shortlistedProviders = Array.from(
@@ -720,8 +722,8 @@ export const providerLifecycleService = {
         const isSelected = selectedIds.includes(qDoc.id);
         tx.update(qDoc.ref, {
           sentToClient: isSelected,
-          ...(input.sellingPrices?.[qDoc.id]
-            ? { sellingPrice: input.sellingPrices[qDoc.id] }
+          ...(sellingPricesMap?.[qDoc.id]
+            ? { sellingPrice: sellingPricesMap[qDoc.id] }
             : {}),
         });
       }

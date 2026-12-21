@@ -105,14 +105,19 @@ export function AdminFinancialAnalyticsView({
   const allFinancialOrders = useMemo<FinancialOrderRow[]>(() => {
     const rows: FinancialOrderRow[] = [];
     for (const r of rfqs) {
+      if (r.status === "cancelled" || r.status === "expired") continue;
+      const selectedId =
+        r.selectedQuoteId || (r as { awardedQuoteId?: string }).awardedQuoteId;
       const isSelectedStage =
         ["approved", "in_progress", "history"].includes(r.stage) ||
         ["selected", "awarded", "in_progress", "completed"].includes(r.status) ||
-        Boolean(r.selectedQuoteId);
+        Boolean(selectedId);
       if (!isSelectedStage) continue;
 
       const quotes = r.quotes || [];
-      let offerIdx = quotes.findIndex((q) => q.id === r.selectedQuoteId);
+      let offerIdx = selectedId
+        ? quotes.findIndex((q) => q.id === selectedId)
+        : -1;
       if (offerIdx < 0) {
         offerIdx = quotes.findIndex((q) => q.status === "selected");
       }
