@@ -1,1 +1,0 @@
-function r(e){return`./spider/provider-rfq/${e}`}function i(e){return`./spider/provider-desk/${e}`}function t(e){return`./spider/provider-analytics/${e}`}function n(e){return`./spider/provider-initiate/${e}`}export{t as a,r as b,n as c,i as p};
