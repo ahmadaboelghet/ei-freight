@@ -2350,3 +2350,215 @@ export async function distributeProactiveOfferToClients(
   ]);
 }
 
+export type OperationsAmendmentDecision =
+  | "approve_editing"
+  | "reject_request"
+  | "return_for_correction"
+  | "reject_amendment"
+  | "approve_publish";
+
+export async function processClientAmendmentDecision(
+  rfqId: string,
+  decision: OperationsAmendmentDecision,
+  options: {
+    actorName: string;
+    note?: string;
+  }
+): Promise<void> {
+  const nowIso = new Date().toISOString();
+  const formattedNow = new Date(nowIso).toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  const buildUpdate = (curr: RfqRecord): Partial<RfqRecord> => {
+    const req = curr.amendmentRequest;
+    const prevVersion = curr.versionNumber || 1;
+    const nextVersion = prevVersion + 1;
+    const trail = [...(curr.amendmentAuditTrail || [])];
+
+    const addAudit = (eventEn: string, eventAr: string) => {
+      trail.unshift({
+        id: `aud-${Date.now()}`,
+        timestamp: nowIso,
+        textEn: `${formattedNow} · ${eventEn} (${options.actorName})`,
+        textAr: `${formattedNow} · ${eventAr} (${options.actorName})`,
+      });
+    };
+
+    if (decision === "approve_editing") {
+      addAudit(
+        "Editing authorized for client amendment request",
+        "تمت الموافقة على فتح التعديل لطلب تعديل العميل"
+      );
+      return {
+        amendmentRequest: {
+          ...(req || {
+            reason: "",
+            submittedAt: nowIso,
+          }),
+          status: "editing_approved",
+          authorizedBy: options.actorName,
+          authorizedAt: nowIso,
+        },
+        amendmentAuditTrail: trail,
+      };
+    }
+
+    if (decision === "reject_request" || decision === "reject_amendment") {
+      addAudit(
+        `${
+          decision === "reject_request"
+            ? "Amendment request rejected"
+            : "Proposed amendment rejected"
+        }${options.note ? `: ${options.note}` : ""}`,
+        `${
+          decision === "reject_request"
+            ? "تم رفض طلب التعديل"
+            : "تم رفض التعديلات المقترحة"
+        }${options.note ? `: ${options.note}` : ""}`
+      );
+      return {
+        amendmentRequest: {
+          ...(req || {
+            reason: "",
+            submittedAt: nowIso,
+          }),
+          status: "rejected",
+          reviewedBy: options.actorName,
+          reviewedAt: nowIso,
+          rejectionReason: options.note || "",
+        },
+        amendmentAuditTrail: trail,
+      };
+    }
+
+    if (decision === "return_for_correction") {
+      addAudit(
+        `Returned to client for correction${
+          options.note ? `: ${options.note}` : ""
+        }`,
+        `أعيد للعميل للتصحيح${options.note ? `: ${options.note}` : ""}`
+      );
+      return {
+        amendmentRequest: {
+          ...(req || {
+            reason: "",
+            submittedAt: nowIso,
+          }),
+          status: "returned_for_correction",
+          reviewedBy: options.actorName,
+          reviewedAt: nowIso,
+          correctionFeedback: options.note || "",
+        },
+        amendmentAuditTrail: trail,
+      };
+    }
+
+    // approve_publish
+    const changes = req?.proposedChanges || [];
+    const updatedQuotes = (curr.quotes || []).map((q) =>
+      q.status === "active"
+        ? {
+            ...q,
+            revisionStatus: "pending_reconfirmation" as const,
+            submittedAgainstVersion: q.submittedAgainstVersion || prevVersion,
+          }
+        : q
+    );
+
+    addAudit(
+      `Version ${String(nextVersion).padStart(
+        2,
+        "0"
+      )} approved and published; client and ${updatedQuotes.length} providers notified`,
+      `تم اعتماد ونشر الإصدار ${String(nextVersion).padStart(
+        2,
+        "0"
+      )} وإشعار العميل و${updatedQuotes.length} مزودي خدمة`
+    );
+
+    const newVersionEntry = {
+      version: nextVersion,
+      createdAt: nowIso,
+      editedBy: `${options.actorName} (Operations)`,
+      role: "admin" as const,
+      reason: req?.reason || "",
+      changedFields: changes.map((c, idx) => ({
+        fieldKey: `field_${idx}`,
+        fieldEn: c.fieldEn,
+        fieldAr: c.fieldAr,
+        previous: c.previousEn,
+        updated: c.updatedEn,
+      })),
+      snapshot: {
+        operationType: (curr.shipment?.common?.operationType || "import") as "import" | "export",
+        mode: curr.mode,
+        shipmentType: curr.shipmentType || "",
+        origin: req?.proposedSnapshot?.origin || curr.origin,
+        destination: req?.proposedSnapshot?.destination || curr.destination,
+        incoterm: req?.proposedSnapshot?.incoterm || curr.incoterm || "",
+        cargo: req?.proposedSnapshot?.cargo || curr.cargo,
+        hsCode: curr.shipment?.common?.hsCode || "",
+        containerType: curr.containerType || "",
+        weightKg: curr.weightKg,
+        volumeCbm: curr.volumeCbm,
+        ready: req?.proposedSnapshot?.ready || curr.ready || "",
+        dangerousGoods: curr.shipment?.specific?.dangerousGoods || "no",
+        temperatureControl: curr.shipment?.specific?.refrigeratedCargo || "no",
+        routingPreference: curr.shipment?.common?.routingPreference || "both",
+        fclServicePreference: curr.shipment?.specific?.fclServicePreference || "both",
+        paymentTermsType: curr.shipment?.paymentTerms?.type || "cash",
+        clientNotes: curr.clientNotes || "",
+      },
+    };
+
+    return {
+      ...(req?.proposedSnapshot || {}),
+      versionNumber: nextVersion,
+      versionHistory: [newVersionEntry, ...(curr.versionHistory || [])],
+      amendment: {
+        publishedAtEn: formattedNow,
+        publishedAtAr: formattedNow,
+        changedFields: changes.map((c) => ({
+          ...c,
+          type: c.type === "removed" ? "modified" : c.type,
+        })),
+      },
+      amendmentRequest: {
+        ...(req || {
+          reason: "",
+          submittedAt: nowIso,
+        }),
+        status: "published",
+        proposedVersion: nextVersion,
+        reviewedBy: options.actorName,
+        reviewedAt: nowIso,
+      },
+      quotes: updatedQuotes,
+      amendmentAuditTrail: trail,
+    };
+  };
+
+  if (!auth.currentUser) {
+    demoStore.updateRfq(rfqId, (curr) => ({
+      ...curr,
+      ...buildUpdate(curr),
+    }));
+    return;
+  }
+
+  const ref = doc(db, "rfqs", rfqId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return;
+  const curr = snap.data() as RfqRecord;
+  const patch = stripUndefinedDeep(buildUpdate(curr));
+  await updateDoc(ref, {
+    ...patch,
+    updatedAt: serverTimestamp(),
+  });
+}
+

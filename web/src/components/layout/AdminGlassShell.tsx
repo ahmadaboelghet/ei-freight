@@ -72,14 +72,20 @@ export function AdminGlassTopHeader() {
   const navigate = useNavigate();
   const { user, logout, loginAsDemo } = useAuth();
   const { lang, toggleLanguage, t } = useLanguage();
+  const isOperations =
+    (user?.role === "staff" || user?.internalRole === "operations") &&
+    user?.role !== "admin" &&
+    user?.internalRole !== "super_admin";
+
   const { notifications, unreadCount, markOneRead, markAllRead } =
     useRoleNotifications({
       uid: user?.uid,
-      role: "admin",
+      role: isOperations ? "staff" : "admin",
     });
 
   const activeTab = searchParams.get("tab") || "dashboard";
   const [rfqCount, setRfqCount] = useState<number>(0);
+  const [amendmentCount, setAmendmentCount] = useState<number>(0);
   const [pendingRegCount, setPendingRegCount] = useState<number>(0);
   const [pendingOfferCount, setPendingOfferCount] = useState<number>(0);
   const [showNotif, setShowNotif] = useState(false);
@@ -90,6 +96,17 @@ export function AdminGlassTopHeader() {
   useEffect(() => {
     const unsubRfqs = subscribeToRfqs((list) => {
       setRfqCount(list.length);
+      setAmendmentCount(
+        list.filter((r) => {
+          const st = r.amendmentRequest?.status;
+          return (
+            st === "pending_authorization" ||
+            st === "editing_approved" ||
+            st === "pending_review" ||
+            st === "returned_for_correction"
+          );
+        }).length
+      );
     });
     let pendingClients = 0;
     let pendingProviders = 0;
@@ -134,35 +151,49 @@ export function AdminGlassTopHeader() {
     labelEn: string;
     labelAr: string;
     badge?: number;
-  }[] = [
-    { id: "dashboard", labelEn: "Command center", labelAr: "مركز القيادة" },
-    { id: "analytics", labelEn: "Analytics", labelAr: "التحليلات" },
-    {
-      id: "requests",
-      labelEn: "RFQ pipeline",
-      labelAr: "مسار الطلبات",
-      badge: rfqCount,
-    },
-    {
-      id: "provider-offers",
-      labelEn: "Provider offers",
-      labelAr: "عروض المزودين",
-      badge: pendingOfferCount,
-    },
-    {
-      id: "registrations",
-      labelEn: "Registration requests",
-      labelAr: "طلبات التسجيل",
-      badge: pendingRegCount,
-    },
-    { id: "providers", labelEn: "Providers", labelAr: "مزودو الخدمة" },
-    { id: "clients", labelEn: "Clients", labelAr: "العملاء" },
-    {
-      id: "locations",
-      labelEn: "Locations & countries",
-      labelAr: "المواقع والدول",
-    },
-  ];
+  }[] = isOperations
+    ? [
+        { id: "dashboard", labelEn: "Operations desk", labelAr: "مكتب العمليات" },
+        { id: "requests", labelEn: "RFQ pipeline", labelAr: "مسار الطلبات" },
+        {
+          id: "amendments",
+          labelEn: "Amendment requests",
+          labelAr: "طلبات التعديل",
+          badge: amendmentCount,
+        },
+        { id: "providers", labelEn: "Providers", labelAr: "مزودو الخدمة" },
+        { id: "clients", labelEn: "Clients", labelAr: "العملاء" },
+        { id: "account", labelEn: "Account", labelAr: "الحساب" },
+      ]
+    : [
+        { id: "dashboard", labelEn: "Command center", labelAr: "مركز القيادة" },
+        { id: "analytics", labelEn: "Analytics", labelAr: "التحليلات" },
+        {
+          id: "requests",
+          labelEn: "RFQ pipeline",
+          labelAr: "مسار الطلبات",
+          badge: rfqCount,
+        },
+        {
+          id: "provider-offers",
+          labelEn: "Provider offers",
+          labelAr: "عروض المزودين",
+          badge: pendingOfferCount,
+        },
+        {
+          id: "registrations",
+          labelEn: "Registration requests",
+          labelAr: "طلبات التسجيل",
+          badge: pendingRegCount,
+        },
+        { id: "providers", labelEn: "Providers", labelAr: "مزودو الخدمة" },
+        { id: "clients", labelEn: "Clients", labelAr: "العملاء" },
+        {
+          id: "locations",
+          labelEn: "Locations & countries",
+          labelAr: "المواقع والدول",
+        },
+      ];
 
   const handleTabSelect = (id: string) => {
     setSearchParams({ tab: id });
@@ -193,13 +224,14 @@ export function AdminGlassTopHeader() {
     });
   };
 
-  const initials =
-    (user?.displayName || user?.email || "IA")
-      .split(/[\s@._-]+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((s) => s[0]?.toUpperCase() || "")
-      .join("") || "IA";
+  const initials = isOperations
+    ? "OP"
+    : (user?.displayName || user?.email || "IA")
+        .split(/[\s@._-]+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((s) => s[0]?.toUpperCase() || "")
+        .join("") || "IA";
 
   return (
     <header className="fixed top-0 inset-x-0 z-40 h-[64px] bg-[#061426] border-b border-white/10 text-white">
@@ -386,11 +418,13 @@ export function AdminGlassTopHeader() {
                   type="button"
                   onClick={() => {
                     setShowAccount(false);
-                    handleTabSelect("demo");
+                    handleTabSelect(isOperations ? "account" : "demo");
                   }}
                   className="w-full text-start px-4 py-2.5 text-[12px] font-medium text-[#061426] hover:bg-[#f8fafc] cursor-pointer"
                 >
-                  {t("Demo & Seed Controls", "أدوات التجربة والبيانات")}
+                  {isOperations
+                    ? t("Operations profile", "ملف العمليات")
+                    : t("Demo & Seed Controls", "أدوات التجربة والبيانات")}
                 </button>
                 <button
                   type="button"
@@ -439,25 +473,39 @@ export function AdminGlassTopHeader() {
 
 export function AdminGlassFooter() {
   const [, setSearchParams] = useSearchParams();
+  const { user } = useAuth();
   const { lang, toggleLanguage, t } = useLanguage();
 
-  const links = [
-    { id: "dashboard", labelEn: "Command center", labelAr: "مركز القيادة" },
-    { id: "analytics", labelEn: "Analytics", labelAr: "التحليلات" },
-    { id: "requests", labelEn: "RFQ pipeline", labelAr: "مسار الطلبات" },
-    {
-      id: "registrations",
-      labelEn: "Registration requests",
-      labelAr: "طلبات التسجيل",
-    },
-    { id: "providers", labelEn: "Providers", labelAr: "مزودو الخدمة" },
-    { id: "clients", labelEn: "Clients", labelAr: "العملاء" },
-    {
-      id: "locations",
-      labelEn: "Locations & countries",
-      labelAr: "المواقع والدول",
-    },
-  ];
+  const isOperations =
+    (user?.role === "staff" || user?.internalRole === "operations") &&
+    user?.role !== "admin" &&
+    user?.internalRole !== "super_admin";
+
+  const links = isOperations
+    ? [
+        { id: "dashboard", labelEn: "Operations desk", labelAr: "مكتب العمليات" },
+        { id: "requests", labelEn: "RFQ pipeline", labelAr: "مسار الطلبات" },
+        { id: "providers", labelEn: "Providers", labelAr: "مزودو الخدمة" },
+        { id: "clients", labelEn: "Clients", labelAr: "العملاء" },
+        { id: "account", labelEn: "Account", labelAr: "الحساب" },
+      ]
+    : [
+        { id: "dashboard", labelEn: "Command center", labelAr: "مركز القيادة" },
+        { id: "analytics", labelEn: "Analytics", labelAr: "التحليلات" },
+        { id: "requests", labelEn: "RFQ pipeline", labelAr: "مسار الطلبات" },
+        {
+          id: "registrations",
+          labelEn: "Registration requests",
+          labelAr: "طلبات التسجيل",
+        },
+        { id: "providers", labelEn: "Providers", labelAr: "مزودو الخدمة" },
+        { id: "clients", labelEn: "Clients", labelAr: "العملاء" },
+        {
+          id: "locations",
+          labelEn: "Locations & countries",
+          labelAr: "المواقع والدول",
+        },
+      ];
 
   return (
     <footer className="bg-[#061426] text-[#9cb1c9] border-t border-white/10 mt-14">
