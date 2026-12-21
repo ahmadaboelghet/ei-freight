@@ -126,3 +126,64 @@ cd - && git worktree remove /tmp/gh-pages-sync
 
 git push origin main web gh-pages
 ```
+
+---
+
+## Business Logic & Domain Rules (Figma Source of Truth)
+
+### 1. Accounts, Registration & Auth States
+- **Brand Name**: Always **`Spider`** in both EN and AR (never translate or transliterate).
+- **Client Account Types**: `Individual`, `Logistics Freelancer`, `Business` (in that order). A Logistics Freelancer registers with the Individual form, then uses the Business request form inside the app.
+- **Provider Categories**: `Freight Forwarder`, `Carrier`, `Booking Agent`, `NVOCC`, `Consolidator`.
+- **Registration & Validation Rules**:
+  - First name and last name are separate required fields on every registration form.
+  - Phone is required; WhatsApp is optional. Each number keeps its own E.164 calling code (`ALL_WORLD_COUNTRIES`).
+  - **Business client**: company documents are optional at sign-up. Client can create requests and receive offers, **but cannot select an offer until the file is complete**.
+  - **Service provider**: all verification documents and the signed agreement are required at sign-up; offers stay locked until approved.
+  - **Shipping preferences**: optional at registration, editable in Account (`Import` / `Export` / `Both`, modes `Sea` / `Air` / `Road`, countries per direction). Used by Admin to suggest clients for provider-initiated offers.
+  - **Auth UX states**: preserve entered values on validation errors; disable submit + show loading label while pending to prevent duplicate requests; show per-document upload errors with reselection while preserving successful uploads.
+  - **Internal Staff Accounts (`staff` / `operations`, `admin` / `super_admin`)**: self-registration is strictly blocked by `user.validator.ts`. Provisioned via Firebase Console / Admin SDK by setting `role: "staff"`, `internalRole: "operations"`, `status: "approved"` on `/users/{uid}`.
+
+### 2. Modes, Stages & Double-Blind Matching
+- **Modes**: `Sea`, `Air`, and `Road` only. **No Multimodal mode** in the UI.
+- **Cargo Options**: `"Overweight cargo"` is a checkbox; no Oversized / Heavy Lift option.
+- **Internal Lifecycle Stages (7)**: `Request (REQ)` → `RFQ (RFQ)` → `Offer (OFF)` → `Quotation (QUO)` → `Approved (APR)` → `In Progress / Running (RUN)` → `History (HIS)`.
+- **Client-Facing Stages (4)**: `Request` (covers Request, RFQ, Offer), `Quotation`, `Running`, `History`.
+- **Double-Blind Identity Rule**: Providers **never** see the client's identity (`/providerRfqs` omits client fields), and clients **never** see the provider's identity on shortlisted offers.
+- **Monthly Client Allowance**: Clients have a monthly non-converted request limit (default `2/2`, controlled by `limitEnabled`, `used`, `limit`). Operations **cannot** override this limit (Admin only). When reached, Operations cannot create an assisted request for that client.
+
+### 3. Operations Role Permissions (`OperationsDashboard`)
+- **Allowed**:
+  - Create assisted requests for **Registered Clients** (subject to monthly limit) or **External / Unregistered Clients** (ownership context only; no account/login created).
+  - Review & process **Client-Initiated Amendments** (two-stage approval: `Approve Editing` / `Reject Request` → `Approve & Publish` / `Return for Correction` / `Reject Amendment`).
+  - Update **Shipment Tracking Dates** (`ETD/ETA`, `ATD`, `ATA`) and **Sea Freight B/L Release Status** (`Not Released` → `Pending Release` → `Released` with release date).
+- **Read-Only / Restricted**:
+  - RFQ pipeline execution transitions, commercial markups, client allowance overrides, provider geographic limits, and registration/demo controls are **Admin-only**.
+
+### 4. Shipment Tracking & Sea Freight Booking Details
+- **Tracking Dates**: `Scheduled (ETD/ETA)` → `Departed (ATD)` (replaces ETD) → `Arrived (ATA)` (replaces ETA). Updated by Operations and Admin only; every update notifies the client.
+- **B/L Release Status**: Applies **only** to running **Sea freight** shipments (`FCL` / `LCL`). **Never** show B/L release status for `Air` or `Road` shipments. States: `Not Released` (default) → `Pending Release` → `Released` (records release date and notifies client).
+- **Vessel Name (optional)**: Present on all provider sea freight offer forms right after port info (no voyage number).
+- **S/O Number (required) & Booking Documents (optional)**: Required on `Space on Hand` and `Cancelled Booking` offers (submit disabled until S/O entered); visible to Admin only, never shown to clients.
+
+### 5. Offers, Quotations, Markup & Currencies
+- Admin selects ≥ 1 valid (active, compatible, unexpired) offer; client receives all selected offers and selects **exactly one** (`Select offer N`).
+- **Markup**: Set per offer or in bulk (`%` of freight, fixed amount, or final client freight price). **Markup applies to freight only; discharge charges are never marked up.**
+- **Multi-Currency Rule**: Never add freight and discharge together across different currencies. Financial analytics keeps currencies separate.
+- **Final Call & Best Available Rate**: Admin can start a timed Final Call round (choosing visible benchmark fields) or share a Best Available Rate benchmark with selected providers (client identity never revealed).
+- **Provider-Initiated Offers**: `Spot Rate`, `Space on Hand`, `Cancelled Booking`, `Available Price List`. Admin reviews before distributing to matched clients under `"Offers for you"`.
+
+### 6. Request Amendments & Offer Revision (Two Coexisting Workflows)
+Both workflows apply **pre-approval only** (`Request`, `RFQ`, `Offer`, `Quotation` — hidden at `Approved`, `Running`, `History`) and share the same post-publication rules:
+1. **Admin Direct Edit**: Admin edits, previews changed fields, and publishes immediately (no Operations approval). Client view shows `"Updated by the Spider team"` (never Admin's name or internal notes).
+2. **Client-Initiated Amendment (Two Operations Approvals)**:
+   - Client clicks `Request Amendment` (reason required) → `Pending Authorization` (Operations notified).
+   - Operations reviews → `Approve Editing` (unlocks editing for client; published version stays active) or `Reject Amendment Request` (reason required).
+   - Client edits prefilled request → `Submit Amendment for Review` → `Pending Review` (Version 01 remains the only version providers see).
+   - Operations reviews (`Changed fields only` or `Full request versions` side-by-side) → `Approve & Publish` (confirmation dialog), `Return for Correction` (feedback required; client edits & resubmits without a new permission request), or `Reject Amendment` (reason required; changes discarded).
+3. **Shared Post-Publication Rules**:
+   - Same request reference (`REQ/RFQ`), new `Version N` created, full read-only version history preserved.
+   - Client and all relevant providers are notified with exact changed fields.
+   - Existing active offers are **preserved** (never deleted) and marked **`Pending Reconfirmation`** (separate from commercial offer status).
+   - Providers can **`Reconfirm Offer`** (records timestamp & links to latest request version without creating a new offer version) or **`Edit Offer`** (creates new offer version under same offer reference).
+

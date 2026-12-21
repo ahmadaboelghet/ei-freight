@@ -39,6 +39,7 @@ import {
   DeclineAllOffersDialog,
   RequestClarificationDialog,
 } from "./RequestDetailDialogs";
+import { ClientAmendmentBarAndDialogs } from "./ClientAmendmentBarAndDialogs";
 
 export interface SpiderRequestDetailViewProps {
   rfqId: string;
@@ -403,6 +404,9 @@ export function SpiderRequestDetailView({
             <span>{t("Contact us", "تواصل معنا")}</span>
           </a>
         </div>
+
+        {/* 2b. CLIENT AMENDMENT REQUEST BAR & DIALOGS (Figma 4411:444) */}
+        <ClientAmendmentBarAndDialogs liveRfq={liveRfq} />
 
         {/* 3. 4-STEP LIFECYCLE BAR (Processing / Clarification / Pending) */}
         {showRequestStepper && (
