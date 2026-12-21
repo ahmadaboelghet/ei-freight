@@ -2562,3 +2562,108 @@ export async function processClientAmendmentDecision(
   });
 }
 
+export async function submitClientAmendmentRequest(
+  rfqId: string,
+  reason: string,
+  submittedByName?: string
+): Promise<void> {
+  const nowIso = new Date().toISOString();
+  const formattedNow = new Date(nowIso).toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  const buildPatch = (curr: RfqRecord): Partial<RfqRecord> => {
+    const trail = [...(curr.amendmentAuditTrail || [])];
+    trail.unshift({
+      id: `aud-${Date.now()}`,
+      timestamp: nowIso,
+      textEn: `${formattedNow} · Amendment requested by ${submittedByName || curr.clientName || "client"}`,
+      textAr: `${formattedNow} · طلب تعديل مقدم من ${submittedByName || curr.clientName || "العميل"}`,
+    });
+    return {
+      amendmentRequest: {
+        status: "pending_authorization",
+        reason: reason.trim(),
+        submittedAt: nowIso,
+        submittedByName: submittedByName || curr.clientName || undefined,
+      },
+      amendmentAuditTrail: trail,
+    };
+  };
+
+  if (!auth.currentUser) {
+    demoStore.updateRfq(rfqId, (curr) => ({ ...curr, ...buildPatch(curr) }));
+    return;
+  }
+
+  const ref = doc(db, "rfqs", rfqId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return;
+  const curr = snap.data() as RfqRecord;
+  await updateDoc(ref, {
+    ...stripUndefinedDeep(buildPatch(curr)),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function submitClientAmendmentChanges(
+  rfqId: string,
+  proposedSnapshot: Partial<RfqRecord>,
+  proposedChanges: Array<{
+    fieldEn: string;
+    fieldAr: string;
+    previousEn: string;
+    previousAr: string;
+    updatedEn: string;
+    updatedAr: string;
+    type?: "modified" | "added" | "removed";
+  }>
+): Promise<void> {
+  const nowIso = new Date().toISOString();
+  const formattedNow = new Date(nowIso).toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  const buildPatch = (curr: RfqRecord): Partial<RfqRecord> => {
+    const trail = [...(curr.amendmentAuditTrail || [])];
+    trail.unshift({
+      id: `aud-${Date.now()}`,
+      timestamp: nowIso,
+      textEn: `${formattedNow} · Proposed amendment submitted for Operations review (${proposedChanges.length} fields changed)`,
+      textAr: `${formattedNow} · تم إرسال التعديلات المقترحة لمراجعة العمليات (${proposedChanges.length} حقول معدّلة)`,
+    });
+    return {
+      amendmentRequest: {
+        ...(curr.amendmentRequest || { reason: "", submittedAt: nowIso }),
+        status: "pending_review",
+        proposedVersion: (curr.versionNumber || 1) + 1,
+        proposedChanges,
+        proposedSnapshot,
+      },
+      amendmentAuditTrail: trail,
+    };
+  };
+
+  if (!auth.currentUser) {
+    demoStore.updateRfq(rfqId, (curr) => ({ ...curr, ...buildPatch(curr) }));
+    return;
+  }
+
+  const ref = doc(db, "rfqs", rfqId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return;
+  const curr = snap.data() as RfqRecord;
+  await updateDoc(ref, {
+    ...stripUndefinedDeep(buildPatch(curr)),
+    updatedAt: serverTimestamp(),
+  });
+}
+
