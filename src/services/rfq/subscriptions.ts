@@ -7,6 +7,7 @@
 import {
   collection,
   collectionGroup,
+  getDocs,
   onSnapshot,
   query,
   where,
@@ -43,6 +44,115 @@ const LEGACY_SEEDED_ACCOUNT_IDS = new Set([
   "provider-redsea",
 ]);
 
+function toIsoTimestamp(value: unknown): string {
+  if (!value) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return new Date(value).toISOString();
+  }
+  if (typeof value === "object") {
+    const obj = value as { toDate?: () => Date; seconds?: number };
+    if (typeof obj.toDate === "function") {
+      try {
+        return obj.toDate().toISOString();
+      } catch {
+        return "";
+      }
+    }
+    if (typeof obj.seconds === "number" && Number.isFinite(obj.seconds)) {
+      return new Date(obj.seconds * 1000).toISOString();
+    }
+  }
+  return "";
+}
+
+function normalizeRfqDoc(docId: string, raw: Record<string, unknown>): RfqRecord {
+  const meta = (raw.meta as Record<string, unknown> | undefined) || undefined;
+  const createdAt =
+    toIsoTimestamp(raw.createdAt) ||
+    toIsoTimestamp(meta?.createdAt) ||
+    toIsoTimestamp(raw.updatedAt) ||
+    "";
+  const completedAt = toIsoTimestamp(raw.completedAt) || undefined;
+  const selectedQuoteId =
+    (raw.selectedQuoteId as string | undefined) ||
+    (raw.awardedQuoteId as string | undefined) ||
+    undefined;
+
+  return {
+    ...(raw as unknown as RfqRecord),
+    id: String(raw.id || docId),
+    createdAt,
+    ...(completedAt ? { completedAt } : {}),
+    ...(selectedQuoteId ? { selectedQuoteId } : {}),
+  };
+}
+
+function mergeAdminQuotes(
+  clientQuotes: RfqQuote[] = [],
+  rawSubQuotes: RfqQuote[] = [],
+  selectedQuoteId?: string
+): RfqQuote[] {
+  const clientById = new Map<string, RfqQuote>();
+  const subById = new Map<string, RfqQuote>();
+  for (const q of clientQuotes) if (q?.id) clientById.set(q.id, q);
+  for (const q of rawSubQuotes) if (q?.id) subById.set(q.id, q);
+
+  const allIds = new Set<string>([...clientById.keys(), ...subById.keys()]);
+  const out: RfqQuote[] = [];
+  for (const id of allIds) {
+    const cq = clientById.get(id);
+    const sq = subById.get(id);
+    if (!sq && cq) {
+      out.push({
+        ...cq,
+        status:
+          cq.status === "selected" || (selectedQuoteId && id === selectedQuoteId)
+            ? "selected"
+            : cq.status || "active",
+      });
+      continue;
+    }
+    if (!sq) continue;
+    const useRawIdentity = sq.providerId && sq.providerId !== "blinded";
+    const rawSelling =
+      typeof sq.sellingPrice === "number" && sq.sellingPrice > 0
+        ? sq.sellingPrice
+        : undefined;
+    const clientSelling =
+      cq && typeof cq.sellingPrice === "number" && cq.sellingPrice > 0
+        ? cq.sellingPrice
+        : undefined;
+    const mergedSelling =
+      rawSelling ?? clientSelling ?? sq.sellingPrice ?? cq?.sellingPrice;
+    const mergedStatus: RfqQuote["status"] =
+      sq.status === "selected" ||
+      cq?.status === "selected" ||
+      (selectedQuoteId && id === selectedQuoteId)
+        ? "selected"
+        : sq.status ?? cq?.status ?? "active";
+
+    out.push({
+      ...(cq || {}),
+      ...sq,
+      ...(useRawIdentity
+        ? {
+            providerId: sq.providerId,
+            providerCompany: sq.providerCompany,
+            providerName: sq.providerName,
+            freightRate: sq.freightRate,
+            originCharges: sq.originCharges,
+            destCharges: sq.destCharges,
+            totalPrice: sq.totalPrice,
+          }
+        : {}),
+      ...(mergedSelling !== undefined ? { sellingPrice: mergedSelling } : {}),
+      status: mergedStatus,
+    });
+  }
+  return out;
+}
+
 /**
  * Real-time listener for RFQ documents.
  * When `clientUid` is passed, queries ONLY that client's RFQs (fast indexed read,
@@ -74,7 +184,7 @@ export function subscribeToRfqs(
       (snapshot) => {
         const data: RfqRecord[] = [];
         snapshot.forEach((d) => {
-          data.push(d.data() as RfqRecord);
+          data.push(normalizeRfqDoc(d.id, d.data() as Record<string, unknown>));
         });
         data.sort(
           (a, b) =>
@@ -94,15 +204,51 @@ export function subscribeToRfqs(
   // so Admin sees full unblinded carrier quotes while `/rfqs.quotes` holds only blinded client offers.
   let baseRfqs: RfqRecord[] = [];
   const subQuotesByRfq = new Map<string, RfqQuote[]>();
+  let useSubcollectionFallback = false;
+  let fallbackHydrating = false;
+
+  const hydrateSubcollectionQuotesFallback = async (targets: RfqRecord[]) => {
+    if (fallbackHydrating) return;
+    const candidates = targets.filter(
+      (r) =>
+        ["offer", "quotation", "approved", "in_progress", "history"].includes(
+          r.stage
+        ) || Boolean(r.selectedQuoteId)
+    );
+    if (candidates.length === 0) return;
+    fallbackHydrating = true;
+    try {
+      await Promise.allSettled(
+        candidates.map(async (r) => {
+          const snap = await getDocs(collection(db, "rfqs", r.id, "quotes"));
+          const list = snap.docs.map((docSnap) => docSnap.data() as RfqQuote);
+          if (list.length > 0) {
+            subQuotesByRfq.set(r.id, list);
+          }
+        })
+      );
+      emitAdmin();
+    } finally {
+      fallbackHydrating = false;
+    }
+  };
 
   const emitAdmin = () => {
     const merged = baseRfqs.map((r) => {
-      const sub = subQuotesByRfq.get(r.id);
-      if (!sub || sub.length === 0) return r;
-      const byId = new Map<string, RfqQuote>();
-      for (const q of r.quotes || []) byId.set(q.id, q);
-      for (const sq of sub) byId.set(sq.id, sq);
-      return { ...r, quotes: Array.from(byId.values()) };
+      const sub = subQuotesByRfq.get(r.id) || [];
+      const mergedQuotes = mergeAdminQuotes(
+        r.quotes || [],
+        sub,
+        r.selectedQuoteId
+      );
+      const winning = r.selectedQuoteId
+        ? mergedQuotes.find((q) => q.id === r.selectedQuoteId)
+        : undefined;
+      return {
+        ...r,
+        quotes: mergedQuotes,
+        ...(winning ? { selectedQuote: winning } : {}),
+      };
     });
     merged.sort(
       (a, b) =>
@@ -115,9 +261,12 @@ export function subscribeToRfqs(
     collection(db, "rfqs"),
     (snapshot) => {
       baseRfqs = snapshot.docs
-        .map((d) => d.data() as RfqRecord)
+        .map((d) => normalizeRfqDoc(d.id, d.data() as Record<string, unknown>))
         .filter((r) => !LEGACY_SEEDED_RFQ_IDS.has(r.id));
       emitAdmin();
+      if (useSubcollectionFallback) {
+        void hydrateSubcollectionQuotesFallback(baseRfqs);
+      }
     },
     (err) => {
       console.warn("[EI Freight Firestore] subscribeToRfqs error:", err);
@@ -139,8 +288,13 @@ export function subscribeToRfqs(
       });
       emitAdmin();
     },
-    () => {
-      // Non-fatal if collectionGroup index is still building
+    (err) => {
+      console.warn(
+        "[EI Freight Firestore] collectionGroup(quotes) fallback engaged:",
+        err
+      );
+      useSubcollectionFallback = true;
+      void hydrateSubcollectionQuotesFallback(baseRfqs);
     }
   );
 

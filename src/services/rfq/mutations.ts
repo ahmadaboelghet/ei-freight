@@ -514,7 +514,13 @@ export async function sendOffersToClient(
 
   try {
     const fn = httpsCallable(functions, "sendShortlistedOffersToClient");
-    await fn({ rfqId, selectedQuoteIds, adminNotes, sellingPricesByQuoteId });
+    await fn({
+      rfqId,
+      selectedQuoteIds,
+      adminNotes,
+      sellingPrices: sellingPricesByQuoteId,
+      sellingPricesByQuoteId,
+    });
     return;
   } catch (err) {
     if (!isCallableUnavailable(err)) {
@@ -1426,9 +1432,9 @@ export async function createAssistedRfq(rfq: Partial<RfqRecord>): Promise<string
       containerType: rfq.containerType || "40HC",
       route: rfq.route || "ميناء بورسعيد، مصر ➔ ميناء جبل علي، الإمارات",
       origin: rfq.origin || "ميناء بورسعيد، مصر",
-      originCode: rfq.originCode || "EG",
+      originCode: rfq.originCode ? rfq.originCode.toUpperCase() : "",
       destination: rfq.destination || "ميناء جبل علي، الإمارات",
-      destinationCode: rfq.destinationCode || "AE",
+      destinationCode: rfq.destinationCode ? rfq.destinationCode.toUpperCase() : "",
       cargo: rfq.cargo || "Commercial assisted cargo",
       weight: rfq.weight || "10,000 kg",
       weightKg: rfq.weightKg || 10000,
