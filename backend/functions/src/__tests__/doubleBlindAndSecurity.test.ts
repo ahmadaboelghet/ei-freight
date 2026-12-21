@@ -244,7 +244,10 @@ describe("Firestore & Storage Security Rules Policy Invariants", () => {
     // Providers must NOT have direct read or update access to /rfqs/{rfqId}
     expect(rfqBlock).not.toContain("isDispatchedProvider");
     expect(rfqBlock).toContain("allow read: if isAdminOrStaff() || isRfqClient();");
-    expect(rfqBlock).toContain("allow update, delete: if isAdminOrStaff();");
+    expect(rfqBlock).toContain("allow update: if isAdmin()");
+    expect(rfqBlock).toContain("isOperations()");
+    expect(rfqBlock).toContain("'amendmentRequest'");
+    expect(rfqBlock).toContain("allow delete: if isAdmin();");
 
     const quotesSubBlock =
       firestoreRules.split("match /quotes/{quoteId}")[1]?.split("match /trackingEvents")[0] || "";

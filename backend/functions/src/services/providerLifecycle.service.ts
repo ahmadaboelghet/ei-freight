@@ -86,7 +86,7 @@ export interface BlindClientQuote {
   submittedAt: string;
 }
 
-function stripUndefined<T>(val: T): T {
+export function stripUndefined<T>(val: T): T {
   if (Array.isArray(val)) {
     return val
       .filter((x) => x !== undefined)
@@ -242,7 +242,7 @@ export function blindQuoteForClient(
   });
 }
 
-function assertAdminOrStaff(caller: UserDocument): void {
+export function assertAdminOrStaff(caller: UserDocument): void {
   if (caller.role !== "admin" && caller.role !== "staff") {
     throw new HttpsError(
       "permission-denied",
@@ -262,7 +262,7 @@ function assertApprovedProviderOrStaff(caller: UserDocument): void {
   }
 }
 
-async function writeServerNotification(params: {
+export async function writeServerNotification(params: {
   recipientUid: string;
   recipientRole: "client" | "provider" | "admin";
   type: string;
@@ -292,7 +292,7 @@ async function writeServerNotification(params: {
     });
 }
 
-async function writeAuditLog(params: {
+export async function writeAuditLog(params: {
   action: string;
   actorUid: string;
   actorRole: string;
@@ -882,7 +882,8 @@ export const providerLifecycleService = {
   },
 
   /**
-   * 6. Awarded Provider (or Admin/Staff) updates shipment tracking & B/L release status.
+   * 6. Admin / Operations updates shipment tracking & Sea-only B/L release status.
+   *    Per Spider domain rules, Providers and Clients are strictly read-only.
    */
   async updateProviderShipmentTracking(
     caller: UserDocument,
@@ -893,12 +894,12 @@ export const providerLifecycleService = {
         atdOrEtd: string;
         plannedEtd?: string;
         etaOrAta: string;
-        blStatus: "released" | "pending";
+        blStatus?: "not_released" | "pending" | "released";
         blDate?: string;
       };
     }
   ): Promise<{ rfqId: string }> {
-    assertApprovedProviderOrStaff(caller);
+    assertAdminOrStaff(caller);
     const rfqId = String(input.rfqId || "").trim();
     if (!rfqId || !input.tracking) {
       throw new HttpsError("invalid-argument", "rfqId and tracking payload are required.");
@@ -906,8 +907,10 @@ export const providerLifecycleService = {
 
     const rfqRef = db().collection("rfqs").doc(rfqId);
     const projRef = db().collection("providerRfqs").doc(rfqId);
-    const isStaff = caller.role === "admin" || caller.role === "staff";
     let clientUid = "";
+    let isSeaMode = false;
+    let resolvedBlStatus: "not_released" | "pending" | "released" | undefined;
+    let resolvedBlDate: string | undefined;
 
     await db().runTransaction(async (tx) => {
       const rfqSnap = await tx.get(rfqRef);
@@ -916,24 +919,20 @@ export const providerLifecycleService = {
       }
       const rfqData = rfqSnap.data() as Record<string, unknown>;
       clientUid = String(rfqData.client || rfqData.clientId || "");
+      isSeaMode = String(rfqData.mode || "").toLowerCase() === "sea";
 
-      if (!isStaff) {
-        const winningQuoteId = String(
-          rfqData.awardedQuoteId || rfqData.selectedQuoteId || ""
-        );
-        if (!winningQuoteId) {
-          throw new HttpsError("permission-denied", "No awarded quote found for this RFQ.");
-        }
-        const winningSnap = await tx.get(rfqRef.collection("quotes").doc(winningQuoteId));
-        const winningProviderId = winningSnap.exists
-          ? (winningSnap.data() as RawCarrierQuote).providerId
-          : "";
-        if (winningProviderId !== caller.uid) {
-          throw new HttpsError(
-            "permission-denied",
-            "Only the awarded carrier can update shipment tracking."
-          );
-        }
+      if (isSeaMode) {
+        const rawBl = String(input.tracking.blStatus || "not_released").toLowerCase();
+        resolvedBlStatus =
+          rawBl === "released"
+            ? "released"
+            : rawBl === "pending"
+            ? "pending"
+            : "not_released";
+        resolvedBlDate =
+          resolvedBlStatus === "released"
+            ? String(input.tracking.blDate || "").trim() || new Date().toISOString().slice(0, 10)
+            : "";
       }
 
       const tracking = stripUndefined({
@@ -941,8 +940,12 @@ export const providerLifecycleService = {
         atdOrEtd: input.tracking.atdOrEtd,
         plannedEtd: input.tracking.plannedEtd,
         etaOrAta: input.tracking.etaOrAta,
-        blStatus: input.tracking.blStatus,
-        blDate: input.tracking.blDate,
+        ...(isSeaMode
+          ? {
+              blStatus: resolvedBlStatus,
+              blDate: resolvedBlDate,
+            }
+          : {}),
         updatedAt: new Date().toISOString(),
       });
 
@@ -960,20 +963,19 @@ export const providerLifecycleService = {
       );
     });
 
-    const blNoteEn =
-      input.tracking.blStatus === "released"
-        ? `B/L released${input.tracking.blDate ? ` (${input.tracking.blDate})` : ""}`
-        : `Status: ${input.tracking.status.toUpperCase()} · ETA ${input.tracking.etaOrAta}`;
-    const blNoteAr =
-      input.tracking.blStatus === "released"
-        ? `صدرت بوليصة الشحن${input.tracking.blDate ? ` (${input.tracking.blDate})` : ""}`
-        : `الحالة: ${
-            input.tracking.status === "arrived"
-              ? "وصلت"
-              : input.tracking.status === "scheduled"
-              ? "مجدولة"
-              : "غادرت"
-          } · ETA ${input.tracking.etaOrAta}`;
+    const isBlReleased = isSeaMode && resolvedBlStatus === "released";
+    const blNoteEn = isBlReleased
+      ? `B/L released${resolvedBlDate ? ` (${resolvedBlDate})` : ""}`
+      : `Status: ${input.tracking.status.toUpperCase()} · ETA ${input.tracking.etaOrAta}`;
+    const blNoteAr = isBlReleased
+      ? `صدرت بوليصة الشحن${resolvedBlDate ? ` (${resolvedBlDate})` : ""}`
+      : `الحالة: ${
+          input.tracking.status === "arrived"
+            ? "وصلت"
+            : input.tracking.status === "scheduled"
+            ? "مجدولة"
+            : "غادرت"
+        } · ETA ${input.tracking.etaOrAta}`;
 
     await Promise.all([
       ...(clientUid
@@ -981,10 +983,14 @@ export const providerLifecycleService = {
             writeServerNotification({
               recipientUid: clientUid,
               recipientRole: "client",
-              type: "shipment_execution_update",
+              type: isBlReleased ? "bl_released" : "shipment_execution_update",
               entityId: rfqId,
-              title: "Shipment tracking updated",
-              titleAr: "تحديث تتبّع الشحنة",
+              title: isBlReleased
+                ? "Bill of Lading (B/L) released"
+                : "Shipment tracking updated",
+              titleAr: isBlReleased
+                ? "تم إصدار بوليصة الشحن (B/L)"
+                : "تحديث تتبّع الشحنة",
               body: `${rfqId}: ${blNoteEn}.`,
               bodyAr: `${rfqId}: ${blNoteAr}.`,
             }),
@@ -995,18 +1001,23 @@ export const providerLifecycleService = {
         recipientRole: "admin",
         type: "shipment_execution_update",
         entityId: rfqId,
-        title: "Carrier updated shipment tracking",
-        titleAr: "حدّث الناقل بيانات تتبع الشحنة",
+        title: "Shipment tracking updated",
+        titleAr: "تم تحديث بيانات تتبع الشحنة",
         body: `${rfqId}: ${blNoteEn}.`,
         bodyAr: `${rfqId}: ${blNoteAr}.`,
       }),
       writeAuditLog({
-        action: "provider.update_tracking",
+        action: "staff.update_tracking",
         actorUid: caller.uid,
         actorRole: caller.role,
         entityType: "rfq",
         entityId: rfqId,
-        details: { tracking: input.tracking },
+        details: {
+          status: input.tracking.status,
+          atdOrEtd: input.tracking.atdOrEtd,
+          etaOrAta: input.tracking.etaOrAta,
+          ...(isSeaMode ? { blStatus: resolvedBlStatus, blDate: resolvedBlDate } : {}),
+        },
       }),
     ]);
 

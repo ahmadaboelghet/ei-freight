@@ -118,7 +118,7 @@ export interface ProviderMatchedRfq {
     atdOrEtd: string;
     plannedEtd?: string;
     etaOrAta: string;
-    blStatus: "released" | "pending";
+    blStatus: "not_released" | "pending" | "released";
     blDate?: string;
   };
   hasSubmitted: boolean;

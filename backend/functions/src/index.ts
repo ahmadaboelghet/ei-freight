@@ -53,6 +53,15 @@ export {
 } from "./controllers/providerLifecycle.controller";
 
 // ─────────────────────────────────────────────────────────────
+// CLIENT AMENDMENT LIFECYCLE FUNCTIONS (Two Operations Approvals)
+// ─────────────────────────────────────────────────────────────
+export {
+  requestClientAmendmentCallable as requestClientAmendment,
+  submitClientAmendmentCallable as submitClientAmendment,
+  reviewClientAmendmentCallable as reviewClientAmendment,
+} from "./controllers/amendmentLifecycle.controller";
+
+// ─────────────────────────────────────────────────────────────
 // PLACEHOLDER EXPORTS (to be implemented in Step 2+)
 // ─────────────────────────────────────────────────────────────
 // export { submitShipment }        from "./controllers/shipment.controller";

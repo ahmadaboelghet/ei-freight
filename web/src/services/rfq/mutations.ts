@@ -761,14 +761,20 @@ export async function updateAdminShipmentTracking(
         status: "scheduled",
         atdOrEtd: "",
         etaOrAta: "",
-        blStatus: "pending",
+        blStatus: "not_released",
       };
+      const resolvedBlStatus = patch.blStatus ?? base.blStatus ?? "not_released";
+      const clearBlDate =
+        resolvedBlStatus === "not_released" || resolvedBlStatus === "pending";
       return {
         ...r,
         tracking: {
           ...base,
           ...patch,
-          ...(patch.blStatus === "released" && !base.blDate
+          blStatus: resolvedBlStatus,
+          ...(clearBlDate
+            ? { blDate: "" }
+            : patch.blStatus === "released" && !patch.blDate && !base.blDate
             ? { blDate: nowIso.slice(0, 10) }
             : {}),
           updatedAt: nowIso,
@@ -807,16 +813,33 @@ export async function updateAdminShipmentTracking(
     status: "scheduled",
     atdOrEtd: "",
     etaOrAta: "",
-    blStatus: "pending",
+    blStatus: "not_released",
   };
+  const resolvedBlStatus = patch.blStatus ?? base.blStatus ?? "not_released";
+  const clearBlDate =
+    resolvedBlStatus === "not_released" || resolvedBlStatus === "pending";
   const nextTracking: RfqTracking = stripUndefinedDeep({
     ...base,
     ...patch,
-    ...(patch.blStatus === "released" && !base.blDate
+    blStatus: resolvedBlStatus,
+    ...(clearBlDate
+      ? { blDate: "" }
+      : patch.blStatus === "released" && !patch.blDate && !base.blDate
       ? { blDate: nowIso.slice(0, 10) }
       : {}),
     updatedAt: nowIso,
   });
+
+  try {
+    const fn = httpsCallable(functions, "updateProviderShipmentTracking");
+    await fn({ rfqId, tracking: nextTracking });
+    return;
+  } catch (err) {
+    if (!isCallableUnavailable(err)) {
+      console.error("[updateAdminShipmentTracking callable error]", err);
+      throw err;
+    }
+  }
 
   await Promise.allSettled([
     updateDoc(ref, {
@@ -1260,6 +1283,33 @@ export async function publishAdminRequestVersion(
     updatedAt: serverTimestamp(),
   });
 
+  // Sync active quote subcollection docs so live Providers see pending_reconfirmation
+  if (built.stage === "offer" || built.stage === "quotation") {
+    try {
+      const qSnap = await getDocs(collection(db, "rfqs", rfqId, "quotes"));
+      const prevVer = curr.versionNumber || 1;
+      const quoteUpdates = qSnap.docs
+        .filter((d) => {
+          const st = (d.data() as { status?: string }).status;
+          return !st || st === "active";
+        })
+        .map((d) => {
+          const existingVer = (d.data() as { submittedAgainstVersion?: number })
+            .submittedAgainstVersion;
+          return updateDoc(d.ref, {
+            revisionStatus: "pending_reconfirmation",
+            submittedAgainstVersion: existingVer ?? prevVer,
+            updatedAt: serverTimestamp(),
+          });
+        });
+      if (quoteUpdates.length > 0) {
+        await Promise.allSettled(quoteUpdates);
+      }
+    } catch (err) {
+      console.warn("[publishAdminRequestVersion] quote subcollection sync failed", err);
+    }
+  }
+
   // Sync Double-Blind provider projection (no client PII)
   if (built.providerIds.length > 0) {
     const providerSafePatch = stripUndefinedDeep({
@@ -1318,14 +1368,8 @@ export async function publishAdminRequestVersion(
         entityId: rfqId,
         title: `Request updated (${vLabel})`,
         titleAr: `تم تحديث الطلب (${vLabelAr})`,
-        body:
-          built.stage === "quotation"
-            ? `${rfqId} was updated (${changeCount} fields changed). Existing quotations are being revalidated.`
-            : `${rfqId} was updated by Operations (${changeCount} fields changed).`,
-        bodyAr:
-          built.stage === "quotation"
-            ? `تم تحديث الطلب ${rfqId} (${changeCount} حقول). جاري إعادة التحقق من عروض الأسعار.`
-            : `تم تحديث الطلب ${rfqId} من قِبل الإدارة (${changeCount} حقول).`,
+        body: `Your shipment request has been updated by the Spider team. (${rfqId} · ${changeCount} fields changed)`,
+        bodyAr: `تم تحديث طلب الشحن الخاص بك بواسطة فريق Spider. (${rfqId} · ${changeCount} حقول)`,
       })
     );
   }
@@ -1388,6 +1432,14 @@ export async function createAssistedRfq(rfq: Partial<RfqRecord>): Promise<string
       cargo: rfq.cargo || "Commercial assisted cargo",
       weight: rfq.weight || "10,000 kg",
       weightKg: rfq.weightKg || 10000,
+      ...(rfq.incoterm ? { incoterm: rfq.incoterm } : {}),
+      ...(rfq.ready ? { ready: rfq.ready } : {}),
+      ...(rfq.operation ? { operation: rfq.operation } : {}),
+      ...(rfq.createdByRole ? { createdByRole: rfq.createdByRole } : {}),
+      ...(rfq.createdByStaff !== undefined ? { createdByStaff: rfq.createdByStaff } : {}),
+      ...(rfq.createdByName ? { createdByName: rfq.createdByName } : {}),
+      ...(rfq.externalClient ? { externalClient: rfq.externalClient } : {}),
+      ...(rfq.shipment ? { shipment: rfq.shipment } : {}),
       stage: "request",
       status: "admin_review",
       created: "اليوم",
@@ -1397,8 +1449,19 @@ export async function createAssistedRfq(rfq: Partial<RfqRecord>): Promise<string
       clientNotes: rfq.clientNotes || "",
     };
 
+    const isRegisteredClient =
+      !rfq.externalClient &&
+      Boolean(rfq.client) &&
+      !String(rfq.client).startsWith("ext-");
+
     if (!auth.currentUser) {
       demoStore.upsertRfq(newRecord);
+      if (isRegisteredClient && rfq.client) {
+        demoStore.updateClient(rfq.client, (c) => ({
+          ...c,
+          used: (c.used ?? 0) + 1,
+        }));
+      }
       return id;
     }
 
@@ -1406,6 +1469,29 @@ export async function createAssistedRfq(rfq: Partial<RfqRecord>): Promise<string
       ...stripUndefinedDeep(newRecord),
       updatedAt: serverTimestamp(),
     });
+
+    if (isRegisteredClient && rfq.client) {
+      await Promise.allSettled([
+        setDoc(
+          doc(db, "users", rfq.client),
+          {
+            used: increment(1),
+            monthlyShipmentUsed: increment(1),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        ),
+        setDoc(
+          doc(db, "clients", rfq.client),
+          {
+            used: increment(1),
+            monthlyShipmentUsed: increment(1),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        ),
+      ]);
+    }
 
     return id;
   } catch (err) {
@@ -2544,11 +2630,74 @@ export async function processClientAmendmentDecision(
   };
 
   if (!auth.currentUser) {
-    demoStore.updateRfq(rfqId, (curr) => ({
-      ...curr,
-      ...buildUpdate(curr),
-    }));
+    let targetRfq: RfqRecord | undefined;
+    demoStore.updateRfq(rfqId, (curr) => {
+      targetRfq = { ...curr, ...buildUpdate(curr) };
+      return targetRfq;
+    });
+    if (targetRfq) {
+      const r = targetRfq as RfqRecord;
+      const clientUid = r.client;
+      if (clientUid) {
+        const titleMap: Record<OperationsAmendmentDecision, [string, string]> = {
+          approve_editing: ["Amendment editing approved", "تمت الموافقة على تعديل الطلب"],
+          reject_request: ["Amendment request rejected", "تم رفض طلب التعديل"],
+          return_for_correction: ["Amendment returned for correction", "أعيد التعديل للتصحيح"],
+          reject_amendment: ["Proposed amendment rejected", "تم رفض التعديلات المقترحة"],
+          approve_publish: [
+            `Request updated (Version ${String(r.versionNumber || 2).padStart(2, "0")})`,
+            `تم تحديث الطلب (الإصدار ${String(r.versionNumber || 2).padStart(2, "0")})`,
+          ],
+        };
+        const [title, titleAr] = titleMap[decision];
+        void createNotification({
+          recipientUid: clientUid,
+          recipientRole: "client",
+          type: "rfq_amended",
+          entityId: rfqId,
+          title,
+          titleAr,
+          body:
+            decision === "approve_publish"
+              ? `Your shipment request amendment has been approved and published by the Spider team. (${rfqId})`
+              : decision === "approve_editing"
+              ? `You can now edit your shipment request ${rfqId} and submit your proposed changes.`
+              : `${rfqId}: ${options.note || title}`,
+          bodyAr:
+            decision === "approve_publish"
+              ? `تم اعتماد ونشر تعديل طلب الشحن الخاص بك بواسطة فريق Spider. (${rfqId})`
+              : decision === "approve_editing"
+              ? `يمكنك الآن تعديل طلب الشحن ${rfqId} وإرسال التعديلات المقترحة.`
+              : `${rfqId}: ${options.note || titleAr}`,
+        });
+      }
+      if (decision === "approve_publish") {
+        (r.dispatchedProviders || []).forEach((pid) => {
+          void createNotification({
+            recipientUid: pid,
+            recipientRole: "provider",
+            type: "rfq_amended",
+            entityId: rfqId,
+            title: `Offer reconfirmation needed (Version ${String(r.versionNumber || 2).padStart(2, "0")})`,
+            titleAr: `مطلوب إعادة تأكيد العرض (الإصدار ${String(r.versionNumber || 2).padStart(2, "0")})`,
+            body: `${rfqId} has been updated. Please reconfirm or update your offer.`,
+            bodyAr: `تم تحديث ${rfqId}. يرجى إعادة تأكيد عرضك أو تحديثه.`,
+          });
+        });
+      }
+    }
     return;
+  }
+
+  try {
+    const fn = httpsCallable(functions, "reviewClientAmendment");
+    await fn({ rfqId, decision, note: options.note });
+    return;
+  } catch (err) {
+    if (!isCallableUnavailable(err)) {
+      console.error("[processClientAmendmentDecision callable error]", err);
+      throw err;
+    }
   }
 
   const ref = doc(db, "rfqs", rfqId);
@@ -2560,6 +2709,55 @@ export async function processClientAmendmentDecision(
     ...patch,
     updatedAt: serverTimestamp(),
   });
+
+  if (decision === "approve_publish") {
+    // Sync Double-Blind provider projection (zero client PII)
+    if ((curr.dispatchedProviders || []).length > 0) {
+      const providerSafePatch = stripUndefinedDeep({
+        origin: patch.origin ?? curr.origin,
+        destination: patch.destination ?? curr.destination,
+        route: patch.route ?? curr.route,
+        incoterm: patch.incoterm ?? curr.incoterm,
+        cargo: patch.cargo ?? curr.cargo,
+        weight: patch.weight ?? curr.weight,
+        weightKg: patch.weightKg ?? curr.weightKg,
+        volumeCbm: patch.volumeCbm ?? curr.volumeCbm,
+        ready: patch.ready ?? curr.ready,
+        versionNumber: patch.versionNumber,
+        amendment: patch.amendment,
+      });
+      await setDoc(
+        doc(db, "providerRfqs", rfqId),
+        { ...providerSafePatch, updatedAt: serverTimestamp() },
+        { merge: true }
+      );
+    }
+
+    // Sync active quotes subcollection docs so live Providers see pending_reconfirmation
+    try {
+      const qSnap = await getDocs(collection(db, "rfqs", rfqId, "quotes"));
+      const prevVer = curr.versionNumber || 1;
+      const quoteUpdates = qSnap.docs
+        .filter((d) => {
+          const st = (d.data() as { status?: string }).status;
+          return !st || st === "active";
+        })
+        .map((d) => {
+          const existingVer = (d.data() as { submittedAgainstVersion?: number })
+            .submittedAgainstVersion;
+          return updateDoc(d.ref, {
+            revisionStatus: "pending_reconfirmation",
+            submittedAgainstVersion: existingVer ?? prevVer,
+            updatedAt: serverTimestamp(),
+          });
+        });
+      if (quoteUpdates.length > 0) {
+        await Promise.allSettled(quoteUpdates);
+      }
+    } catch (err) {
+      console.warn("[processClientAmendmentDecision] quote subcollection sync failed", err);
+    }
+  }
 }
 
 export async function submitClientAmendmentRequest(
@@ -2597,7 +2795,26 @@ export async function submitClientAmendmentRequest(
 
   if (!auth.currentUser) {
     demoStore.updateRfq(rfqId, (curr) => ({ ...curr, ...buildPatch(curr) }));
+    void createAdminNotification({
+      type: "rfq_amendment_requested",
+      entityId: rfqId,
+      title: "Client amendment requested",
+      titleAr: "طلب تعديل من العميل",
+      body: `${rfqId}: ${submittedByName || "Client"} requested editing permission.`,
+      bodyAr: `${rfqId}: طلب ${submittedByName || "العميل"} إذن تعديل على الطلب.`,
+    });
     return;
+  }
+
+  try {
+    const fn = httpsCallable(functions, "requestClientAmendment");
+    await fn({ rfqId, reason: reason.trim(), submittedByName });
+    return;
+  } catch (err) {
+    if (!isCallableUnavailable(err)) {
+      console.error("[submitClientAmendmentRequest callable error]", err);
+      throw err;
+    }
   }
 
   const ref = doc(db, "rfqs", rfqId);
@@ -2654,7 +2871,30 @@ export async function submitClientAmendmentChanges(
 
   if (!auth.currentUser) {
     demoStore.updateRfq(rfqId, (curr) => ({ ...curr, ...buildPatch(curr) }));
+    void createAdminNotification({
+      type: "rfq_amendment_submitted",
+      entityId: rfqId,
+      title: "Proposed amendment submitted",
+      titleAr: "تم إرسال تعديلات مقترحة",
+      body: `${rfqId}: Client submitted proposed amendment (${proposedChanges.length} fields changed) for review.`,
+      bodyAr: `${rfqId}: أرسل العميل تعديلات مقترحة (${proposedChanges.length} حقول) للمراجعة.`,
+    });
     return;
+  }
+
+  try {
+    const fn = httpsCallable(functions, "submitClientAmendment");
+    await fn({
+      rfqId,
+      proposedSnapshot: stripUndefinedDeep(proposedSnapshot),
+      proposedChanges: stripUndefinedDeep(proposedChanges),
+    });
+    return;
+  } catch (err) {
+    if (!isCallableUnavailable(err)) {
+      console.error("[submitClientAmendmentChanges callable error]", err);
+      throw err;
+    }
   }
 
   const ref = doc(db, "rfqs", rfqId);

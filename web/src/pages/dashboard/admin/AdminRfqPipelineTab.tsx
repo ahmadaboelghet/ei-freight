@@ -411,7 +411,7 @@ export function AdminRfqPipelineTab({
             <span className="text-[11px] font-bold text-[#64748b] uppercase me-2">
               {t("Mode:", "الوسيلة:")}
             </span>
-            {(["all", "sea", "air", "road", "multimodal"] as const).map((m) => (
+            {(["all", "sea", "air", "road"] as const).map((m) => (
               <button
                 key={m}
                 type="button"

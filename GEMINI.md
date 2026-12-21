@@ -61,12 +61,15 @@ ei-freight/
   - `validators/` — Strict input sanitization and typed validation outcomes.
   - `repositories/` — Firestore persistence helpers (e.g., `user.repository.ts`).
   - `models/firestore.types.ts` — Canonical schema interfaces.
-- **Exported Cloud Functions v2 (13 total in `src/index.ts`)**:
-  - Auth & Profile: `registerAccount`, `reviewAccount`, `updateShippingPreferences`, `getMyProfile`, `listPendingProviders`
-  - Shipments: `createShipment`
-  - Client Lifecycle: `selectClientOffer`, `requestOfferClarification`, `declineAllOffers`, `cancelClientRequest`, `respondToCuratedOffer`, `attachCompanyDocument`, `markNotificationsRead`
+- **Exported Cloud Functions v2 (23 total in `src/index.ts`)**:
+  - Auth & Profile (5): `registerAccount`, `reviewAccount`, `updateShippingPreferences`, `getMyProfile`, `listPendingProviders`
+  - Shipments (1): `createShipment`
+  - Client Lifecycle (7): `selectClientOffer`, `requestOfferClarification`, `declineAllOffers`, `cancelClientRequest`, `respondToCuratedOffer`, `attachCompanyDocument`, `markNotificationsRead`
+  - Provider & Double-Blind Lifecycle (7): `dispatchRfqToProviders`, `submitProviderQuote`, `withdrawProviderQuote`, `sendShortlistedOffersToClient`, `startProviderFinalCall`, `updateProviderShipmentTracking` (staff-only, Sea-only B/L), `submitProactiveProviderOffer`
+  - Client Amendments (3): `requestClientAmendment`, `submitClientAmendment`, `reviewClientAmendment`
 - **Security Rules**:
-  - `backend/firestore.rules`: Deny-by-default; `/users` creation is server-only via `registerAccount`; users cannot mutate `role`, `status`, or review metadata; includes rules for `curatedOffers`, `users/{uid}/curatedOfferResponses`, `clarifications`, `notifications`, and `auditLog`.
+  - `backend/firestore.rules`: Deny-by-default; splits RBAC into `isAdmin()`, `isOperations()`, and `isAdminOrStaff()`; `/users` creation is server-only via `registerAccount`; users cannot mutate `role`, `status`, or review metadata; `/rfqs/{rfqId}` allows clients to update only shortlisted offer decisions and `amendmentRequest`/`amendmentAuditTrail`, and limits Operations to tracking, amendment reviews, and usage counters; `/notifications` is server-only create/delete; includes rules for `providerRfqs`, `curatedOffers`, `users/{uid}/curatedOfferResponses`, `clarifications`, `notifications`, and `auditLog`.
+  - Deploy backend updates via `cd backend && firebase deploy --only firestore:rules,functions`.
   - `backend/storage.rules`: Document uploads restricted to `users/{userId}/documents/{fileName}` (PDF/PNG/JPG/WEBP, max 10 MB).
 
 ### 3. Mobile (`mobile/`)

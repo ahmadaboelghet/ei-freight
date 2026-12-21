@@ -103,17 +103,78 @@ export function OperationsProvidersReadOnlyView({
           </div>
 
           {hasPendingCapability && (
-            <OpsBanner
-              tone="warning"
-              title={t(
-                "Capability change awaiting approval",
-                "طلب تعديل الصلاحيات بانتظار الاعتماد"
-              )}
-              message={t(
-                `${selectedProvider.company} requested capability updates. Admin approves or rejects capability changes.`,
-                `طلب ${selectedProvider.company} تحديث الصلاحيات التشغيلية. الإدارة فقط تملك صلاحية الاعتماد أو الرفض.`
-              )}
-            />
+            <>
+              <OpsBanner
+                tone="warning"
+                title={t(
+                  "Capability change awaiting approval",
+                  "طلب تعديل الصلاحيات بانتظار الاعتماد"
+                )}
+                message={t(
+                  `${selectedProvider.company} requested capability updates. Admin approves or rejects capability changes.`,
+                  `طلب ${selectedProvider.company} تحديث الصلاحيات التشغيلية. الإدارة فقط تملك صلاحية الاعتماد أو الرفض.`
+                )}
+              />
+              <div
+                style={OPS_GLASS_CARD_STYLE}
+                className="backdrop-blur-[10px] border border-[#fffffff2] rounded-[14px] p-6 shadow-[2px_8px_22px_0px_#0a1f3d14] space-y-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-[16px] font-bold text-[#061426]">
+                    {t("Pending capability change", "تعديل القدرات المعلق")}
+                  </h2>
+                  <OpsStatusBadge
+                    label={t("Read-only · Admin decides", "للقراءة فقط · القرار للإدارة")}
+                    tone="warning"
+                  />
+                </div>
+                <div className="rounded-[12px] border border-[#e5ecf5] overflow-hidden bg-white/80">
+                  <table className="w-full text-start border-collapse text-[13px]">
+                    <thead>
+                      <tr className="border-b border-[#e5ecf5] text-[11px] font-bold uppercase tracking-[0.06em] text-[#4e5e75] bg-[#f8fafc]">
+                        <th className="py-2.5 px-4 text-start">
+                          {t("Capability", "القدرة")}
+                        </th>
+                        <th className="py-2.5 px-4 text-start">
+                          {t("Approved", "المعتمد حالياً")}
+                        </th>
+                        <th className="py-2.5 px-4 text-start">
+                          {t("Requested", "المطلوب")}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#eef2f7]">
+                      <tr>
+                        <td className="py-3 px-4 font-semibold text-[#061426]">
+                          {t("Shipping modes", "وسائل الشحن")}
+                        </td>
+                        <td className="py-3 px-4 text-[#4e5e75]">
+                          {(selectedProvider.modes || [])
+                            .map((m) => m.toUpperCase())
+                            .join(", ") || "—"}
+                        </td>
+                        <td className="py-3 px-4 text-[#061426] font-semibold">
+                          {(selectedProvider.modes || [])
+                            .map((m) => m.toUpperCase())
+                            .join(", ") || "—"}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="py-3 px-4 font-semibold text-[#061426]">
+                          {t("Coverage countries", "الدول المغطاة")}
+                        </td>
+                        <td className="py-3 px-4 text-[#4e5e75]">
+                          {(selectedProvider.countries || []).join(", ") || "—"}
+                        </td>
+                        <td className="py-3 px-4 text-[#061426] font-semibold">
+                          {(selectedProvider.countries || []).join(", ") || "—"}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
           )}
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">

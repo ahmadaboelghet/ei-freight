@@ -10,17 +10,32 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    function isAdminOrStaff() {
+    function isAdmin() {
       return isSignedIn() && (
         request.auth.token.role == 'admin' ||
-        request.auth.token.role == 'staff' ||
         (
           exists(/databases/$(database)/documents/users/$(request.auth.uid)) && (
-            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'staff'] ||
-            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.internalRole in ['super_admin', 'operations']
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.internalRole == 'super_admin'
           )
         )
       );
+    }
+
+    function isOperations() {
+      return isSignedIn() && (
+        request.auth.token.role == 'staff' ||
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) && (
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'staff' ||
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.internalRole == 'operations'
+          )
+        )
+      );
+    }
+
+    function isAdminOrStaff() {
+      return isAdmin() || isOperations();
     }
 
     function isApprovedAccount() {
@@ -46,7 +61,16 @@ service cloud.firestore {
 
       // Users may update non-privileged profile fields (e.g. phone, lang,
       // shippingPreferences), NEVER role/status/review metadata.
-      allow update: if isAdminOrStaff() || (
+      // Operations may only increment monthly usage counters.
+      allow update: if isAdmin() || (
+        isOperations() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'used',
+          'monthlyShipmentUsed',
+          'assistedUsed',
+          'updatedAt'
+        ])
+      ) || (
         isOwner(userId) &&
         !request.resource.data.diff(resource.data).affectedKeys().hasAny([
           'uid',
@@ -60,7 +84,7 @@ service cloud.firestore {
         ])
       );
 
-      allow delete: if isAdminOrStaff();
+      allow delete: if isAdmin();
 
       // Client responses to curated "Offers for you" feed
       match /curatedOfferResponses/{offerId} {
@@ -69,10 +93,11 @@ service cloud.firestore {
     }
 
     // ─────────────────────────────────────────────────────────
-    // PROVIDER REVIEW QUEUE (Admin / Staff Only)
+    // PROVIDER REVIEW QUEUE (Admin Only Write; Staff Read)
     // ─────────────────────────────────────────────────────────
     match /providerReviewQueue/{providerUid} {
-      allow read, write: if isAdminOrStaff();
+      allow read: if isAdminOrStaff();
+      allow write: if isAdmin();
     }
 
     // ─────────────────────────────────────────────────────────
@@ -80,27 +105,35 @@ service cloud.firestore {
     // ─────────────────────────────────────────────────────────
     match /providers/{providerId} {
       allow read: if isOwner(providerId) || isAdminOrStaff();
-      allow create: if isAdminOrStaff() || (
+      allow create: if isAdmin() || (
         isOwner(providerId) &&
         !request.resource.data.keys().hasAny(['status', 'rating'])
       );
-      allow update: if isAdminOrStaff() || (
+      allow update: if isAdmin() || (
         isOwner(providerId) &&
         !request.resource.data.diff(resource.data).affectedKeys().hasAny([
           'status',
           'rating'
         ])
       );
-      allow delete: if isAdminOrStaff();
+      allow delete: if isAdmin();
     }
 
     match /clients/{clientId} {
       allow read: if isOwner(clientId) || isAdminOrStaff();
-      allow create: if isAdminOrStaff() || (
+      allow create: if isAdmin() || (
         isOwner(clientId) &&
         !request.resource.data.keys().hasAny(['status', 'limit', 'limitEnabled'])
       );
-      allow update: if isAdminOrStaff() || (
+      allow update: if isAdmin() || (
+        isOperations() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'used',
+          'monthlyShipmentUsed',
+          'assistedUsed',
+          'updatedAt'
+        ])
+      ) || (
         isOwner(clientId) &&
         !request.resource.data.diff(resource.data).affectedKeys().hasAny([
           'status',
@@ -108,7 +141,7 @@ service cloud.firestore {
           'limitEnabled'
         ])
       );
-      allow delete: if isAdminOrStaff();
+      allow delete: if isAdmin();
     }
 
     // ─────────────────────────────────────────────────────────
@@ -121,12 +154,12 @@ service cloud.firestore {
       allow create: if isApprovedAccount() &&
         request.resource.data.providerId == request.auth.uid &&
         request.resource.data.status == 'pending_admin_review';
-      allow update: if isAdminOrStaff() || (
+      allow update: if isAdmin() || (
         isApprovedAccount() &&
         resource.data.providerId == request.auth.uid &&
         request.resource.data.status == 'withdrawn'
       );
-      allow delete: if isAdminOrStaff();
+      allow delete: if isAdmin();
     }
 
     // ─────────────────────────────────────────────────────────
@@ -167,7 +200,30 @@ service cloud.firestore {
         request.resource.data.client == request.auth.uid
       );
 
-      allow update: if isAdminOrStaff() || (
+      allow update: if isAdmin() || (
+        // Operations: tracking dates, Sea B/L status, and Client-Initiated Amendment reviews
+        isOperations() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'tracking',
+          'amendmentRequest',
+          'amendmentAuditTrail',
+          'amendment',
+          'versionNumber',
+          'versionHistory',
+          'quotes',
+          'origin',
+          'destination',
+          'route',
+          'incoterm',
+          'cargo',
+          'weight',
+          'weightKg',
+          'volumeCbm',
+          'ready',
+          'clientNotes',
+          'updatedAt'
+        ])
+      ) || (
         // Approved dispatched provider advancing stage to offer on quote submission
         isApprovedAccount() &&
         request.auth.uid in resource.data.dispatchedProviders &&
@@ -176,29 +232,41 @@ service cloud.firestore {
         ]) &&
         request.resource.data.stage == 'offer'
       ) || (
-        // Client selecting/declining shortlisted offers on their own RFQ
+        // Client selecting/declining shortlisted offers or submitting amendment request/draft
         isRfqClient() &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'stage', 'status', 'selectedQuoteId', 'selectedQuote', 'quotes', 'updatedAt'
+          'stage',
+          'status',
+          'selectedQuoteId',
+          'selectedQuote',
+          'quotes',
+          'amendmentRequest',
+          'amendmentAuditTrail',
+          'updatedAt'
         ])
       );
 
-      allow delete: if isAdminOrStaff();
+      allow delete: if isAdmin();
 
       match /quotes/{quoteId} {
         allow read: if isAdminOrStaff() || (
           isSignedIn() && resource.data.providerId == request.auth.uid
         );
-        allow create: if isAdminOrStaff() || (
+        allow create: if isAdmin() || (
           isApprovedAccount() &&
           request.resource.data.providerId == request.auth.uid
         );
-        allow update: if isAdminOrStaff() || (
+        allow update: if isAdmin() || (
+          isOperations() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'revisionStatus', 'submittedAgainstVersion', 'updatedAt'
+          ])
+        ) || (
           isApprovedAccount() &&
           resource.data.providerId == request.auth.uid &&
           request.resource.data.providerId == request.auth.uid
         );
-        allow delete: if isAdminOrStaff();
+        allow delete: if isAdmin();
       }
 
       match /trackingEvents/{eventId} {
@@ -241,11 +309,11 @@ service cloud.firestore {
     // ─────────────────────────────────────────────────────────
     match /curatedOffers/{offerId} {
       allow read: if isApprovedAccount();
-      allow write: if isAdminOrStaff();
+      allow write: if isAdmin();
 
       match /interests/{clientUid} {
         allow read: if isOwner(clientUid) || isAdminOrStaff();
-        allow write: if isOwner(clientUid) || isAdminOrStaff();
+        allow write: if isOwner(clientUid) || isAdmin();
       }
     }
 
@@ -269,7 +337,7 @@ service cloud.firestore {
     // ─────────────────────────────────────────────────────────
     match /countries/{countryId} {
       allow read: if true;
-      allow write: if isAdminOrStaff();
+      allow write: if isAdmin();
     }
 
     // ─────────────────────────────────────────────────────────
@@ -277,12 +345,12 @@ service cloud.firestore {
     // ─────────────────────────────────────────────────────────
     match /locationMaster/{locationId} {
       allow read: if true;
-      allow write: if isAdminOrStaff();
+      allow write: if isAdmin();
     }
 
     match /locations/{locationId} {
       allow read: if true;
-      allow write: if isAdminOrStaff();
+      allow write: if isAdmin();
     }
 
     // ─────────────────────────────────────────────────────────

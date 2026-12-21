@@ -154,13 +154,13 @@ export function OperationsCreateRequestFlow({
         origin: origin.trim(),
         destination: destination.trim(),
         route: `${origin.trim()} ➔ ${destination.trim()}`,
-        incoterms: incoterm,
+        incoterm,
         cargo: cargo.trim(),
         weightKg: parsedWeight,
         weight: parsedWeight
           ? `${parsedWeight.toLocaleString("en-US")} kg`
           : undefined,
-        cargoReadyDate,
+        ready: cargoReadyDate,
         clientNotes: notes.trim(),
         createdByRole: "operations",
         createdByStaff: true,
