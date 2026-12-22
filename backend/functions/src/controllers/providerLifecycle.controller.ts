@@ -4,38 +4,15 @@
  *              for Double-Blind Provider & Admin Commercial Lifecycle operations.
  */
 
-import { CallableRequest, HttpsError, onCall } from "firebase-functions/v2/https";
-import { getFirestore } from "firebase-admin/firestore";
-import { UserDocument } from "../models/firestore.types";
+import { CallableRequest, onCall } from "firebase-functions/v2/https";
 import { providerLifecycleService } from "../services/providerLifecycle.service";
-
-const CALLABLE_OPTIONS = {
-  enforceAppCheck: false,
-  maxInstances: 10,
-  region: "europe-west1",
-} as const;
-
-async function requireActiveCaller(request: CallableRequest): Promise<UserDocument> {
-  if (!request.auth?.uid) {
-    throw new HttpsError("unauthenticated", "You must be signed in.");
-  }
-  const snap = await getFirestore().collection("users").doc(request.auth.uid).get();
-  if (!snap.exists) {
-    throw new HttpsError("not-found", "User profile not found.");
-  }
-  const user = snap.data() as UserDocument;
-  if (
-    user.status === "suspended" ||
-    user.status === "blocked" ||
-    user.status === "rejected"
-  ) {
-    throw new HttpsError("permission-denied", `Account is ${user.status}.`);
-  }
-  return user;
-}
+import {
+  DEFAULT_CALLABLE_OPTIONS,
+  requireActiveCaller,
+} from "../utils/callable";
 
 export const dispatchRfqToProvidersCallable = onCall(
-  CALLABLE_OPTIONS,
+  DEFAULT_CALLABLE_OPTIONS,
   async (request: CallableRequest) => {
     const caller = await requireActiveCaller(request);
     const result = await providerLifecycleService.dispatchRfqToProviders(
@@ -47,7 +24,7 @@ export const dispatchRfqToProvidersCallable = onCall(
 );
 
 export const submitProviderQuoteCallable = onCall(
-  CALLABLE_OPTIONS,
+  DEFAULT_CALLABLE_OPTIONS,
   async (request: CallableRequest) => {
     const caller = await requireActiveCaller(request);
     const result = await providerLifecycleService.submitProviderQuote(
@@ -59,7 +36,7 @@ export const submitProviderQuoteCallable = onCall(
 );
 
 export const withdrawProviderQuoteCallable = onCall(
-  CALLABLE_OPTIONS,
+  DEFAULT_CALLABLE_OPTIONS,
   async (request: CallableRequest) => {
     const caller = await requireActiveCaller(request);
     const result = await providerLifecycleService.withdrawProviderQuote(
@@ -71,7 +48,7 @@ export const withdrawProviderQuoteCallable = onCall(
 );
 
 export const sendShortlistedOffersToClientCallable = onCall(
-  CALLABLE_OPTIONS,
+  DEFAULT_CALLABLE_OPTIONS,
   async (request: CallableRequest) => {
     const caller = await requireActiveCaller(request);
     const result = await providerLifecycleService.sendShortlistedOffersToClient(
@@ -83,7 +60,7 @@ export const sendShortlistedOffersToClientCallable = onCall(
 );
 
 export const startProviderFinalCallCallable = onCall(
-  CALLABLE_OPTIONS,
+  DEFAULT_CALLABLE_OPTIONS,
   async (request: CallableRequest) => {
     const caller = await requireActiveCaller(request);
     const result = await providerLifecycleService.startProviderFinalCall(
@@ -95,7 +72,7 @@ export const startProviderFinalCallCallable = onCall(
 );
 
 export const updateProviderShipmentTrackingCallable = onCall(
-  CALLABLE_OPTIONS,
+  DEFAULT_CALLABLE_OPTIONS,
   async (request: CallableRequest) => {
     const caller = await requireActiveCaller(request);
     const result = await providerLifecycleService.updateProviderShipmentTracking(
@@ -107,7 +84,7 @@ export const updateProviderShipmentTrackingCallable = onCall(
 );
 
 export const submitProactiveProviderOfferCallable = onCall(
-  CALLABLE_OPTIONS,
+  DEFAULT_CALLABLE_OPTIONS,
   async (request: CallableRequest) => {
     const caller = await requireActiveCaller(request);
     const result = await providerLifecycleService.submitProactiveProviderOffer(

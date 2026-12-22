@@ -12,76 +12,16 @@
  */
 
 import { onCall, HttpsError, CallableRequest } from "firebase-functions/v2/https";
-import { getFirestore } from "firebase-admin/firestore";
 import {
   validateCreateShipmentPayload,
   CreateShipmentPayload,
 } from "../validators/createShipment.validator";
+import { createShipment } from "../services/shipment.service";
 import {
-  createShipment,
-} from "../services/shipment.service";
-import { UserDocument } from "../models/firestore.types";
-
-// ─────────────────────────────────────────────────────────────
-// HELPERS
-// ─────────────────────────────────────────────────────────────
-
-const db = () => getFirestore();
-
-/**
- * Loads the caller's UserDocument from Firestore.
- * Throws `unauthenticated` if the token is missing, and
- * `permission-denied` if the account is not in an active state.
- */
-async function requireAuthenticatedUser(
-  request: CallableRequest
-): Promise<UserDocument> {
-  if (!request.auth?.uid) {
-    throw new HttpsError(
-      "unauthenticated",
-      "You must be signed in to perform this action."
-    );
-  }
-
-  const uid = request.auth.uid;
-  const snap = await db().collection("users").doc(uid).get();
-
-  if (!snap.exists) {
-    throw new HttpsError(
-      "not-found",
-      "User profile not found. Please complete your registration."
-    );
-  }
-
-  const user = snap.data() as UserDocument;
-
-  // Reject suspended, blocked, or rejected accounts immediately
-  if (
-    user.status === "suspended" ||
-    user.status === "blocked" ||
-    user.status === "rejected"
-  ) {
-    throw new HttpsError(
-      "permission-denied",
-      `Your account is ${user.status}. Please contact EI Freight support.`
-    );
-  }
-
-  return user;
-}
-
-/**
- * Verifies that the caller has one of the accepted roles.
- * Throws `permission-denied` if not.
- */
-function requireRole(user: UserDocument, ...roles: UserDocument["role"][]): void {
-  if (!roles.includes(user.role)) {
-    throw new HttpsError(
-      "permission-denied",
-      `This action requires the role: ${roles.join(" or ")}.`
-    );
-  }
-}
+  DEFAULT_CALLABLE_OPTIONS,
+  requireActiveCaller,
+  requireRole,
+} from "../utils/callable";
 
 // ─────────────────────────────────────────────────────────────
 // CALLABLE: createShipment
@@ -106,17 +46,10 @@ function requireRole(user: UserDocument, ...roles: UserDocument["role"][]): void
  * ```
  */
 export const createShipmentCallable = onCall(
-  {
-    // Enable App Check only after configuring reCAPTCHA Enterprise / App Attest on Web & Mobile
-    enforceAppCheck: false,
-    // Rate limiting: max 10 concurrent invocations per instance
-    maxInstances: 10,
-    // Run in the same region as your Firestore instance
-    region: "europe-west1",
-  },
+  DEFAULT_CALLABLE_OPTIONS,
   async (request: CallableRequest<CreateShipmentPayload>) => {
     // ── 1. Auth guard ────────────────────────────────────────
-    const caller = await requireAuthenticatedUser(request);
+    const caller = await requireActiveCaller(request);
 
     // ── 2. Role guard (clients AND staff/admin can create shipments) ──
     requireRole(caller, "client", "staff", "admin");

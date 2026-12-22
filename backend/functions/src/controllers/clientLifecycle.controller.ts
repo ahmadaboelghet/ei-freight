@@ -4,9 +4,11 @@
  */
 
 import { CallableRequest, HttpsError, onCall } from "firebase-functions/v2/https";
-import { getFirestore } from "firebase-admin/firestore";
-import { UserDocument } from "../models/firestore.types";
 import { clientLifecycleService } from "../services/clientLifecycle.service";
+import {
+  DEFAULT_CALLABLE_OPTIONS,
+  requireActiveCaller,
+} from "../utils/callable";
 import {
   validateAttachCompanyDocument,
   validateCancelClientRequest,
@@ -17,51 +19,8 @@ import {
   validateSelectClientOffer,
 } from "../validators/clientLifecycle.validator";
 
-const CALLABLE_OPTIONS = {
-  enforceAppCheck: false,
-  maxInstances: 10,
-  region: "europe-west1",
-} as const;
-
-async function requireActiveCaller(
-  request: CallableRequest
-): Promise<UserDocument> {
-  if (!request.auth?.uid) {
-    throw new HttpsError(
-      "unauthenticated",
-      "You must be signed in to perform this action."
-    );
-  }
-
-  const snap = await getFirestore()
-    .collection("users")
-    .doc(request.auth.uid)
-    .get();
-
-  if (!snap.exists) {
-    throw new HttpsError(
-      "not-found",
-      "User profile not found. Please complete registration."
-    );
-  }
-
-  const user = snap.data() as UserDocument;
-  if (
-    user.status === "suspended" ||
-    user.status === "blocked" ||
-    user.status === "rejected"
-  ) {
-    throw new HttpsError(
-      "permission-denied",
-      `Account is ${user.status}. Please contact support.`
-    );
-  }
-
-  return user;
-}
-
 export const selectClientOfferCallable = onCall(
-  CALLABLE_OPTIONS,
+  DEFAULT_CALLABLE_OPTIONS,
   async (request: CallableRequest) => {
     const caller = await requireActiveCaller(request);
     const v = validateSelectClientOffer(request.data);
@@ -76,7 +35,7 @@ export const selectClientOfferCallable = onCall(
 );
 
 export const requestOfferClarificationCallable = onCall(
-  CALLABLE_OPTIONS,
+  DEFAULT_CALLABLE_OPTIONS,
   async (request: CallableRequest) => {
     const caller = await requireActiveCaller(request);
     const v = validateRequestClarification(request.data);
@@ -94,7 +53,7 @@ export const requestOfferClarificationCallable = onCall(
 );
 
 export const declineAllOffersCallable = onCall(
-  CALLABLE_OPTIONS,
+  DEFAULT_CALLABLE_OPTIONS,
   async (request: CallableRequest) => {
     const caller = await requireActiveCaller(request);
     const v = validateDeclineAllOffers(request.data);
@@ -109,7 +68,7 @@ export const declineAllOffersCallable = onCall(
 );
 
 export const cancelClientRequestCallable = onCall(
-  CALLABLE_OPTIONS,
+  DEFAULT_CALLABLE_OPTIONS,
   async (request: CallableRequest) => {
     const caller = await requireActiveCaller(request);
     const v = validateCancelClientRequest(request.data);
@@ -127,7 +86,7 @@ export const cancelClientRequestCallable = onCall(
 );
 
 export const respondToCuratedOfferCallable = onCall(
-  CALLABLE_OPTIONS,
+  DEFAULT_CALLABLE_OPTIONS,
   async (request: CallableRequest) => {
     const caller = await requireActiveCaller(request);
     const v = validateRespondToCuratedOffer(request.data);
@@ -145,7 +104,7 @@ export const respondToCuratedOfferCallable = onCall(
 );
 
 export const attachCompanyDocumentCallable = onCall(
-  CALLABLE_OPTIONS,
+  DEFAULT_CALLABLE_OPTIONS,
   async (request: CallableRequest) => {
     const caller = await requireActiveCaller(request);
     const v = validateAttachCompanyDocument(request.data, caller.uid);
@@ -163,7 +122,7 @@ export const attachCompanyDocumentCallable = onCall(
 );
 
 export const markNotificationsReadCallable = onCall(
-  CALLABLE_OPTIONS,
+  DEFAULT_CALLABLE_OPTIONS,
   async (request: CallableRequest) => {
     const caller = await requireActiveCaller(request);
     const v = validateMarkNotificationsRead(request.data);

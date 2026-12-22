@@ -17,46 +17,17 @@ import {
 } from "firebase-functions/v2/https";
 import { userService } from "../services/user.service";
 import {
+  DEFAULT_CALLABLE_OPTIONS,
+  requireAdminOrStaff,
+  requireUid,
+} from "../utils/callable";
+import {
   sanitizeShippingPreferences,
   validateCompleteRegistrationPayload,
   validateReviewAccountPayload,
 } from "../validators/user.validator";
 
-const CALLABLE_OPTIONS = {
-  // Enable App Check only after configuring reCAPTCHA Enterprise / App Attest on Web & Mobile
-  enforceAppCheck: false,
-  maxInstances: 10,
-  region: "europe-west1",
-} as const;
-
-function requireUid(request: CallableRequest): string {
-  if (!request.auth?.uid) {
-    throw new HttpsError(
-      "unauthenticated",
-      "You must be signed in to perform this action."
-    );
-  }
-  return request.auth.uid;
-}
-
-async function requireAdminOrStaff(request: CallableRequest): Promise<string> {
-  const uid = requireUid(request);
-  const tokenRole = request.auth?.token?.role as string | undefined;
-
-  if (tokenRole === "admin" || tokenRole === "staff") {
-    return uid;
-  }
-
-  // Fallback check against Firestore profile in case claims haven't refreshed yet
-  const profile = await userService.getMyProfile(uid);
-  if (profile.role !== "admin" && profile.role !== "staff") {
-    throw new HttpsError(
-      "permission-denied",
-      "Administrator or staff privileges are required."
-    );
-  }
-  return uid;
-}
+const loadUserProfile = (uid: string) => userService.getMyProfile(uid);
 
 /**
  * `registerAccount` — Completes registration for any of the 8 Spider tracks.
@@ -64,7 +35,7 @@ async function requireAdminOrStaff(request: CallableRequest): Promise<string> {
  * Service Providers enter `pending_approval` until reviewed by an Admin.
  */
 export const registerAccountCallable = onCall(
-  CALLABLE_OPTIONS,
+  DEFAULT_CALLABLE_OPTIONS,
   async (request: CallableRequest) => {
     const uid = requireUid(request);
     const authEmail =
@@ -107,9 +78,9 @@ export const registerAccountCallable = onCall(
  * `reviewAccount` — Admin/Staff approves, rejects, or suspends an account.
  */
 export const reviewAccountCallable = onCall(
-  CALLABLE_OPTIONS,
+  DEFAULT_CALLABLE_OPTIONS,
   async (request: CallableRequest) => {
-    const adminUid = await requireAdminOrStaff(request);
+    const adminUid = await requireAdminOrStaff(request, loadUserProfile);
     const validation = validateReviewAccountPayload(request.data);
 
     if (!validation.ok || !validation.data) {
@@ -129,7 +100,7 @@ export const reviewAccountCallable = onCall(
  * `updateShippingPreferences` — Client updates optional shipping preferences.
  */
 export const updateShippingPreferencesCallable = onCall(
-  CALLABLE_OPTIONS,
+  DEFAULT_CALLABLE_OPTIONS,
   async (request: CallableRequest) => {
     const uid = requireUid(request);
     const sanitized = sanitizeShippingPreferences(request.data);
@@ -144,7 +115,7 @@ export const updateShippingPreferencesCallable = onCall(
  * can render the Figma "Account not allowed" state cleanly.
  */
 export const getMyProfileCallable = onCall(
-  CALLABLE_OPTIONS,
+  DEFAULT_CALLABLE_OPTIONS,
   async (request: CallableRequest) => {
     const uid = requireUid(request);
     const user = await userService.getMyProfile(uid);
@@ -169,9 +140,9 @@ export const getMyProfileCallable = onCall(
  * `listPendingProviders` — Admin/Staff queue of providers awaiting review.
  */
 export const listPendingProvidersCallable = onCall(
-  CALLABLE_OPTIONS,
+  DEFAULT_CALLABLE_OPTIONS,
   async (request: CallableRequest) => {
-    await requireAdminOrStaff(request);
+    await requireAdminOrStaff(request, loadUserProfile);
     const rawLimit = (request.data as { limit?: unknown } | undefined)?.limit;
     const limit =
       typeof rawLimit === "number" && rawLimit > 0 && rawLimit <= 100

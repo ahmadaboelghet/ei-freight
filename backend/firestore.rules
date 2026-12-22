@@ -151,12 +151,11 @@ service cloud.firestore {
       allow read: if isAdminOrStaff() || (
         isSignedIn() && resource.data.providerId == request.auth.uid
       );
-      allow create: if isApprovedAccount() &&
-        request.resource.data.providerId == request.auth.uid &&
-        request.resource.data.status == 'pending_admin_review';
+      allow create: if isAdmin();
       allow update: if isAdmin() || (
         isApprovedAccount() &&
         resource.data.providerId == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']) &&
         request.resource.data.status == 'withdrawn'
       );
       allow delete: if isAdmin();
@@ -201,47 +200,11 @@ service cloud.firestore {
       );
 
       allow update: if isAdmin() || (
-        // Operations: tracking dates, Sea B/L status, and Client-Initiated Amendment reviews
+        // Operations: shipment tracking & Sea B/L status updates
+        // (Client-Initiated Amendments execute server-side via `reviewClientAmendment` Cloud Function)
         isOperations() &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'tracking',
-          'amendmentRequest',
-          'amendmentAuditTrail',
-          'amendment',
-          'versionNumber',
-          'versionHistory',
-          'quotes',
-          'origin',
-          'destination',
-          'route',
-          'incoterm',
-          'cargo',
-          'weight',
-          'weightKg',
-          'volumeCbm',
-          'ready',
-          'clientNotes',
-          'updatedAt'
-        ])
-      ) || (
-        // Approved dispatched provider advancing stage to offer on quote submission
-        isApprovedAccount() &&
-        request.auth.uid in resource.data.dispatchedProviders &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'stage', 'status', 'updatedAt'
-        ]) &&
-        request.resource.data.stage == 'offer'
-      ) || (
-        // Client selecting/declining shortlisted offers or submitting amendment request/draft
-        isRfqClient() &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'stage',
-          'status',
-          'selectedQuoteId',
-          'selectedQuote',
-          'quotes',
-          'amendmentRequest',
-          'amendmentAuditTrail',
           'updatedAt'
         ])
       );
@@ -252,21 +215,7 @@ service cloud.firestore {
         allow read: if isAdminOrStaff() || (
           isSignedIn() && resource.data.providerId == request.auth.uid
         );
-        allow create: if isAdmin() || (
-          isApprovedAccount() &&
-          request.resource.data.providerId == request.auth.uid
-        );
-        allow update: if isAdmin() || (
-          isOperations() &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'revisionStatus', 'submittedAgainstVersion', 'updatedAt'
-          ])
-        ) || (
-          isApprovedAccount() &&
-          resource.data.providerId == request.auth.uid &&
-          request.resource.data.providerId == request.auth.uid
-        );
-        allow delete: if isAdmin();
+        allow create, update, delete: if isAdmin();
       }
 
       match /trackingEvents/{eventId} {
@@ -287,19 +236,30 @@ service cloud.firestore {
     }
 
     match /shipments/{shipmentId} {
-      allow read: if isApprovedAccount();
-      allow create, update: if isApprovedAccount();
-      allow delete: if isAdminOrStaff();
+      function isShipmentOwner() {
+        return isSignedIn() && resource.data.clientId == request.auth.uid;
+      }
+
+      allow read: if isAdminOrStaff() || isShipmentOwner();
+      allow create, update, delete: if isAdmin();
 
       match /trackingEvents/{eventId} {
-        allow read: if isApprovedAccount();
-        allow create, update: if isApprovedAccount();
-        allow delete: if isAdminOrStaff();
+        allow read: if isAdminOrStaff() || (
+          isSignedIn() &&
+          get(/databases/$(database)/documents/shipments/$(shipmentId)).data.clientId == request.auth.uid
+        );
+        allow write: if isAdminOrStaff();
       }
 
       match /clarifications/{clarificationId} {
-        allow read: if isApprovedAccount();
-        allow create: if isApprovedAccount();
+        allow read: if isAdminOrStaff() || (
+          isSignedIn() &&
+          get(/databases/$(database)/documents/shipments/$(shipmentId)).data.clientId == request.auth.uid
+        );
+        allow create: if isAdminOrStaff() || (
+          isApprovedAccount() &&
+          get(/databases/$(database)/documents/shipments/$(shipmentId)).data.clientId == request.auth.uid
+        );
         allow update, delete: if isAdminOrStaff();
       }
     }

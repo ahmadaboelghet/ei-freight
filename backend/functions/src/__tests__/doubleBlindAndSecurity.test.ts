@@ -236,24 +236,43 @@ describe("Firestore & Storage Security Rules Policy Invariants", () => {
     expect(notifBlock).toContain("hasOnly(['read', 'readAt'])");
   });
 
-  it("enforces Double-Blind separation between /rfqs, /providerRfqs, and /rfqs/{id}/quotes", () => {
+  it("enforces Double-Blind separation and server-only mutations across /rfqs, /quotes, /shipments, and /provider_offers", () => {
     expect(firestoreRules).toContain("match /providerRfqs/{rfqId}");
 
     const rfqBlock =
       firestoreRules.split("match /rfqs/{rfqId}")[1]?.split("match /quotes/{quoteId}")[0] || "";
+    const rfqUpdateBlock =
+      rfqBlock.split("allow update:")[1]?.split("allow delete:")[0] || "";
     // Providers must NOT have direct read or update access to /rfqs/{rfqId}
     expect(rfqBlock).not.toContain("isDispatchedProvider");
     expect(rfqBlock).toContain("allow read: if isAdminOrStaff() || isRfqClient();");
-    expect(rfqBlock).toContain("allow update: if isAdmin()");
-    expect(rfqBlock).toContain("isOperations()");
-    expect(rfqBlock).toContain("'amendmentRequest'");
+    expect(rfqUpdateBlock).toContain("isAdmin()");
+    expect(rfqUpdateBlock).toContain("isOperations()");
+    expect(rfqUpdateBlock).toContain("'tracking'");
+    expect(rfqUpdateBlock).toContain("'updatedAt'");
+    expect(rfqUpdateBlock).not.toContain("'amendmentRequest'");
+    expect(rfqUpdateBlock).not.toContain("isRfqClient()");
+    expect(rfqUpdateBlock).not.toContain("dispatchedProviders");
     expect(rfqBlock).toContain("allow delete: if isAdmin();");
 
     const quotesSubBlock =
       firestoreRules.split("match /quotes/{quoteId}")[1]?.split("match /trackingEvents")[0] || "";
-    // Clients must NOT have read access to raw /rfqs/{rfqId}/quotes/{quoteId}
+    // Clients must NOT have read access to raw /rfqs/{rfqId}/quotes/{quoteId}, and writes are Admin/server-only
     expect(quotesSubBlock).not.toContain(".data.client == request.auth.uid");
     expect(quotesSubBlock).toContain("resource.data.providerId == request.auth.uid");
+    expect(quotesSubBlock).toContain("allow create, update, delete: if isAdmin();");
+
+    const shipmentsBlock =
+      firestoreRules.split("match /shipments/{shipmentId}")[1]?.split("match /curatedOffers")[0] || "";
+    expect(shipmentsBlock).toContain("resource.data.clientId == request.auth.uid");
+    expect(shipmentsBlock).toContain("allow read: if isAdminOrStaff() || isShipmentOwner();");
+    expect(shipmentsBlock).toContain("allow create, update, delete: if isAdmin();");
+    expect(shipmentsBlock).not.toContain("allow read: if isApprovedAccount();");
+
+    const providerOffersBlock =
+      firestoreRules.split("match /provider_offers/{offerId}")[1]?.split("match /providerRfqs")[0] || "";
+    expect(providerOffersBlock).toContain("allow create: if isAdmin();");
+    expect(providerOffersBlock).toContain("hasOnly(['status', 'updatedAt'])");
   });
 
   it("permits provider capability document uploads in storage.rules", () => {

@@ -12,6 +12,10 @@ import {
   query,
   where,
   limit,
+  type DocumentData,
+  type FirestoreError,
+  type QueryDocumentSnapshot,
+  type QuerySnapshot,
 } from "firebase/firestore";
 import { auth, db } from "../../config/firebase";
 import { RfqRecord, RfqQuote, ProactiveOfferRecord } from "../../types/domain";
@@ -637,15 +641,17 @@ export function subscribeToCountries(callback: (countries: MasterCountry[]) => v
   try {
     const unsub = onSnapshot(
       collection(db, "countries"),
-      (snapshot: any) => {
+      (snapshot: QuerySnapshot<DocumentData>) => {
         if (snapshot.empty) {
           callback(DEFAULT_COUNTRIES);
         } else {
-          const list = snapshot.docs.map((d: any) => d.data() as MasterCountry);
+          const list = snapshot.docs.map(
+            (d: QueryDocumentSnapshot<DocumentData>) => d.data() as MasterCountry
+          );
           callback(list.length ? list : DEFAULT_COUNTRIES);
         }
       },
-      (err: any) => {
+      (err: FirestoreError) => {
         console.warn("[subscribeToCountries] Firestore error, using defaults:", err);
         callback(DEFAULT_COUNTRIES);
       }
@@ -665,15 +671,17 @@ export function subscribeToLocations(callback: (locations: MasterLocation[]) => 
   try {
     const unsub = onSnapshot(
       collection(db, "locations"),
-      (snapshot: any) => {
+      (snapshot: QuerySnapshot<DocumentData>) => {
         if (snapshot.empty) {
           callback(DEFAULT_LOCATIONS);
         } else {
-          const list = snapshot.docs.map((d: any) => d.data() as MasterLocation);
+          const list = snapshot.docs.map(
+            (d: QueryDocumentSnapshot<DocumentData>) => d.data() as MasterLocation
+          );
           callback(list.length ? list : DEFAULT_LOCATIONS);
         }
       },
-      (err: any) => {
+      (err: FirestoreError) => {
         console.warn("[subscribeToLocations] Firestore error, using defaults:", err);
         callback(DEFAULT_LOCATIONS);
       }

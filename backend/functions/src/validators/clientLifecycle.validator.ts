@@ -260,7 +260,13 @@ export function validateAttachCompanyDocument(
 
   const storagePath = asNonEmptyString(body.storagePath, 500);
   const expectedPrefix = `users/${callerUid}/documents/`;
-  if (!storagePath || !storagePath.startsWith(expectedPrefix)) {
+  if (
+    !storagePath ||
+    !storagePath.startsWith(expectedPrefix) ||
+    storagePath.length <= expectedPrefix.length ||
+    storagePath.includes("..") ||
+    storagePath.includes("\\")
+  ) {
     errors.storagePath = "storagePath must be inside the caller's documents folder.";
   }
 

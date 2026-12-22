@@ -60,19 +60,3 @@ export {
   submitClientAmendmentCallable as submitClientAmendment,
   reviewClientAmendmentCallable as reviewClientAmendment,
 } from "./controllers/amendmentLifecycle.controller";
-
-// ─────────────────────────────────────────────────────────────
-// PLACEHOLDER EXPORTS (to be implemented in Step 2+)
-// ─────────────────────────────────────────────────────────────
-// export { submitShipment }        from "./controllers/shipment.controller";
-// export { getShipment }           from "./controllers/shipment.controller";
-// export { listShipments }         from "./controllers/shipment.controller";
-// export { transitionShipment }    from "./controllers/shipment.controller";
-// export { dispatchToProviders }   from "./controllers/shipment.controller";
-// export { submitOffer }           from "./controllers/offer.controller";
-// export { sendOfferBatch }        from "./controllers/offer.controller";
-// export { selectQuote }           from "./controllers/offer.controller";
-// export { createUser }            from "./controllers/user.controller";
-// export { approveAccount }        from "./controllers/user.controller";
-// export { listNotifications }     from "./controllers/notification.controller";
-// export { markNotificationRead }  from "./controllers/notification.controller";

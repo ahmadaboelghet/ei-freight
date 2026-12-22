@@ -11,6 +11,7 @@
 import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
 import { StoredDocumentRef, UserDocument } from "../models/firestore.types";
+import { writeAuditLog, writeServerNotification } from "../utils/firestore";
 import {
   AttachCompanyDocumentInput,
   CancelClientRequestInput,
@@ -55,51 +56,6 @@ function assertRfqOwnership(rfq: RfqDoc, caller: UserDocument): void {
       "You do not have permission to modify this freight request."
     );
   }
-}
-
-async function appendAuditLog(params: {
-  action: string;
-  actorUid: string;
-  actorRole: string;
-  entityType: string;
-  entityId: string;
-  details?: Record<string, unknown>;
-}): Promise<void> {
-  await db()
-    .collection("auditLog")
-    .add({
-      action: params.action,
-      actorUid: params.actorUid,
-      actorRole: params.actorRole,
-      entityType: params.entityType,
-      entityId: params.entityId,
-      details: params.details ?? {},
-      createdAt: FieldValue.serverTimestamp(),
-    });
-}
-
-async function createNotification(params: {
-  recipientUid: string;
-  titleEn: string;
-  titleAr: string;
-  bodyEn: string;
-  bodyAr: string;
-  type: string;
-  entityId: string;
-}): Promise<void> {
-  await db()
-    .collection("notifications")
-    .add({
-      recipientUid: params.recipientUid,
-      title: params.titleEn,
-      titleAr: params.titleAr,
-      body: params.bodyEn,
-      bodyAr: params.bodyAr,
-      type: params.type,
-      entityId: params.entityId,
-      read: false,
-      createdAt: FieldValue.serverTimestamp(),
-    });
 }
 
 export const clientLifecycleService = {
@@ -182,38 +138,41 @@ export const clientLifecycleService = {
     });
 
     await Promise.all([
-      createNotification({
+      writeServerNotification({
         recipientUid: caller.uid,
-        titleEn: `Offer confirmed for ${input.rfqId}`,
+        recipientRole: "client",
+        title: `Offer confirmed for ${input.rfqId}`,
         titleAr: `تم تأكيد العرض للطلب ${input.rfqId}`,
-        bodyEn: "Our brokerage team has received your selection and will initiate booking.",
+        body: "Our brokerage team has received your selection and will initiate booking.",
         bodyAr: "استلم فريق الوساطة اختيارك وسيبدأ إجراءات الحجز فورًا.",
         type: "offer_selected",
         entityId: input.rfqId,
       }),
       ...(winningProviderId && winningProviderId !== "internal" && winningProviderId !== "blinded"
         ? [
-            createNotification({
+            writeServerNotification({
               recipientUid: winningProviderId,
-              titleEn: "Your offer was selected!",
+              recipientRole: "provider",
+              title: "Your offer was selected!",
               titleAr: "تم اختيار عرضك!",
-              bodyEn: `Your offer for ${input.rfqId} has been awarded. You can now update shipment dates and B/L status.`,
+              body: `Your offer for ${input.rfqId} has been awarded. You can now update shipment dates and B/L status.`,
               bodyAr: `تمت ترسية الطلب ${input.rfqId} على عرضك. يمكنك الآن تحديث تواريخ الشحنة وحالة البوليصة.`,
               type: "offer_selected",
               entityId: input.rfqId,
             }),
           ]
         : []),
-      createNotification({
+      writeServerNotification({
         recipientUid: "role:admin",
-        titleEn: "Client awarded a quotation",
+        recipientRole: "admin",
+        title: "Client awarded a quotation",
         titleAr: "قام العميل بترسية عرض سعر",
-        bodyEn: `${clientCompanyName} awarded ${winningCompanyName || input.quoteId} on ${input.rfqId}.`,
+        body: `${clientCompanyName} awarded ${winningCompanyName || input.quoteId} on ${input.rfqId}.`,
         bodyAr: `اختار ${clientCompanyName} عرض ${winningCompanyName || input.quoteId} للطلب ${input.rfqId}.`,
         type: "client_awarded_quote",
         entityId: input.rfqId,
       }),
-      appendAuditLog({
+      writeAuditLog({
         action: "client.select_offer",
         actorUid: caller.uid,
         actorRole: caller.role,
@@ -267,16 +226,17 @@ export const clientLifecycleService = {
     await batch.commit();
 
     await Promise.all([
-      createNotification({
+      writeServerNotification({
         recipientUid: caller.uid,
-        titleEn: `Clarification sent for ${input.rfqId}`,
+        recipientRole: "client",
+        title: `Clarification sent for ${input.rfqId}`,
         titleAr: `تم إرسال استفسارك للطلب ${input.rfqId}`,
-        bodyEn: "Our team received your question and will reply shortly.",
+        body: "Our team received your question and will reply shortly.",
         bodyAr: "استلم فريقنا سؤالك وسيرد عليك قريبًا.",
         type: "clarification_sent",
         entityId: input.rfqId,
       }),
-      appendAuditLog({
+      writeAuditLog({
         action: "client.request_clarification",
         actorUid: caller.uid,
         actorRole: caller.role,
@@ -318,16 +278,17 @@ export const clientLifecycleService = {
     });
 
     await Promise.all([
-      createNotification({
+      writeServerNotification({
         recipientUid: caller.uid,
-        titleEn: `Offers declined for ${input.rfqId}`,
+        recipientRole: "client",
+        title: `Offers declined for ${input.rfqId}`,
         titleAr: `تم رفض العروض للطلب ${input.rfqId}`,
-        bodyEn: "We notified our brokerage team to review alternative options if needed.",
+        body: "We notified our brokerage team to review alternative options if needed.",
         bodyAr: "أبلغنا فريق الوساطة لمراجعة خيارات بديلة عند الحاجة.",
         type: "offers_declined",
         entityId: input.rfqId,
       }),
-      appendAuditLog({
+      writeAuditLog({
         action: "client.decline_all_offers",
         actorUid: caller.uid,
         actorRole: caller.role,
@@ -389,16 +350,17 @@ export const clientLifecycleService = {
     });
 
     await Promise.all([
-      createNotification({
+      writeServerNotification({
         recipientUid: caller.uid,
-        titleEn: `Request ${input.rfqId} cancelled`,
+        recipientRole: "client",
+        title: `Request ${input.rfqId} cancelled`,
         titleAr: `تم إلغاء الطلب ${input.rfqId}`,
-        bodyEn: "Your freight request has been moved to History.",
+        body: "Your freight request has been moved to History.",
         bodyAr: "تم نقل طلب الشحن الخاص بك إلى السجل.",
         type: "request_cancelled",
         entityId: input.rfqId,
       }),
-      appendAuditLog({
+      writeAuditLog({
         action: "client.cancel_request",
         actorUid: caller.uid,
         actorRole: caller.role,
@@ -453,11 +415,12 @@ export const clientLifecycleService = {
     await batch.commit();
 
     if (input.action === "interested") {
-      await createNotification({
+      await writeServerNotification({
         recipientUid: caller.uid,
-        titleEn: "Offer interest sent",
+        recipientRole: "client",
+        title: "Offer interest sent",
         titleAr: "تم إرسال اهتمامك بالعرض",
-        bodyEn: input.routeSummary
+        body: input.routeSummary
           ? `Our team will reach out regarding ${input.routeSummary}.`
           : "Our team will reach out shortly to confirm details.",
         bodyAr: input.routeSummary
@@ -468,7 +431,7 @@ export const clientLifecycleService = {
       });
     }
 
-    await appendAuditLog({
+    await writeAuditLog({
       action: `client.curated_offer_${input.action}`,
       actorUid: caller.uid,
       actorRole: caller.role,
@@ -514,7 +477,7 @@ export const clientLifecycleService = {
         "meta.updatedBy": caller.uid,
       });
 
-    await appendAuditLog({
+    await writeAuditLog({
       action: "client.attach_company_document",
       actorUid: caller.uid,
       actorRole: caller.role,
