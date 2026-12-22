@@ -3,7 +3,7 @@ import { RfqRecord } from "../../../types/domain";
 import { ProviderProfile } from "../../../services/rfqService";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { AdminSubHeaderBar } from "../../../components/layout/AdminGlassShell";
-import { IconFileText } from "../../../components/ui/Icons";
+import { VerificationDocumentsCard } from "../admin/VerificationDocumentsCard";
 import {
   OPS_GLASS_CARD_STYLE,
   OpsBanner,
@@ -294,25 +294,14 @@ export function OperationsProvidersReadOnlyView({
                 </p>
               </div>
 
-              <div
-                style={OPS_GLASS_CARD_STYLE}
-                className="backdrop-blur-[10px] border border-[#fffffff2] rounded-[14px] p-6 shadow-[2px_8px_22px_0px_#0a1f3d14] space-y-3"
-              >
-                <h2 className="text-[16px] font-bold text-[#061426]">
-                  {t("Verification documents", "مستندات التحقق")}
-                </h2>
-                <div className="flex items-center gap-3 p-3 rounded-[8px] bg-white border border-[#d0d9e6]">
-                  <IconFileText className="w-5 h-5 text-[#0050c4] shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-[14px] font-bold text-[#061426] truncate">
-                      {t("Commercial registration", "السجل التجاري")}
-                    </p>
-                    <p className="text-[12px] font-semibold text-[#4e5e75]">
-                      CR_{selectedProvider.company.replace(/\s+/g, "")}.pdf · PDF
-                    </p>
-                  </div>
-                </div>
-              </div>
+              <VerificationDocumentsCard
+                role="provider"
+                accountId={selectedProvider.id}
+                documents={selectedProvider.documents}
+                verificationDocs={selectedProvider.verificationDocs}
+                variant="compact"
+                allowAdminUpload={false}
+              />
             </div>
           </div>
         </div>

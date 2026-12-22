@@ -1531,6 +1531,7 @@ export async function updateAccountKycStatus(
   if (
     !isSeededId &&
     (newStatus === "approved" ||
+      newStatus === "rejected" ||
       newStatus === "suspended" ||
       newStatus === "blocked")
   ) {

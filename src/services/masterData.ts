@@ -12,11 +12,17 @@ import { UserStatus } from "../types/domain";
 
 export interface VerificationDocRecord {
   id: string;
+  key?: string;
   titleEn: string;
   titleAr: string;
   fileName: string;
   meta?: string;
   url?: string;
+  storagePath?: string;
+  fileSizeBytes?: number;
+  contentType?: string;
+  uploadedAtIso?: string;
+  required?: boolean;
 }
 
 export interface ClientProfile {
@@ -25,7 +31,9 @@ export interface ClientProfile {
   company: string;
   email: string;
   phone: string;
-  clientType: "personal" | "business";
+  whatsapp?: string;
+  jobTitle?: string;
+  clientType: "personal" | "freelancer" | "business";
   industry: string;
   status: UserStatus;
   used: number;
@@ -33,6 +41,9 @@ export interface ClientProfile {
   limitEnabled: boolean;
   country?: string;
   createdAt?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  rejectionReason?: string;
   assistedUsed?: number;
   assistedLimit?: number;
   documents?: Record<string, any>;
@@ -45,7 +56,10 @@ export interface ProviderProfile {
   company: string;
   email: string;
   phone: string;
+  whatsapp?: string;
+  jobTitle?: string;
   classification: "carrier" | "freight_forwarder" | "agent" | "nvocc" | "consolidator";
+  operationScopes?: string[];
   modes: ("sea" | "air" | "road" | "multimodal")[];
   countries: string[];
   docs: string;
@@ -53,6 +67,9 @@ export interface ProviderProfile {
   rating: number;
   country?: string;
   createdAt?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  rejectionReason?: string;
   capabilities?: Record<string, any>;
   capabilitiesPendingApproval?: boolean;
   adminLimitedCountries?: string[];

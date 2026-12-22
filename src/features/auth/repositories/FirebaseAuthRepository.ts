@@ -199,6 +199,7 @@ export class FirebaseAuthRepository implements IAuthRepository {
           fileName: string;
           fileSizeBytes: number;
           storagePath: string;
+          downloadUrl?: string;
           contentType?: string;
           uploadedAtIso: string;
         }
@@ -208,23 +209,32 @@ export class FirebaseAuthRepository implements IAuthRepository {
       const hasFileUploads = docEntries.some(([, meta]) => Boolean(meta?.file));
 
       if (hasFileUploads) {
-        const [{ ref, uploadBytes }, { storage }] = await Promise.all([
-          import("firebase/storage"),
-          import("../../../config/firebase"),
-        ]);
+        const [{ getDownloadURL, ref, uploadBytes }, { storage }] =
+          await Promise.all([
+            import("firebase/storage"),
+            import("../../../config/firebase"),
+          ]);
 
         for (const [docKey, meta] of docEntries) {
           if (!meta) continue;
-          const storagePath = `users/${uid}/documents/${docKey}_${Date.now()}_${sanitizeFileName(
-            meta.fileName
-          )}`;
+          if (!meta.file && !meta.storagePath) continue;
 
+          const storagePath = meta.file
+            ? `users/${uid}/documents/${docKey}_${Date.now()}_${sanitizeFileName(
+                meta.fileName
+              )}`
+            : (meta.storagePath as string);
+
+          let downloadUrl: string | undefined;
           if (meta.file) {
             const storageRef = ref(storage, storagePath);
             await uploadBytes(storageRef, meta.file, {
               contentType:
                 meta.contentType || meta.file.type || "application/pdf",
             });
+            downloadUrl = await getDownloadURL(storageRef).catch(
+              () => undefined
+            );
           }
 
           uploadedDocuments[docKey] = {
@@ -232,21 +242,19 @@ export class FirebaseAuthRepository implements IAuthRepository {
             fileName: meta.fileName,
             fileSizeBytes: meta.fileSizeBytes,
             storagePath,
+            ...(downloadUrl ? { downloadUrl } : {}),
             contentType: meta.contentType,
             uploadedAtIso: meta.uploadedAtIso,
           };
         }
       } else {
         for (const [docKey, meta] of docEntries) {
-          if (!meta) continue;
-          const storagePath = `users/${uid}/documents/${docKey}_${Date.now()}_${sanitizeFileName(
-            meta.fileName
-          )}`;
+          if (!meta || !meta.storagePath) continue;
           uploadedDocuments[docKey] = {
             key: docKey,
             fileName: meta.fileName,
             fileSizeBytes: meta.fileSizeBytes,
-            storagePath,
+            storagePath: meta.storagePath,
             contentType: meta.contentType,
             uploadedAtIso: meta.uploadedAtIso,
           };

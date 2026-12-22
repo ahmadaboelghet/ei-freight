@@ -4,7 +4,7 @@ import { RfqRecord, UserStatus } from "../../../types/domain";
 import { ProviderProfile } from "../../../services/rfqService";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { AdminSubHeaderBar } from "../../../components/layout/AdminGlassShell";
-import { IconFileText } from "../../../components/ui/Icons";
+import { VerificationDocumentsCard } from "./VerificationDocumentsCard";
 
 interface AdminProvidersTabProps {
   providers: ProviderProfile[];
@@ -441,33 +441,14 @@ export function AdminProvidersTab({
                 )}
               </div>
 
-              <div className="rounded-[16px] bg-white/95 border border-white shadow-[0_4px_20px_rgba(6,20,38,0.05)] p-5 space-y-3">
-                <h2 className="text-[15px] font-extrabold text-[#061426]">
-                  {t("Verification documents", "مستندات التحقق")}
-                </h2>
-                <div className="space-y-2 text-[12px]">
-                  {[
-                    t("Commercial registration", "السجل التجاري"),
-                    t("Tax card", "البطاقة الضريبية"),
-                    t("Signed Agreement", "الاتفاقية الموقعة"),
-                  ].map((docLabel) => (
-                    <div
-                      key={docLabel}
-                      className="rounded-[10px] border border-[#e5ecf5] px-3 py-2.5 flex items-center justify-between"
-                    >
-                      <div className="flex items-center gap-2">
-                        <IconFileText className="w-4 h-4 text-[#475569]" />
-                        <span className="font-bold text-[#061426]">
-                          {docLabel}
-                        </span>
-                      </div>
-                      <span className="text-[11.5px] font-bold text-[#0062e6]">
-                        {t("View", "عرض")}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <VerificationDocumentsCard
+                role="provider"
+                accountId={selectedProvider.id}
+                documents={selectedProvider.documents}
+                verificationDocs={selectedProvider.verificationDocs}
+                variant="compact"
+                allowAdminUpload
+              />
             </div>
           </div>
         </div>

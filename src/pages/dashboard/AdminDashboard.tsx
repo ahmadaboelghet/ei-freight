@@ -2197,13 +2197,19 @@ export function AdminDashboard() {
             await updateAccountKycStatus("clients", id, "approved");
           }}
           onRejectClient={async (id, reason) => {
-            await updateAccountKycStatus("clients", id, "blocked", reason);
+            await updateAccountKycStatus("clients", id, "rejected", reason);
+          }}
+          onSuspendClient={async (id) => {
+            await updateAccountKycStatus("clients", id, "suspended");
           }}
           onApproveProvider={async (id) => {
             await updateAccountKycStatus("providers", id, "approved");
           }}
           onRejectProvider={async (id, reason) => {
-            await updateAccountKycStatus("providers", id, "blocked", reason);
+            await updateAccountKycStatus("providers", id, "rejected", reason);
+          }}
+          onSuspendProvider={async (id) => {
+            await updateAccountKycStatus("providers", id, "suspended");
           }}
           onRequestMoreInfo={async (role, id, msg) => {
             await requestAccountMoreInfo(role, id, msg);

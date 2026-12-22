@@ -14,6 +14,7 @@ export type UserStatus =
   | "incomplete"
   | "pending_approval"
   | "approved"
+  | "rejected"
   | "suspended"
   | "blocked";
 export type ClientType = "personal" | "business";
