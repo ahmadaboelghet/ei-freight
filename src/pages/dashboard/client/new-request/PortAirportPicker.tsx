@@ -1,65 +1,82 @@
 /**
  * @file src/pages/dashboard/client/new-request/PortAirportPicker.tsx
- * @description Searchable Seaport / Airport / City combobox backed by the 3-layer
- *              `portAirportService` (instant bilingual Master/Curated hubs + live global
- *              UN/LOCODE Seaports & IATA Airports API).
- *              Supports single or multi-select acceptable ports/airports (up to `maxSelections`)
- *              plus free-text custom location fallback, styled cleanly to match the Figma form.
+ * @description Controlled searchable Seaport / Airport / City combobox backed by
+ *              `portAirportService` (instant bilingual hubs + live global UN/LOCODE & IATA API).
+ *              Supports single or multi-select across one or multiple allowed location types
+ *              (e.g. Road arrival: ["city", "port", "airport"], Road departure: ["city", "port"])
+ *              and preserves exact selection order (`selectedLocations[0]` drives Export hub checks).
  */
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLanguage } from "../../../../contexts/LanguageContext";
 import {
   fetchLocationsForCountry,
-  formatTradeLocationLabel,
   getInstantLocationsForCountry,
   TradeLocation,
   TradeLocationType,
 } from "../../../../services/portAirportService";
+import { SelectedTradeLocation } from "./newRequestFormLogic";
 
 interface PortAirportPickerProps {
   countryCode: string;
   countryEnName?: string;
-  locationType: TradeLocationType;
-  value: string; // Comma-separated selected locations for clean compatibility
-  onChange: (nextValue: string, selectedCodes?: string[]) => void;
+  locationTypes: TradeLocationType | TradeLocationType[];
+  selectedLocations: SelectedTradeLocation[];
+  onChangeLocations: (next: SelectedTradeLocation[]) => void;
   placeholder: string;
   hasError?: boolean;
   multiSelect?: boolean;
   maxSelections?: number;
+  disabled?: boolean;
+  highlightFirstAsHubRule?: boolean;
+}
+
+function toSelected(loc: TradeLocation): SelectedTradeLocation {
+  return {
+    id: loc.id,
+    code: loc.code || loc.id,
+    nameEn: loc.nameEn,
+    nameAr: loc.nameAr || loc.nameEn,
+    type: loc.type,
+    countryCode: loc.countryCode,
+  };
+}
+
+function isSameLocation(a: SelectedTradeLocation, b: TradeLocation | SelectedTradeLocation): boolean {
+  if (a.id && b.id && a.id === b.id) return true;
+  if (a.code && b.code && a.code.length >= 3 && a.code.toUpperCase() === b.code.toUpperCase()) {
+    return true;
+  }
+  return a.nameEn.toLowerCase() === b.nameEn.toLowerCase() && a.type === b.type;
 }
 
 export function PortAirportPicker({
   countryCode,
   countryEnName,
-  locationType,
-  value,
-  onChange,
+  locationTypes,
+  selectedLocations,
+  onChangeLocations,
   placeholder,
   hasError = false,
   multiSelect = true,
-  maxSelections = 3,
+  maxSelections = 10,
+  disabled = false,
+  highlightFirstAsHubRule = false,
 }: PortAirportPickerProps) {
   const { isArabic, t } = useLanguage();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [options, setOptions] = useState<TradeLocation[]>(() =>
-    getInstantLocationsForCountry(countryCode, locationType)
-  );
+  const [options, setOptions] = useState<TradeLocation[]>([]);
   const [loadingRemote, setLoadingRemote] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Parse selected items from comma-separated value
-  const selectedLabels = useMemo(
-    () =>
-      value
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean),
-    [value]
+  const typesKey = Array.isArray(locationTypes) ? locationTypes.join(",") : locationTypes;
+  const typesList = useMemo<TradeLocationType[]>(
+    () => (Array.isArray(locationTypes) ? locationTypes : [locationTypes]),
+    [typesKey]
   );
 
-  // Load instant bilingual hubs + live global API seaports/airports when country or type changes
+  // Merge instant + remote locations for every allowed location type
   useEffect(() => {
     let cancelled = false;
     if (!countryCode) {
@@ -67,14 +84,32 @@ export function PortAirportPicker({
       return;
     }
 
-    const instant = getInstantLocationsForCountry(countryCode, locationType);
+    const mergeUnique = (lists: TradeLocation[][]): TradeLocation[] => {
+      const seen = new Set<string>();
+      const out: TradeLocation[] = [];
+      for (const list of lists) {
+        for (const loc of list) {
+          const key = `${loc.type}:${(loc.code || loc.id).toUpperCase()}:${loc.nameEn.toLowerCase()}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          out.push(loc);
+        }
+      }
+      return out;
+    };
+
+    const instant = mergeUnique(
+      typesList.map((lt) => getInstantLocationsForCountry(countryCode, lt))
+    );
     setOptions(instant);
     setLoadingRemote(true);
 
-    fetchLocationsForCountry(countryCode, locationType, countryEnName)
-      .then((all) => {
+    Promise.all(
+      typesList.map((lt) => fetchLocationsForCountry(countryCode, lt, countryEnName))
+    )
+      .then((results) => {
         if (!cancelled) {
-          setOptions(all);
+          setOptions(mergeUnique(results));
         }
       })
       .finally(() => {
@@ -84,7 +119,7 @@ export function PortAirportPicker({
     return () => {
       cancelled = true;
     };
-  }, [countryCode, countryEnName, locationType]);
+  }, [countryCode, countryEnName, typesKey]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -99,133 +134,145 @@ export function PortAirportPicker({
 
   const filteredOptions = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return options.slice(0, 60);
+    const rawQ = query.trim();
+    if (!q) return options.slice(0, 75);
     return options
       .filter(
         (loc) =>
           loc.nameEn.toLowerCase().includes(q) ||
-          loc.nameAr.includes(query.trim()) ||
-          loc.code.toLowerCase().includes(q)
+          loc.nameAr.includes(rawQ) ||
+          loc.code.toLowerCase().includes(q) ||
+          loc.type.toLowerCase().includes(q)
       )
-      .slice(0, 60);
+      .slice(0, 75);
   }, [options, query]);
 
-  const emitSelection = (labels: string[]) => {
-    const matchedCodes = labels
-      .map((lbl) => {
-        const found = options.find(
-          (o) =>
-            formatTradeLocationLabel(o, false) === lbl ||
-            formatTradeLocationLabel(o, true) === lbl ||
-            o.nameEn === lbl ||
-            o.nameAr === lbl
-        );
-        return found?.code || found?.id || "";
-      })
-      .filter(Boolean);
-    onChange(labels.join(", "), matchedCodes);
-  };
-
   const handleToggleOption = (loc: TradeLocation) => {
-    const label = formatTradeLocationLabel(loc, isArabic);
-    const altLabel = formatTradeLocationLabel(loc, !isArabic);
-
     if (!multiSelect) {
-      emitSelection([label]);
+      onChangeLocations([toSelected(loc)]);
       setQuery("");
       setOpen(false);
       return;
     }
 
-    const exists = selectedLabels.some(
-      (s) => s === label || s === altLabel || s === loc.nameEn || s === loc.nameAr
-    );
+    const exists = selectedLocations.some((s) => isSameLocation(s, loc));
     if (exists) {
-      emitSelection(
-        selectedLabels.filter(
-          (s) => s !== label && s !== altLabel && s !== loc.nameEn && s !== loc.nameAr
-        )
-      );
-    } else if (selectedLabels.length < maxSelections) {
-      emitSelection([...selectedLabels, label]);
+      onChangeLocations(selectedLocations.filter((s) => !isSameLocation(s, loc)));
+    } else if (selectedLocations.length < maxSelections) {
+      onChangeLocations([...selectedLocations, toSelected(loc)]);
       setQuery("");
     }
   };
 
-  const handleAddCustom = () => {
-    const trimmed = query.trim();
-    if (!trimmed) return;
-    if (!multiSelect) {
-      emitSelection([trimmed]);
-    } else if (!selectedLabels.includes(trimmed) && selectedLabels.length < maxSelections) {
-      emitSelection([...selectedLabels, trimmed]);
+  const handleRemoveChip = (target: SelectedTradeLocation) => {
+    onChangeLocations(selectedLocations.filter((s) => !isSameLocation(s, target)));
+  };
+
+  const getTypeBadge = (locType: TradeLocationType) => {
+    if (locType === "airport") {
+      return {
+        label: t("Airport", "مطار"),
+        cls: "bg-indigo-50 text-indigo-700 border-indigo-200",
+      };
     }
-    setQuery("");
-    setOpen(false);
+    if (locType === "city") {
+      return {
+        label: t("City", "مدينة"),
+        cls: "bg-amber-50 text-amber-800 border-amber-200",
+      };
+    }
+    return {
+      label: t("Port", "ميناء"),
+      cls: "bg-sky-50 text-sky-800 border-sky-200",
+    };
   };
 
-  const handleRemoveChip = (lbl: string) => {
-    emitSelection(selectedLabels.filter((s) => s !== lbl));
-  };
+  const singleDisplayValue =
+    !multiSelect && selectedLocations[0]
+      ? `${isArabic ? selectedLocations[0].nameAr : selectedLocations[0].nameEn}${
+          selectedLocations[0].code && selectedLocations[0].type !== "city"
+            ? ` (${selectedLocations[0].code})`
+            : ""
+        }`
+      : "";
 
-  const typeLabel =
-    locationType === "airport"
-      ? t("airports", "مطارات")
-      : locationType === "city"
-      ? t("cities", "مدن")
-      : t("seaports", "موانئ بحرية");
+  const headerTypeSummary = typesList
+    .map((lt) =>
+      lt === "airport"
+        ? t("airports", "مطارات")
+        : lt === "city"
+        ? t("cities", "مدن")
+        : t("seaports", "موانئ")
+    )
+    .join(" / ");
+
+  const showTypeBadge = typesList.length > 1;
 
   return (
     <div ref={containerRef} className="relative w-full">
-      {/* Main Input */}
       <div className="relative">
         <input
           type="text"
-          value={open ? query : multiSelect ? "" : value}
+          disabled={disabled || !countryCode}
+          value={open ? query : multiSelect ? "" : singleDisplayValue}
           onFocus={() => {
-            setOpen(true);
-            if (!multiSelect) setQuery(value);
+            if (!disabled && countryCode) {
+              setOpen(true);
+              if (!multiSelect) setQuery("");
+            }
           }}
           onChange={(e) => {
             setQuery(e.target.value);
             if (!open) setOpen(true);
-            if (!multiSelect) {
-              onChange(e.target.value);
-            }
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && query.trim()) {
+            if (e.key === "Enter" && query.trim() && filteredOptions.length > 0) {
               e.preventDefault();
-              if (filteredOptions.length === 1) {
-                handleToggleOption(filteredOptions[0]);
-              } else {
-                handleAddCustom();
-              }
+              handleToggleOption(filteredOptions[0]);
+            }
+            if (e.key === "Escape") {
+              setOpen(false);
             }
           }}
           placeholder={
-            multiSelect && selectedLabels.length > 0
-              ? selectedLabels.length >= maxSelections
+            !countryCode
+              ? t("Select a country first", "اختر الدولة أولاً")
+              : multiSelect && selectedLocations.length > 0
+              ? selectedLocations.length >= maxSelections
                 ? t(`Max ${maxSelections} selected`, `الحد الأقصى ${maxSelections} مواقع`)
-                : t(`Add another (${selectedLabels.length}/${maxSelections})…`, `أضف موقعاً آخر (${selectedLabels.length}/${maxSelections})…`)
+                : t(
+                    `Search to add another (${selectedLocations.length}/${maxSelections})…`,
+                    `ابحث لإضافة موقع آخر (${selectedLocations.length}/${maxSelections})…`
+                  )
               : placeholder
           }
-          className={`w-full h-[38px] ps-3 pe-8 rounded-[8px] border text-[13px] font-semibold text-[#061426] placeholder:font-medium placeholder:text-[#64748b] focus:outline-none bg-white transition-colors ${
-            hasError
-              ? "border-rose-500 bg-rose-50/40"
-              : "border-[#c9d5e6] focus:border-[#0062e6]"
+          className={`w-full h-[38px] ps-3 pe-8 rounded-[8px] border text-[13px] font-semibold text-[#061426] placeholder:font-medium placeholder:text-[#64748b] focus:outline-none transition-colors ${
+            disabled || !countryCode
+              ? "bg-slate-100 border-[#dce4ef] cursor-not-allowed text-[#64748b]"
+              : hasError
+              ? "bg-rose-50/40 border-rose-500"
+              : "bg-white border-[#c9d5e6] focus:border-[#0062e6]"
           }`}
         />
         <button
           type="button"
+          disabled={disabled || !countryCode}
           onClick={() => setOpen((o) => !o)}
           aria-label={t("Toggle locations", "عرض المواقع")}
-          className="absolute top-1/2 -translate-y-1/2 end-2 text-[#4e5e75] hover:text-[#061426] p-0.5 cursor-pointer"
+          className="absolute top-1/2 -translate-y-1/2 end-2 text-[#4e5e75] hover:text-[#061426] p-0.5 cursor-pointer disabled:cursor-not-allowed"
         >
           {loadingRemote ? (
             <span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-[#c9d5e6] border-t-[#0062e6] animate-spin" />
           ) : (
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" className={`transition-transform ${open ? "rotate-180" : ""}`}>
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              className={`transition-transform ${open ? "rotate-180" : ""}`}
+            >
               <path d="M4 6l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           )}
@@ -233,112 +280,112 @@ export function PortAirportPicker({
       </div>
 
       {/* Selected Chips (Multi-select) */}
-      {multiSelect && selectedLabels.length > 0 && (
+      {multiSelect && selectedLocations.length > 0 && (
         <div className="flex flex-wrap gap-1.5 mt-1.5">
-          {selectedLabels.map((lbl) => (
-            <span
-              key={lbl}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] bg-[#e8f1ff] border border-[#b9cff0] text-[11.5px] font-bold text-[#0b3ea8] max-w-full"
-            >
-              <span className="truncate">{lbl}</span>
-              <button
-                type="button"
-                onClick={() => handleRemoveChip(lbl)}
-                aria-label={t(`Remove ${lbl}`, `إزالة ${lbl}`)}
-                className="text-[#0b3ea8]/75 hover:text-[#061426] font-bold ms-0.5 cursor-pointer"
+          {selectedLocations.map((loc, idx) => {
+            const badge = getTypeBadge(loc.type);
+            const label = isArabic ? loc.nameAr : loc.nameEn;
+            return (
+              <span
+                key={`${loc.id}-${idx}`}
+                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[6px] border text-[11.5px] font-bold max-w-full ${
+                  highlightFirstAsHubRule && idx === 0
+                    ? "bg-[#dbeafe] border-[#60a5fa] text-[#0b3ea8]"
+                    : "bg-[#eef4ff] border-[#c4d8f6] text-[#0b3ea8]"
+                }`}
               >
-                ×
-              </button>
-            </span>
-          ))}
+                {showTypeBadge && (
+                  <span
+                    className={`px-1 py-[1px] rounded border text-[9.5px] font-bold ${badge.cls}`}
+                  >
+                    {badge.label}
+                  </span>
+                )}
+                <span className="truncate">{label}</span>
+                {loc.code && loc.type !== "city" && loc.code !== loc.countryCode && (
+                  <span className="font-mono text-[10px] opacity-75" dir="ltr">
+                    {loc.code}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleRemoveChip(loc)}
+                  aria-label={t(`Remove ${label}`, `إزالة ${label}`)}
+                  className="text-[#0b3ea8]/75 hover:text-[#061426] font-bold ms-0.5 cursor-pointer"
+                >
+                  ×
+                </button>
+              </span>
+            );
+          })}
         </div>
       )}
 
-      {/* Dropdown List */}
-      {open && (
-        <div className="absolute z-40 mt-1 w-full max-h-[240px] overflow-y-auto rounded-[10px] bg-white border border-[#c9d5e6] shadow-[0_12px_28px_rgba(10,31,61,0.16)] p-1.5 space-y-0.5">
+      {/* Controlled Dropdown List */}
+      {open && countryCode && (
+        <div className="absolute z-40 mt-1 w-full max-h-[250px] overflow-y-auto rounded-[10px] bg-white border border-[#c9d5e6] shadow-[0_12px_28px_rgba(10,31,61,0.16)] p-1.5 space-y-0.5">
           <div className="px-2.5 py-1 flex items-center justify-between text-[10.5px] font-bold uppercase tracking-wider text-[#64748b] border-b border-slate-100 mb-1">
             <span>
-              {countryCode
-                ? t(`${options.length} ${typeLabel} (${countryCode})`, `${options.length} ${typeLabel} (${countryCode})`)
-                : t("Select a country first", "اختر الدولة أولاً")}
+              {t(
+                `${options.length} ${headerTypeSummary} (${countryCode})`,
+                `${options.length} ${headerTypeSummary} (${countryCode})`
+              )}
             </span>
             {loadingRemote && (
               <span className="text-[#0062e6] normal-case font-semibold">
-                {t("Syncing global list…", "جارٍ جلب القائمة العالمية…")}
+                {t("Syncing global list…", "جارٍ جلب القائمة…")}
               </span>
             )}
           </div>
 
           {filteredOptions.length === 0 ? (
-            <div className="px-2.5 py-2 text-[12px] text-[#4e5e75] space-y-1.5">
-              <p>
-                {loadingRemote
-                  ? t("Loading ports & airports…", "جارٍ تحميل الموانئ والمطارات…")
-                  : t("No exact match in directory.", "لا يوجد تطابق مباشر في الدليل.")}
-              </p>
-              {query.trim() && (
-                <button
-                  type="button"
-                  onClick={handleAddCustom}
-                  className="w-full text-start px-2.5 py-1.5 rounded-[7px] bg-[#e8f1ff] hover:bg-[#dbe9ff] text-[#0050c4] font-bold text-[12px] cursor-pointer"
-                >
-                  + {t(`Use "${query.trim()}"`, `استخدام "${query.trim()}"`)}
-                </button>
-              )}
+            <div className="px-2.5 py-3 text-[12px] text-[#4e5e75]">
+              {loadingRemote
+                ? t("Loading locations…", "جارٍ تحميل المواقع…")
+                : t(
+                    "No matching active locations found for this country.",
+                    "لا توجد مواقع مطابقة لهذه الدولة."
+                  )}
             </div>
           ) : (
-            <>
-              {filteredOptions.map((loc) => {
-                const label = formatTradeLocationLabel(loc, isArabic);
-                const isSelected = selectedLabels.some(
-                  (s) =>
-                    s === label ||
-                    s === formatTradeLocationLabel(loc, !isArabic) ||
-                    s === loc.nameEn ||
-                    s === loc.nameAr
-                );
-                return (
-                  <button
-                    key={loc.id}
-                    type="button"
-                    onClick={() => handleToggleOption(loc)}
-                    className={`w-full text-start px-2.5 py-1.5 rounded-[7px] flex items-center justify-between gap-2 text-[12.5px] transition-colors cursor-pointer ${
-                      isSelected
-                        ? "bg-[#e8f1ff] text-[#0b3ea8] font-bold"
-                        : "text-[#061426] font-medium hover:bg-[#f2f5fa]"
-                    }`}
-                  >
-                    <span className="truncate">
-                      {isArabic ? loc.nameAr : loc.nameEn}
-                    </span>
-                    <span className="flex items-center gap-1.5 shrink-0">
-                      {loc.code && loc.type !== "city" && (
-                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-[#4e5e75] font-mono text-[10.5px] font-bold">
-                          {loc.code}
-                        </span>
-                      )}
-                      {isSelected && <span className="text-[#0062e6]">✓</span>}
-                    </span>
-                  </button>
-                );
-              })}
-
-              {query.trim() &&
-                !filteredOptions.some(
-                  (o) =>
-                    o.nameEn.toLowerCase() === query.trim().toLowerCase() ||
-                    o.nameAr === query.trim()
-                ) && (
-                  <button
-                    type="button"
-                    onClick={handleAddCustom}
-                    className="w-full text-start px-2.5 py-1.5 rounded-[7px] border-t border-slate-100 mt-1 text-[#0050c4] hover:bg-[#f2f5fa] font-bold text-[12px] cursor-pointer"
-                  >
-                    + {t(`Use custom: "${query.trim()}"`, `إضافة مخصص: "${query.trim()}"`)}
-                  </button>
-                )}
-            </>
+            filteredOptions.map((loc) => {
+              const isSelected = selectedLocations.some((s) => isSameLocation(s, loc));
+              const badge = getTypeBadge(loc.type);
+              return (
+                <button
+                  key={`${loc.type}-${loc.id}`}
+                  type="button"
+                  onClick={() => handleToggleOption(loc)}
+                  className={`w-full text-start px-2.5 py-1.5 rounded-[7px] flex items-center justify-between gap-2 text-[12.5px] transition-colors cursor-pointer ${
+                    isSelected
+                      ? "bg-[#e8f1ff] text-[#0b3ea8] font-bold"
+                      : "text-[#061426] font-medium hover:bg-[#f2f5fa]"
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    {showTypeBadge && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded border text-[9.5px] font-bold shrink-0 ${badge.cls}`}
+                      >
+                        {badge.label}
+                      </span>
+                    )}
+                    <span className="truncate">{isArabic ? loc.nameAr : loc.nameEn}</span>
+                  </span>
+                  <span className="flex items-center gap-1.5 shrink-0">
+                    {loc.code && loc.type !== "city" && loc.code !== loc.countryCode && (
+                      <span
+                        dir="ltr"
+                        className="px-1.5 py-0.5 rounded bg-slate-100 text-[#4e5e75] font-mono text-[10.5px] font-bold"
+                      >
+                        {loc.code}
+                      </span>
+                    )}
+                    {isSelected && <span className="text-[#0062e6]">✓</span>}
+                  </span>
+                </button>
+              );
+            })
           )}
         </div>
       )}

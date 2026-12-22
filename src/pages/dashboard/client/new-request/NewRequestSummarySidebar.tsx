@@ -1,16 +1,20 @@
 /**
  * @file src/pages/dashboard/client/new-request/NewRequestSummarySidebar.tsx
- * @description Exact Figma 368px Sticky Right `Request summary` Panel (1249:65301 / 1249:65641):
- *              - Live completeness progress bar + green check when complete
- *              - 8 structured summary rows
- *              - Primary Orange Accent `Review & submit` CTA + Outlined `Save as draft` CTA
+ * @description Sticky right `Request summary` panel synced with the v2.0 Business Client Request Form:
+ *              - Live completeness progress bar
+ *              - 8 compact semantic summary rows (never turning into a bulky column)
+ *              - `Review request` primary CTA (opens Step 2 Review or highlights incomplete fields)
+ *              - `Save as draft` secondary CTA
  */
 
 import React from "react";
 import { useLanguage } from "../../../../contexts/LanguageContext";
+import { ALL_WORLD_COUNTRIES } from "../../../../features/auth/domain/countries";
 import {
   CompletenessResult,
   formatContainersSummary,
+  getImportIncotermPointType,
+  isRouteReadyForCargoDisclosure,
   NewRequestDraftState,
 } from "./newRequestPopup.types";
 
@@ -31,6 +35,12 @@ export function NewRequestSummarySidebar({
 }: NewRequestSummarySidebarProps) {
   const { isArabic, t } = useLanguage();
 
+  const countryName = (iso: string) => {
+    if (!iso) return "";
+    const found = ALL_WORLD_COUNTRIES.find((c) => c.code === iso);
+    return found ? (isArabic ? found.ar : found.en) : iso;
+  };
+
   const shipmentLine = [
     draft.operationType
       ? draft.operationType === "import"
@@ -49,55 +59,101 @@ export function NewRequestSummarySidebar({
     .filter(Boolean)
     .join(" · ");
 
-  const routeLine =
-    draft.originLocation && draft.destinationLocation
-      ? `${draft.originLocation} ${isArabic ? "←" : "→"} ${draft.destinationLocation}`
+  const destSummary =
+    draft.destinationType === "address"
+      ? draft.destinationAddress.trim() || "—"
+      : draft.destinationLocations.length > 0
+      ? draft.destinationLocations
+          .map((l) => (isArabic ? l.nameAr : l.nameEn))
+          .join(" / ")
       : "—";
 
-  const cargoLine = draft.commodity
-    ? `${draft.commodity}${draft.cargoReadyDate ? ` · ${draft.cargoReadyDate}` : ""}`
+  const incotermPointLine = (() => {
+    if (!draft.incoterm) return "—";
+    if (draft.operationType === "export") {
+      if (draft.exportDepartureType === "address") {
+        return `${draft.incoterm} · ${draft.exportDepartureAddress.trim() || t("Origin pending", "نقطة التحرك")}`;
+      }
+      if (draft.exportDepartureLocations.length > 0) {
+        return `${draft.incoterm} · ${draft.exportDepartureLocations
+          .map((l) => (isArabic ? l.nameAr : l.nameEn))
+          .join(" / ")}`;
+      }
+      return draft.incoterm;
+    }
+    const pt = getImportIncotermPointType(draft.incoterm);
+    if (pt === "loading_port" || pt === "destination_port") {
+      return draft.incotermLocations.length > 0
+        ? `${draft.incoterm} · ${draft.incotermLocations
+            .map((l) => (isArabic ? l.nameAr : l.nameEn))
+            .join(" / ")}`
+        : draft.incoterm;
+    }
+    return draft.incotermAddress.trim()
+      ? `${draft.incoterm} · ${draft.incotermAddress.trim()}`
+      : draft.incoterm;
+  })();
+
+  const cargoLine = draft.commodity.trim()
+    ? `${draft.commodity.trim()}${draft.cargoReadyDate ? ` · ${draft.cargoReadyDate}` : ""}`
     : "—";
 
   const specialLine =
     draft.isDangerous || draft.isRefrigerated
       ? [
-          draft.isDangerous ? t("Dangerous (DG)", "بضائع خطرة") : null,
+          draft.isDangerous
+            ? t(
+                `DG (${draft.msdsFiles.filter((f) => f.available && f.status !== "reconfirmation_required").length} MSDS)`,
+                `خطرة (${draft.msdsFiles.filter((f) => f.available && f.status !== "reconfirmation_required").length} MSDS)`
+              )
+            : null,
           draft.isRefrigerated
-            ? `${t("Refrigerated", "مبردة")}${draft.temperatureC ? ` (${draft.temperatureC}°C)` : ""}`
+            ? `${t("Refrigerated", "مبردة")}${draft.temperatureC.trim() ? ` (${draft.temperatureC.trim()})` : ""}`
             : null,
         ]
           .filter(Boolean)
           .join(" · ")
       : draft.operationType
-      ? t("None", "لا يوجد")
+      ? t("Standard", "عادية")
       : "—";
 
-  const serviceLine = draft.operationType
-    ? draft.routingPreference === "direct"
-      ? t("Direct route", "مسار مباشر")
+  const routingLine =
+    draft.routingPreference === "direct"
+      ? t("Direct", "مباشر")
       : draft.routingPreference === "transit"
-      ? t("Transit route", "مسار ترانزيت")
-      : t("Liner · Both routes", "مباشر أو ترانزيت")
-    : "—";
+      ? t("Transit", "ترانزيت")
+      : draft.routingPreference === "both"
+      ? t("Direct or Transit", "مباشر أو ترانزيت")
+      : "—";
 
-  const termsLine = draft.operationType
-    ? `${
-        draft.freightMode === "air"
-          ? "AWB"
-          : draft.freightMode === "road"
-          ? "CMR"
-          : draft.blType
-      } · ${
-        draft.paymentTerms === "cash"
-          ? t("Cash", "كاش")
-          : t(`Credit (${draft.creditDays || 30}d)`, `آجل (${draft.creditDays || 30} يوم)`)
-      }`
-    : "—";
+  const termsParts: string[] = [];
+  if (draft.freightMode === "sea" && draft.blType) {
+    termsParts.push(
+      draft.blType === "original_bl"
+        ? "Original B/L"
+        : draft.blType === "sea_waybill"
+        ? "Sea Waybill"
+        : "Telex Release"
+    );
+  }
+  if (draft.paymentTerms === "cash") {
+    termsParts.push(t("Cash", "كاش"));
+  } else if (draft.paymentTerms === "credit") {
+    termsParts.push(
+      t(`Credit (${draft.creditDays || "?"}d)`, `آجل (${draft.creditDays || "?"} ي)`)
+    );
+  }
+
+  const canEnterReviewAttempt = isRouteReadyForCargoDisclosure(draft);
 
   const rows = [
     { label: t("Shipment", "الشحنة"), value: shipmentLine || "—" },
-    { label: t("Route", "المسار"), value: routeLine },
-    { label: t("Incoterm", "شرط التسليم"), value: draft.operationType ? draft.incoterm : "—" },
+    {
+      label: t("Company loc.", "موقع الشركة"),
+      value: countryName(draft.operatingCountryCode) || "—",
+    },
+    { label: t("Destination", "الوجهة"), value: destSummary },
+    { label: t("Incoterm", "شرط التسليم"), value: incotermPointLine },
     { label: t("Cargo", "البضاعة"), value: cargoLine },
     {
       label:
@@ -108,56 +164,67 @@ export function NewRequestSummarySidebar({
           : t("Weight / Vol", "الوزن / الحجم"),
       value: draft.operationType ? formatContainersSummary(draft) : "—",
     },
-    { label: t("Special cargo", "شحنة خاصة"), value: specialLine },
-    { label: t("Service", "الخدمة"), value: serviceLine },
-    { label: t("Terms", "الشروط"), value: termsLine },
+    { label: t("Conditions", "حالة البضاعة"), value: specialLine },
+    { label: t("Routing", "المسار"), value: routingLine },
+    { label: t("Terms", "الشروط"), value: termsParts.join(" · ") || "—" },
+    {
+      label: t("Files", "المرفقات"),
+      value:
+        draft.attachments.length > 0 || draft.msdsFiles.length > 0
+          ? `${draft.attachments.length} ${t("doc", "مستند")}${
+              draft.msdsFiles.length > 0 ? ` · ${draft.msdsFiles.length} MSDS` : ""
+            }`
+          : "—",
+    },
   ];
 
   return (
-    <aside className="hidden lg:flex lg:flex-col w-[348px] h-full shrink-0 p-[18px] border-s border-[#e2e8f0] bg-[#f4f7fb] overflow-hidden">
+    <aside className="hidden lg:flex lg:flex-col w-[336px] h-full shrink-0 p-[18px] border-s border-[#e2e8f0] bg-[#f4f7fb] overflow-hidden">
       <div className="bg-white rounded-[16px] border border-[#dce4ef] shadow-[0px_8px_24px_rgba(10,31,61,0.06)] flex flex-col h-full min-h-0 overflow-hidden">
         {/* Pinned Header + Completeness Bar */}
-        <div className="shrink-0 px-[20px] pt-[18px] pb-[12px] border-b border-[#edf2f7] flex flex-col gap-[10px]">
-          <h3 className="text-[16px] font-bold leading-[22px] text-[#061426]">
-            {t("Request summary", "ملخص الطلب")}
-          </h3>
+        <div className="shrink-0 px-[18px] pt-[16px] pb-[12px] border-b border-[#edf2f7] flex flex-col gap-[8px]">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-[15.5px] font-bold leading-[22px] text-[#061426]">
+              {t("Request summary", "ملخص الطلب")}
+            </h3>
+            <span className="text-[11.5px] font-extrabold font-mono text-[#0050c4]">
+              {completeness.percent}%
+            </span>
+          </div>
 
-          <div className="flex flex-col gap-[6px]">
-            <div className="flex items-center gap-1.5">
-              {completeness.isComplete && (
-                <span className="w-[16px] h-[16px] rounded-full bg-[#13734d] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
-                  ✓
-                </span>
-              )}
-              <span
-                className={`text-[12px] font-semibold ${
-                  completeness.isComplete ? "text-[#13734d]" : "text-[#4e5e75]"
-                }`}
-              >
-                {isArabic ? completeness.hintAr : completeness.hintEn}
+          <div className="flex items-center gap-1.5">
+            {completeness.isComplete && (
+              <span className="w-[16px] h-[16px] rounded-full bg-[#13734d] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                ✓
               </span>
-            </div>
-            <div className="h-[6px] w-full rounded-full bg-[#e2e8f0] overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all duration-300 ${
-                  completeness.isComplete ? "bg-[#13734d]" : "bg-[#0062e6]"
-                }`}
-                style={{ width: `${completeness.percent}%` }}
-              />
-            </div>
+            )}
+            <span
+              className={`text-[11.5px] font-semibold line-clamp-2 ${
+                completeness.isComplete ? "text-[#13734d]" : "text-[#4e5e75]"
+              }`}
+            >
+              {isArabic ? completeness.hintAr : completeness.hintEn}
+            </span>
+          </div>
+
+          <div className="h-[5px] w-full rounded-full bg-[#e2e8f0] overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${
+                completeness.isComplete ? "bg-[#13734d]" : "bg-[#0062e6]"
+              }`}
+              style={{ width: `${completeness.percent}%` }}
+            />
           </div>
         </div>
 
-        {/* Independently Scrollable Summary Rows (never pushes actions off-screen!) */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain spider-scroll px-[20px] py-[6px] divide-y divide-[#edf2f7]">
+        {/* Scrollable Summary Rows */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain spider-scroll px-[18px] py-[4px] divide-y divide-[#edf2f7]">
           {rows.map((r) => (
             <div
               key={r.label}
-              className="py-[8px] flex items-start justify-between gap-3 text-[12.5px]"
+              className="py-[7px] flex items-start justify-between gap-3 text-[12px]"
             >
-              <span className="font-medium text-[#4e5e75] shrink-0">
-                {r.label}
-              </span>
+              <span className="font-medium text-[#4e5e75] shrink-0">{r.label}</span>
               <span className="font-bold text-[#061426] text-end break-words">
                 {r.value}
               </span>
@@ -165,23 +232,23 @@ export function NewRequestSummarySidebar({
           ))}
         </div>
 
-        {/* Pinned Bottom Actions (always visible & clickable on every viewport height) */}
-        <div className="shrink-0 px-[20px] py-[14px] border-t border-[#edf2f7] bg-white flex flex-col gap-[8px]">
+        {/* Pinned Bottom Actions */}
+        <div className="shrink-0 px-[18px] py-[14px] border-t border-[#edf2f7] bg-white flex flex-col gap-[8px]">
           <button
             type="button"
-            disabled={isLimitReached}
+            disabled={isLimitReached || !canEnterReviewAttempt}
             onClick={onReviewAndSubmit}
             className={`w-full h-[40px] rounded-[8px] text-[14px] font-bold transition-all ${
-              isLimitReached
+              isLimitReached || !canEnterReviewAttempt
                 ? "bg-[#e2e8f0] text-[#64748b] cursor-not-allowed"
                 : completeness.isComplete
                 ? "bg-[#f1a037] hover:bg-[#e19127] text-[#061529] shadow-[0px_4px_12px_rgba(241,160,55,0.28)] active:scale-[0.985] cursor-pointer"
-                : "bg-[#f5d5a7] text-[#8a6d43] hover:bg-[#f0c78b] cursor-pointer"
+                : "bg-[#f5d5a7] text-[#6f5023] hover:bg-[#f0c78b] cursor-pointer"
             }`}
           >
             {isLimitReached
               ? t("Monthly limit reached", "تم بلوغ الحد الشهري")
-              : t("Review & submit", "مراجعة وإرسال")}
+              : t("Review request", "مراجعة الطلب")}
           </button>
           <button
             type="button"
