@@ -8,6 +8,7 @@
  */
 
 import React, { ReactNode, useState } from "react";
+import "../../styles/dashboard.css";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 import { useLanguage } from "../../contexts/LanguageContext";

@@ -55,7 +55,7 @@ export const SpiderHeroAndHeader = React.memo(function SpiderHeroAndHeader({
   return (
     <>
       {/* ── STICKY FROSTED GLASS HEADER (64px · Figma #0614296b + blur 12px) ── */}
-      <header className="fixed top-0 inset-x-0 z-50 h-[64px] backdrop-blur-[12px] bg-[#061429]/[0.42] border-b border-white/[0.14]">
+      <header className="fixed top-0 inset-x-0 z-50 h-[64px] backdrop-blur-[6px] lg:backdrop-blur-[12px] bg-[#061429]/[0.48] border-b border-white/[0.14]">
         <div className="max-w-[1440px] mx-auto h-full px-5 sm:px-10 lg:px-[96px] flex items-center justify-between gap-4">
           {/* Brand Logo — always "Spider" in EN & AR per Figma Brand/Logo spec */}
           <button
@@ -132,13 +132,13 @@ export const SpiderHeroAndHeader = React.memo(function SpiderHeroAndHeader({
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
           <img
             src={asset("hero-photo-1x.webp")}
-            srcSet={`${asset("hero-photo-sm.webp")} 640w, ${asset("hero-photo-1x.webp")} 1280w, ${asset("hero-photo.webp")} 1920w`}
+            srcSet={`${asset("hero-photo-sm.webp")} 640w, ${asset("hero-photo-1x.webp")} 1080w, ${asset("hero-photo.webp")} 1600w`}
             sizes="100vw"
-            width={1280}
-            height={720}
+            width={1080}
+            height={608}
             alt=""
             loading="eager"
-            decoding="sync"
+            decoding="async"
             {...({ fetchpriority: "high" } as React.ImgHTMLAttributes<HTMLImageElement>)}
             className="spider-hero-zoom w-full h-full object-cover object-left"
           />
@@ -266,7 +266,7 @@ export const SpiderHeroAndHeader = React.memo(function SpiderHeroAndHeader({
         </div>
 
         {/* Bottom Modes Strip — Frosted Glass matching Figma 2050:116311 / 2050:116768 */}
-        <div className="spider-hero-strip relative z-10 w-full backdrop-blur-[8px] bg-[#061429]/[0.28] border-t border-white/[0.18]">
+        <div className="spider-hero-strip relative z-10 w-full backdrop-blur-[4px] lg:backdrop-blur-[8px] bg-[#061429]/[0.48] border-t border-white/[0.18]">
           <div
             className={`max-w-[1440px] mx-auto px-5 sm:px-10 lg:px-[96px] py-[20px] flex flex-wrap items-center gap-[32px] ${
               isArabic ? "lg:justify-end" : "justify-start"

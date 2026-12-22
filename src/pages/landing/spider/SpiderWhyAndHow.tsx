@@ -186,9 +186,9 @@ export const SpiderWhyAndHow = React.memo(function SpiderWhyAndHow({
 
             {/* Top-End Wide White Card: Clear, comparable prices (820×280 proportion) */}
             <div
-              className="spider-card-hover spider-reveal spider-reveal-d1 lg:col-span-8 lg:min-h-[280px] bg-white rounded-[28px] px-[32px] py-[28px] shadow-[0px_10px_28px_0px_rgba(10,31,61,0.08)] flex flex-col md:flex-row items-start md:items-center justify-between gap-[32px]"
+              className="spider-card-hover spider-reveal spider-reveal-d1 lg:col-span-8 lg:min-h-[280px] bg-white rounded-[28px] px-[24px] xl:px-[32px] py-[28px] shadow-[0px_10px_28px_0px_rgba(10,31,61,0.08)] flex flex-col md:flex-row items-start md:items-center justify-between gap-[20px] xl:gap-[32px]"
             >
-              <div className="max-w-[260px] flex flex-col gap-[10px]">
+              <div className="md:max-w-[220px] xl:max-w-[260px] flex flex-col gap-[10px]">
                 <div className="w-[48px] h-[48px] rounded-[14px] bg-[#083f76] flex items-center justify-center shrink-0">
                   <img
                     src={asset("why-currency.svg")}
@@ -207,71 +207,87 @@ export const SpiderWhyAndHow = React.memo(function SpiderWhyAndHow({
                 </p>
               </div>
 
-              {/* Structured Offers Comparison Table (IBM Plex Mono / tabular-nums) */}
+              {/* Structured Offers Comparison Table (IBM Plex Mono / tabular-nums on numbers only) */}
               <div className="w-full md:flex-1 overflow-x-auto">
-                <div className="min-w-[360px] flex flex-col gap-[8px]">
+                <div className="min-w-[330px] flex flex-col gap-[8px]">
                   {/* Header Row */}
-                  <div className="grid grid-cols-5 gap-[8px] items-center px-[14px] text-[11px] font-semibold text-[#4e5e75]">
+                  <div
+                    className={`grid grid-cols-[48px_68px_1fr_1.2fr_1fr] gap-[6px] items-center px-[12px] border-[1.5px] border-transparent text-[11px] font-semibold text-[#4e5e75] ${
+                      isArabic ? "text-right" : "text-left"
+                    }`}
+                  >
                     <span />
-                    <span>{t("Price", "السعر")}</span>
-                    <span>{t("Transit time", "مدة الشحن")}</span>
-                    <span>{t("Free time", "الأيام المجانية")}</span>
-                    <span>{t("Validity", "الصلاحية")}</span>
+                    <span className="whitespace-nowrap">{t("Price", "السعر")}</span>
+                    <span className="whitespace-nowrap">{t("Transit time", "مدة الشحن")}</span>
+                    <span className="whitespace-nowrap">{t("Free time", "الأيام المجانية")}</span>
+                    <span className="whitespace-nowrap">{t("Validity", "الصلاحية")}</span>
                   </div>
 
                   {/* Offer 1 */}
-                  <div className="grid grid-cols-5 gap-[8px] items-center px-[14px] py-[11px] rounded-[12px] bg-[#f4f7fb] text-[#33445c]">
-                    <span className="text-[12px] font-bold text-[#33445c]">
+                  <div
+                    className={`grid grid-cols-[48px_68px_1fr_1.2fr_1fr] gap-[6px] items-center px-[12px] py-[11px] rounded-[12px] bg-[#f4f7fb] border-[1.5px] border-transparent text-[#33445c] ${
+                      isArabic ? "text-right" : "text-left"
+                    }`}
+                  >
+                    <span className="text-[12px] font-bold text-[#33445c] whitespace-nowrap">
                       {t("Offer 1", "عرض 1")}
                     </span>
-                    <span className="font-mono tabular-nums text-[13px] font-semibold text-[#061426]" dir="ltr">
-                      $1,920
+                    <span className="text-[13px] font-semibold text-[#061426] whitespace-nowrap">
+                      <bdi dir="ltr" className="font-mono tabular-nums">$1,920</bdi>
                     </span>
-                    <span className="font-mono tabular-nums text-[13px] font-semibold">
+                    <span className={`tabular-nums text-[13px] font-semibold whitespace-nowrap ${isArabic ? "" : "font-mono"}`}>
                       26 {t("days", "يوم")}
                     </span>
-                    <span className="font-mono tabular-nums text-[13px] font-semibold">
+                    <span className={`tabular-nums text-[13px] font-semibold whitespace-nowrap ${isArabic ? "" : "font-mono"}`}>
                       10 {t("days", "أيام")}
                     </span>
-                    <span className="font-mono tabular-nums text-[13px] font-semibold">
+                    <span className={`tabular-nums text-[13px] font-semibold whitespace-nowrap ${isArabic ? "" : "font-mono"}`}>
                       5 {t("days", "أيام")}
                     </span>
                   </div>
 
                   {/* Offer 2 — Highlighted with 1.5px #0062e6 border */}
-                  <div className="grid grid-cols-5 gap-[8px] items-center px-[14px] py-[11px] rounded-[12px] bg-[#eef5ff] border-[1.5px] border-[#0062e6] text-[#33445c]">
-                    <span className="text-[12px] font-bold text-[#0062e6]">
+                  <div
+                    className={`grid grid-cols-[48px_68px_1fr_1.2fr_1fr] gap-[6px] items-center px-[12px] py-[11px] rounded-[12px] bg-[#eef5ff] border-[1.5px] border-[#0062e6] text-[#33445c] ${
+                      isArabic ? "text-right" : "text-left"
+                    }`}
+                  >
+                    <span className="text-[12px] font-bold text-[#0062e6] whitespace-nowrap">
                       {t("Offer 2", "عرض 2")}
                     </span>
-                    <span className="font-mono tabular-nums text-[13px] font-semibold text-[#061426]" dir="ltr">
-                      $1,850
+                    <span className="text-[13px] font-semibold text-[#061426] whitespace-nowrap">
+                      <bdi dir="ltr" className="font-mono tabular-nums">$1,850</bdi>
                     </span>
-                    <span className="font-mono tabular-nums text-[13px] font-semibold">
+                    <span className={`tabular-nums text-[13px] font-semibold whitespace-nowrap ${isArabic ? "" : "font-mono"}`}>
                       24 {t("days", "يوم")}
                     </span>
-                    <span className="font-mono tabular-nums text-[13px] font-semibold">
+                    <span className={`tabular-nums text-[13px] font-semibold whitespace-nowrap ${isArabic ? "" : "font-mono"}`}>
                       14 {t("days", "يوم")}
                     </span>
-                    <span className="font-mono tabular-nums text-[13px] font-semibold">
+                    <span className={`tabular-nums text-[13px] font-semibold whitespace-nowrap ${isArabic ? "" : "font-mono"}`}>
                       7 {t("days", "أيام")}
                     </span>
                   </div>
 
                   {/* Offer 3 */}
-                  <div className="grid grid-cols-5 gap-[8px] items-center px-[14px] py-[11px] rounded-[12px] bg-[#f4f7fb] text-[#33445c]">
-                    <span className="text-[12px] font-bold text-[#33445c]">
+                  <div
+                    className={`grid grid-cols-[48px_68px_1fr_1.2fr_1fr] gap-[6px] items-center px-[12px] py-[11px] rounded-[12px] bg-[#f4f7fb] border-[1.5px] border-transparent text-[#33445c] ${
+                      isArabic ? "text-right" : "text-left"
+                    }`}
+                  >
+                    <span className="text-[12px] font-bold text-[#33445c] whitespace-nowrap">
                       {t("Offer 3", "عرض 3")}
                     </span>
-                    <span className="font-mono tabular-nums text-[13px] font-semibold text-[#061426]" dir="ltr">
-                      $2,040
+                    <span className="text-[13px] font-semibold text-[#061426] whitespace-nowrap">
+                      <bdi dir="ltr" className="font-mono tabular-nums">$2,040</bdi>
                     </span>
-                    <span className="font-mono tabular-nums text-[13px] font-semibold">
+                    <span className={`tabular-nums text-[13px] font-semibold whitespace-nowrap ${isArabic ? "" : "font-mono"}`}>
                       21 {t("days", "يوم")}
                     </span>
-                    <span className="font-mono tabular-nums text-[13px] font-semibold">
+                    <span className={`tabular-nums text-[13px] font-semibold whitespace-nowrap ${isArabic ? "" : "font-mono"}`}>
                       7 {t("days", "أيام")}
                     </span>
-                    <span className="font-mono tabular-nums text-[13px] font-semibold">
+                    <span className={`tabular-nums text-[13px] font-semibold whitespace-nowrap ${isArabic ? "" : "font-mono"}`}>
                       10 {t("days", "أيام")}
                     </span>
                   </div>
@@ -330,8 +346,8 @@ export const SpiderWhyAndHow = React.memo(function SpiderWhyAndHow({
                 </p>
               </div>
 
-              {/* Connected Timeline Pills (Figma 2055:11797 with 10×2 #c7dcff connectors) */}
-              <div className="flex flex-wrap items-center mt-6">
+              {/* Connected Timeline Pills (Figma 2055:11797 — single crisp row with #c7dcff connectors) */}
+              <div className="flex flex-wrap sm:flex-nowrap items-center mt-6">
                 {[
                   { en: "Offers", ar: "العروض", active: true },
                   { en: "Decision", ar: "القرار", active: true },
@@ -340,14 +356,14 @@ export const SpiderWhyAndHow = React.memo(function SpiderWhyAndHow({
                 ].map((pill, idx, arr) => (
                   <React.Fragment key={pill.en}>
                     <span
-                      className={`inline-flex items-center gap-[6px] px-[10px] py-[6px] rounded-full text-[12px] font-semibold whitespace-nowrap ${
+                      className={`inline-flex items-center gap-[5px] px-[8px] py-[5px] rounded-full text-[11.5px] font-semibold whitespace-nowrap ${
                         pill.active
                           ? "bg-[#e8f1ff] text-[#0050c4]"
                           : "bg-[#f2f5fa] text-[#4e5e75]"
                       }`}
                     >
                       <span
-                        className={`w-[8px] h-[8px] rounded-full shrink-0 ${
+                        className={`w-[6px] h-[6px] rounded-full shrink-0 ${
                           pill.active ? "bg-[#0062e6]" : "bg-[#94a3b8]"
                         }`}
                       />
@@ -356,7 +372,7 @@ export const SpiderWhyAndHow = React.memo(function SpiderWhyAndHow({
                     {idx < arr.length - 1 && (
                       <span
                         aria-hidden="true"
-                        className="w-[10px] h-[2px] bg-[#c7dcff] shrink-0"
+                        className="w-[7px] h-[2px] bg-[#c7dcff] shrink-0"
                       />
                     )}
                   </React.Fragment>
