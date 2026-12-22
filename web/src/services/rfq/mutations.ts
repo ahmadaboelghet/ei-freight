@@ -2122,20 +2122,18 @@ export async function createClientRfq(
         : shipment.common.destinationLocationId || destCountry?.nameEn || shipment.common.destinationAddress || "Destination";
     }
 
-    // Calculate weight & container summary
+    // Calculate weight & container summary (never fabricate FCL weight when intentionally omitted)
     let weightKg = 0;
     if (shipment.specific.cargoWeight) {
       weightKg = parseFloat(shipment.specific.cargoWeight) || 0;
     } else if (shipment.specific.grossWeight) {
       weightKg = parseFloat(shipment.specific.grossWeight) || 0;
-    } else if (shipment.specific.containers && shipment.specific.containers.length > 0) {
-      weightKg = shipment.specific.containers.reduce((acc, c) => acc + (Number(c.quantity) || 1) * 10000, 0);
     }
 
     const containerSummary =
       shipment.specific.containers && shipment.specific.containers.length > 0
         ? shipment.specific.containers
-            .map((c) => `${c.quantity || 1} × ${c.type}`)
+            .map((c) => `${c.quantity || 1} × ${c.type === "Other" && c.otherType ? c.otherType : c.type}`)
             .join(" + ")
         : undefined;
 

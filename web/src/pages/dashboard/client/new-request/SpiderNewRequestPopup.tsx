@@ -1,40 +1,46 @@
 /**
  * @file src/pages/dashboard/client/new-request/SpiderNewRequestPopup.tsx
- * @description Master Orchestrator for the Figma `Client / New request — popup (EN + AR)` (1248:64424):
+ * @description Master Orchestrator for the Spider Business Client Request Popup (v2.0 spec):
  *              - Step 0: Choose how to start (Manual | Packing list | Previous shipment)
- *              - Step 0b: Search & pick a previous shipment to clone (full canonical fields, date auto-reset)
- *              - Step 1–4: Progressive-disclosure Manual Form or Packing List Short Form + Live Summary
- *              - Real client-side Packing List parser (CSV/TXT/JSON) & binary file attachment
- *              - World Seaports & Airports dynamic lookup by country
- *              - Persistent resumable Drafts scoped per user + Monthly Quota enforcement
- *              - Confirm Submit overlay -> persists real RFQ via `createClientRfq`
+ *              - Step 0b: Search & pick an eligible previous shipment to clone
+ *              - Step 1: Progressive-disclosure Form + Live Summary Sidebar
+ *              - Step 2: Dedicated Commercial Review Screen with Edit-per-section
+ *              - Real file upload via `uploadRfqFileApi` (general = internal, MSDS = invited_providers)
+ *              - Dirty-close confirmation guard whenever closing a populated workspace
+ *              - Monthly allowance enforcement + full branch-aware validation on Review & Submit
  */
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAuth } from "../../../../contexts/AuthContext";
 import { useLanguage } from "../../../../contexts/LanguageContext";
 import { useBodyScrollLock } from "../../../../hooks/useBodyScrollLock";
 import { createClientRfq } from "../../../../services/rfqService";
-import { CanonicalShipmentData } from "../../../../types/domain";
+import { uploadRfqFileApi } from "../../../../services/clientBackendService";
+import { CanonicalAttachment, CanonicalMsds } from "../../../../types/domain";
 import { findCountryByEnName } from "../../../../features/auth/domain/countries";
 import { ClientHomeRequestCardModel } from "../home/clientHome.types";
 import {
+  buildCanonicalShipmentPayload,
+  clonePreviousShipmentToDraft,
   computeRequestCompleteness,
-  ContainerSizeOption,
-  INITIAL_NEW_REQUEST_DRAFT,
+  createFreshDraft,
+  DraftFileItem,
+  isEligiblePreviousShipment,
   NewRequestDraftState,
   NewRequestPopupView,
+  normalizeLoadedDraft,
+  syncCompatibilityStrings,
+  validateDraftForReview,
+  ValidationSection,
 } from "./newRequestPopup.types";
 import {
   NewRequestChooseStart,
   NewRequestPreviousPicker,
 } from "./NewRequestStartAndPrevious";
 import { NewRequestManualAndPackingForm } from "./NewRequestManualAndPackingForm";
-import {
-  ConfirmSubmitOverlay,
-  DiscardRequestOverlay,
-} from "./NewRequestConfirmOverlays";
+import { NewRequestReviewScreen } from "./NewRequestReviewScreen";
+import { DiscardRequestOverlay } from "./NewRequestConfirmOverlays";
 import { ClientSubmitErrorBanner } from "../shared/ClientSystemStates";
 import {
   deleteClientDraft,
@@ -69,205 +75,235 @@ export function SpiderNewRequestPopup({
 
   const defaultCompanyCountry = useMemo(() => {
     const found = user?.country ? findCountryByEnName(user.country) : undefined;
-    return found?.en || "Egypt";
+    return { en: found?.en || "Egypt", code: found?.code || "EG" };
   }, [user?.country]);
 
-  const buildFreshDraft = (): NewRequestDraftState => {
-    const compIso = findCountryByEnName(defaultCompanyCountry)?.code || "EG";
-    return {
-      ...INITIAL_NEW_REQUEST_DRAFT,
-      companyLocation: defaultCompanyCountry,
-      destinationCountry: compIso,
-      originCountry: compIso === "CN" ? "EG" : "CN",
-    };
-  };
+  const buildFresh = useCallback(
+    () => createFreshDraft(defaultCompanyCountry.en, defaultCompanyCountry.code),
+    [defaultCompanyCountry.en, defaultCompanyCountry.code]
+  );
 
   const [view, setView] = useState<NewRequestPopupView>(() =>
     initialDraft ? "manual" : "choose_start"
   );
+  const [returnMode, setReturnMode] = useState<"manual" | "packing_list">("manual");
   const [draft, setDraft] = useState<NewRequestDraftState>(() =>
-    initialDraft ? { ...buildFreshDraft(), ...initialDraft.draft } : buildFreshDraft()
+    initialDraft
+      ? normalizeLoadedDraft(
+          initialDraft.draft as unknown as Record<string, unknown>,
+          defaultCompanyCountry.en,
+          defaultCompanyCountry.code
+        )
+      : buildFresh()
   );
   const [activeDraftId, setActiveDraftId] = useState<string | undefined>(
     initialDraft?.id
   );
   const [isDirty, setIsDirty] = useState(Boolean(initialDraft));
   const [showValidation, setShowValidation] = useState(false);
-  const [showConfirmSubmit, setShowConfirmSubmit] = useState(false);
+  const [focusSection, setFocusSection] = useState<ValidationSection | null>(null);
   const [showDiscardGuard, setShowDiscardGuard] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [clonedFromId, setClonedFromId] = useState<string | undefined>(
-    undefined
-  );
+  const [clonedFromId, setClonedFromId] = useState<string | undefined>(undefined);
+
+  // Track raw File binaries for real upload & revoke blob preview URLs cleanly
+  const pendingFilesRef = useRef<Map<string, File>>(new Map());
+  const previewUrlsRef = useRef<Set<string>>(new Set());
+
+  const cleanupBlobUrls = useCallback(() => {
+    previewUrlsRef.current.forEach((url) => {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        // Ignore
+      }
+    });
+    previewUrlsRef.current.clear();
+    pendingFilesRef.current.clear();
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      cleanupBlobUrls();
+    };
+  }, [cleanupBlobUrls]);
 
   // Sync when opening with a saved draft to resume
   useEffect(() => {
     if (!open) return;
+    cleanupBlobUrls();
     if (initialDraft) {
-      setDraft({ ...buildFreshDraft(), ...initialDraft.draft });
+      setDraft(
+        normalizeLoadedDraft(
+          initialDraft.draft as unknown as Record<string, unknown>,
+          defaultCompanyCountry.en,
+          defaultCompanyCountry.code
+        )
+      );
       setActiveDraftId(initialDraft.id);
+      setReturnMode("manual");
       setView("manual");
       setIsDirty(true);
       setShowValidation(false);
       setSubmitError(null);
+      setFocusSection(null);
     } else {
-      setDraft(buildFreshDraft());
+      setDraft(buildFresh());
       setActiveDraftId(undefined);
+      setReturnMode("manual");
       setView("choose_start");
       setIsDirty(false);
       setShowValidation(false);
       setSubmitError(null);
+      setFocusSection(null);
       setClonedFromId(undefined);
     }
   }, [open, initialDraft?.id]);
 
+  const validation = useMemo(() => validateDraftForReview(draft), [draft]);
   const completeness = useMemo(() => computeRequestCompleteness(draft), [draft]);
 
-  const handleCloseAttempt = () => {
-    if (isDirty && (view === "manual" || view === "packing_list")) {
+  const eligiblePrevious = useMemo(
+    () => previousShipments.filter(isEligiblePreviousShipment),
+    [previousShipments]
+  );
+
+  const resetAndClose = useCallback(() => {
+    cleanupBlobUrls();
+    setView("choose_start");
+    setReturnMode("manual");
+    setDraft(buildFresh());
+    setActiveDraftId(undefined);
+    setIsDirty(false);
+    setShowValidation(false);
+    setShowDiscardGuard(false);
+    setFocusSection(null);
+    setClonedFromId(undefined);
+    setSubmitError(null);
+    onClose();
+  }, [buildFresh, cleanupBlobUrls, onClose]);
+
+  const handleCloseAttempt = useCallback(() => {
+    if (isSubmitting) return;
+    if (isDirty && (view === "manual" || view === "packing_list" || view === "review")) {
       setShowDiscardGuard(true);
       return;
     }
     resetAndClose();
-  };
+  }, [isDirty, isSubmitting, resetAndClose, view]);
 
   useBodyScrollLock(open, () => {
-    if (showConfirmSubmit) setShowConfirmSubmit(false);
-    else if (showDiscardGuard) setShowDiscardGuard(false);
+    if (showDiscardGuard) setShowDiscardGuard(false);
     else handleCloseAttempt();
   });
 
   if (!open) return null;
 
-  const updateField = <K extends keyof NewRequestDraftState>(
-    key: K,
-    val: NewRequestDraftState[K]
-  ) => {
-    setDraft((prev) => ({ ...prev, [key]: val }));
+  const replaceDraft = (next: NewRequestDraftState) => {
+    setDraft(syncCompatibilityStrings(next));
     setIsDirty(true);
   };
 
-  const resetAndClose = () => {
-    setView("choose_start");
-    setDraft(buildFreshDraft());
-    setActiveDraftId(undefined);
-    setIsDirty(false);
-    setShowValidation(false);
-    setShowConfirmSubmit(false);
-    setShowDiscardGuard(false);
-    setClonedFromId(undefined);
-    setSubmitError(null);
-    onClose();
+  const patchDraft = (patch: Partial<NewRequestDraftState>) => {
+    setDraft((prev) => syncCompatibilityStrings({ ...prev, ...patch }));
+    setIsDirty(true);
+  };
+
+  const handleAddFile = (
+    category: "general" | "msds",
+    file: File,
+    item: DraftFileItem,
+    replaceId?: string
+  ) => {
+    pendingFilesRef.current.set(item.id, file);
+    if (item.previewUrl) {
+      previewUrlsRef.current.add(item.previewUrl);
+    }
+
+    setDraft((prev) => {
+      const key = category === "msds" ? "msdsFiles" : "attachments";
+      const existing = prev[key];
+      let nextList: DraftFileItem[];
+      if (replaceId) {
+        const prevItem = existing.find((f) => f.id === replaceId);
+        if (prevItem?.previewUrl && prevItem.previewUrl !== item.previewUrl) {
+          URL.revokeObjectURL(prevItem.previewUrl);
+          previewUrlsRef.current.delete(prevItem.previewUrl);
+        }
+        nextList = existing.map((f) => (f.id === replaceId ? item : f));
+      } else {
+        nextList = [...existing, item];
+      }
+      return { ...prev, [key]: nextList };
+    });
+    setIsDirty(true);
+  };
+
+  const handleRemoveFile = (category: "general" | "msds", fileId: string) => {
+    pendingFilesRef.current.delete(fileId);
+    setDraft((prev) => {
+      const key = category === "msds" ? "msdsFiles" : "attachments";
+      const target = prev[key].find((f) => f.id === fileId);
+      if (target?.previewUrl) {
+        URL.revokeObjectURL(target.previewUrl);
+        previewUrlsRef.current.delete(target.previewUrl);
+      }
+      return { ...prev, [key]: prev[key].filter((f) => f.id !== fileId) };
+    });
+    setIsDirty(true);
   };
 
   const handleUploadPackingList = async (file: File | null) => {
     if (!file) {
+      setReturnMode("packing_list");
       setView("packing_list");
       return;
     }
     const parsed = await parsePackingListFile(file);
-    setDraft((prev) => ({
-      ...prev,
-      ...parsed.patch,
-      packingListFileName: parsed.fileName,
-      packingListExtracted: parsed.autoExtracted,
-      packingListExtractedFields: parsed.extractedFieldNames,
-    }));
+    setDraft((prev) =>
+      syncCompatibilityStrings({
+        ...prev,
+        ...parsed.patch,
+        packingListFileName: parsed.fileName,
+        packingListExtracted: parsed.autoExtracted,
+        packingListExtractedFields: parsed.extractedFieldNames,
+      })
+    );
     setIsDirty(true);
     setShowValidation(false);
+    setReturnMode("packing_list");
     setView("packing_list");
   };
 
   const handleSelectPreviousShipment = (s: ClientHomeRequestCardModel) => {
-    const raw = s.rawRfq;
-    const canon = raw?.shipment;
-    const validSizes: ContainerSizeOption[] = [
-      "20' GP",
-      "40' GP",
-      "40' HC",
-      "20' Reefer",
-      "40' Reefer",
-      "Flat Rack",
-      "Open Top",
-      "RORO",
-    ];
-    const clonedContainers =
-      canon?.specific?.containers && canon.specific.containers.length > 0
-        ? canon.specific.containers.map((c, idx) => ({
-            id: `c-clone-${idx}-${Date.now()}`,
-            size: (validSizes.includes(c.type as ContainerSizeOption)
-              ? c.type
-              : "40' HC") as ContainerSizeOption,
-            qty: Number(c.quantity) || 1,
-          }))
-        : INITIAL_NEW_REQUEST_DRAFT.containers;
-
-    const opType =
-      canon?.common?.operationType === "export" || s.direction === "Export"
-        ? "export"
-        : "import";
-    const originIso =
-      canon?.legs?.[0]?.originCountryId ||
-      raw?.originCode ||
-      (opType === "export" ? "EG" : "CN");
-    const destIso =
-      canon?.legs?.[0]?.destinationCountryId ||
-      canon?.common?.destinationCountryId ||
-      raw?.destinationCode ||
-      (opType === "export" ? "AE" : "EG");
-
-    setDraft({
-      ...buildFreshDraft(),
-      operationType: opType,
-      freightMode: s.mode,
-      shipmentSubtype:
-        s.subMode === "FCL" ||
-        s.subMode === "LCL" ||
-        s.subMode === "FTL" ||
-        s.subMode === "LTL"
-          ? s.subMode
-          : "",
-      originCountry: originIso,
-      destinationCountry: destIso,
-      originLocation: s.originEn,
-      destinationLocation: s.destinationEn,
-      incoterm: canon?.common?.incoterm || raw?.incoterm || "FOB",
-      commodity: canon?.common?.cargo || s.cargoNameEn,
-      hsCode: canon?.common?.hsCode || "",
-      cargoReadyDate: "", // Auto-reset date when cloning per product rule
-      containers: clonedContainers,
-      weightKg:
-        canon?.specific?.cargoWeight ||
-        canon?.specific?.grossWeight ||
-        (raw?.weightKg ? String(raw.weightKg) : ""),
-      volumeCbm:
-        canon?.specific?.cargoVolume ||
-        (raw?.volumeCbm ? String(raw.volumeCbm) : ""),
-      truckType: canon?.specific?.truckType || "Curtainsider",
-      isDangerous: canon?.specific?.dangerousGoods === "yes",
-      isRefrigerated: canon?.specific?.refrigeratedCargo === "yes",
-      temperatureC: canon?.specific?.requiredTemperature || "",
-      routingPreference: canon?.common?.routingPreference || "both",
-      paymentTerms: canon?.paymentTerms?.type === "credit" ? "credit" : "cash",
-      creditDays: canon?.paymentTerms?.creditDays
-        ? String(canon.paymentTerms.creditDays)
-        : "30",
-      notes: canon?.common?.notes || raw?.clientNotes || "",
-    });
+    cleanupBlobUrls();
+    const cloned = clonePreviousShipmentToDraft(
+      s,
+      defaultCompanyCountry.en,
+      defaultCompanyCountry.code
+    );
+    setDraft(cloned);
     setClonedFromId(s.code);
     setIsDirty(true);
     setShowValidation(false);
+    setReturnMode("manual");
     setView("manual");
   };
 
   const handleSaveDraft = () => {
-    saveClientDraft(draft, user?.uid, activeDraftId);
+    // Strip transient blob preview URLs before saving to localStorage
+    const cleanDraft: NewRequestDraftState = {
+      ...draft,
+      attachments: draft.attachments.map((a) => ({ ...a, previewUrl: undefined })),
+      msdsFiles: draft.msdsFiles.map((m) => ({ ...m, previewUrl: undefined })),
+    };
+    saveClientDraft(cleanDraft, user?.uid, activeDraftId);
     resetAndClose();
     onDraftSaved();
   };
 
-  const handleReviewAndSubmit = () => {
+  const handleGoToReview = () => {
     if (isLimitReached) {
       setSubmitError(
         t(
@@ -277,157 +313,103 @@ export function SpiderNewRequestPopup({
       );
       return;
     }
-    if (!completeness.isComplete) {
+    const latest = validateDraftForReview(draft);
+    if (!latest.valid) {
       setShowValidation(true);
+      if (latest.errors[0]) {
+        setFocusSection(latest.errors[0].section);
+      }
       return;
     }
     setSubmitError(null);
-    setShowConfirmSubmit(true);
+    setView("review");
   };
 
-  const handleConfirmSubmit = async () => {
+  const handleFinalSubmit = async () => {
     if (isLimitReached) {
-      setShowConfirmSubmit(false);
+      setSubmitError(
+        t(
+          `Monthly limit reached (${monthlyLimit}/${monthlyLimit}).`,
+          `تم بلوغ الحد الشهري (${monthlyLimit}/${monthlyLimit}).`
+        )
+      );
       return;
     }
+    const latest = validateDraftForReview(draft);
+    if (!latest.valid) {
+      setShowValidation(true);
+      setView(returnMode);
+      if (latest.errors[0]) setFocusSection(latest.errors[0].section);
+      return;
+    }
+
     setIsSubmitting(true);
+    setSubmitError(null);
     try {
-      const compIso = findCountryByEnName(draft.companyLocation)?.code || "EG";
-      const hasDims = Boolean(draft.dimLength && draft.dimWidth && draft.dimHeight);
-      const composedNotes = [
-        draft.notes.trim(),
-        draft.isDangerous && draft.dgUnClass.trim()
-          ? `DG: ${draft.dgUnClass.trim()}`
-          : "",
-        draft.freeTimeDays.trim()
-          ? `Requested free time: ${draft.freeTimeDays.trim()} days`
-          : "",
-      ]
-        .filter(Boolean)
-        .join(" | ");
+      // Upload any local general attachments
+      const uploadedAttachments: CanonicalAttachment[] = await Promise.all(
+        draft.attachments.map(async (item) => {
+          const rawFile = pendingFilesRef.current.get(item.id);
+          let storageRef = item.storageReference;
+          if (rawFile) {
+            const uploaded = await uploadRfqFileApi("general", rawFile);
+            storageRef = uploaded.storageReference;
+          }
+          return {
+            id: item.id,
+            name: item.name,
+            size: item.size,
+            type: item.type,
+            category: item.category,
+            uploadedAt: item.uploadedAt,
+            storageReference: storageRef,
+            visibility: "internal" as const,
+            status: "ready",
+            available: true,
+          };
+        })
+      );
 
-      const canonical: CanonicalShipmentData = {
-        common: {
-          operationType: draft.operationType || "import",
-          operatingCountryId: compIso,
-          deliveryType: draft.destinationType === "address" ? "address" : "arrival",
-          destinationCountryId: draft.destinationCountry || compIso,
-          acceptableDestinationLocationIds:
-            draft.destinationCodes.length > 0
-              ? draft.destinationCodes
-              : draft.destinationLocation
-              ? [draft.destinationLocation]
-              : [],
-          destinationLocationId: draft.destinationLocation,
-          destinationAddress:
-            draft.destinationType === "address" ? draft.destinationLocation : undefined,
-          incotermCountryId: draft.originCountry || "CN",
-          incotermLocationId: draft.originLocation,
-          acceptableDepartureLocationIds:
-            draft.originCodes.length > 0
-              ? draft.originCodes
-              : draft.originLocation
-              ? [draft.originLocation]
-              : [],
-          exportDepartureType:
-            draft.operationType === "export"
-              ? draft.freightMode === "air"
-                ? "airport"
-                : draft.freightMode === "road"
-                ? "address"
-                : "port"
-              : "",
-          exportDepartureAddress:
-            draft.operationType === "export" ? draft.originLocation : undefined,
-          incoterm: draft.incoterm || "FOB",
-          cargo: draft.commodity || "General cargo",
-          hsCode: draft.hsCode || undefined,
-          ready: draft.cargoReadyDate || new Date().toISOString().slice(0, 10),
-          routingPreference: draft.routingPreference,
-          notes: composedNotes || undefined,
-        },
-        specific: {
-          shipmentType: (draft.shipmentSubtype.toLowerCase() || "") as
-            | "fcl"
-            | "lcl"
-            | "ftl"
-            | "ltl"
-            | "",
-          containers:
-            draft.freightMode === "sea" && draft.shipmentSubtype === "FCL"
-              ? draft.containers.map((c) => ({
-                  containerLineId: c.id,
-                  type: c.size,
-                  quantity: c.qty,
-                }))
-              : undefined,
-          overweightStatus: draft.overweight ? "overweight" : "no_overweight",
-          cargoWeight: draft.weightKg || undefined,
-          cargoVolume: draft.volumeCbm || undefined,
-          dimensions: hasDims
-            ? [
-                {
-                  id: "dim-1",
-                  length: draft.dimLength,
-                  width: draft.dimWidth,
-                  height: draft.dimHeight,
-                  unit: draft.dimUnit,
-                },
-              ]
-            : undefined,
-          packageType: draft.packagingType || undefined,
-          stackable: draft.stackable,
-          priority: draft.freightMode === "air" ? draft.airPriority : undefined,
-          truckType: draft.freightMode === "road" ? draft.truckType : undefined,
-          pickupDate: draft.pickupDate || undefined,
-          deliveryDate: draft.deliveryDate || undefined,
-          dangerousGoods: draft.isDangerous ? "yes" : "no",
-          refrigeratedCargo: draft.isRefrigerated ? "yes" : "no",
-          requiredTemperature: draft.temperatureC || undefined,
-          specialHandling: draft.isDangerous && draft.dgUnClass ? draft.dgUnClass : undefined,
-        },
-        legs: [
-          {
-            mode: (draft.freightMode || "sea") as "sea" | "air" | "road",
-            shipmentType: draft.shipmentSubtype || undefined,
-            originCountryId: draft.originCountry || "",
-            originLocationId: draft.originLocation,
-            destinationCountryId: draft.destinationCountry || compIso,
-            destinationLocationId: draft.destinationLocation,
-          },
-        ],
-        paymentTerms: {
-          type: draft.paymentTerms,
-          creditDays:
-            draft.paymentTerms === "credit"
-              ? parseInt(draft.creditDays, 10) || 30
-              : null,
-          billOfLadingType:
-            draft.blType === "Telex Release"
-              ? "telex_release"
-              : draft.blType === "Sea Waybill"
-              ? "sea_waybill"
-              : "original_bl",
-        },
-        attachments: draft.packingListFileName
-          ? [
-              {
-                id: `pl-${Date.now()}`,
-                name: draft.packingListFileName,
-                size: 0,
-                type: "packing_list",
-                category: "packing_list",
-                uploadedAt: new Date().toISOString(),
-                visibility: "internal",
-              },
-            ]
-          : [],
-        msds: [],
-      };
+      // Upload any fresh available MSDS files (DG only)
+      const uploadedMsds: CanonicalMsds[] = draft.isDangerous
+        ? await Promise.all(
+            draft.msdsFiles
+              .filter((m) => m.available && m.status !== "reconfirmation_required")
+              .map(async (item) => {
+                const rawFile = pendingFilesRef.current.get(item.id);
+                let storageRef = item.storageReference;
+                if (rawFile) {
+                  const uploaded = await uploadRfqFileApi("msds", rawFile);
+                  storageRef = uploaded.storageReference;
+                }
+                return {
+                  id: item.id,
+                  name: item.name,
+                  size: item.size,
+                  type: item.type,
+                  uploadedAt: item.uploadedAt,
+                  available: true,
+                  status: "ready",
+                  storageReference: storageRef,
+                  visibility: "invited_providers" as const,
+                };
+              })
+          )
+        : [];
 
-      await createClientRfq(canonical, user, clonedFromId, draft.shipmentCode.trim() || undefined);
+      const canonical = buildCanonicalShipmentPayload(
+        draft,
+        uploadedAttachments,
+        uploadedMsds
+      );
 
-      // Remove resumed draft once successfully submitted
+      await createClientRfq(
+        canonical,
+        user,
+        clonedFromId,
+        draft.shipmentCode.trim() || undefined
+      );
+
       if (activeDraftId) {
         deleteClientDraft(activeDraftId, user?.uid);
       }
@@ -436,19 +418,15 @@ export function SpiderNewRequestPopup({
       resetAndClose();
       onSubmitted();
     } catch (err) {
-      setShowConfirmSubmit(false);
       setSubmitError(
-        err instanceof Error ? err.message : "Failed to submit request"
+        err instanceof Error
+          ? err.message
+          : t("Failed to submit request.", "تعذر إرسال الطلب.")
       );
     } finally {
       setIsSubmitting(false);
     }
   };
-
-  const nonDraftPrevious = useMemo(
-    () => previousShipments.filter((s) => !s.isDraft),
-    [previousShipments]
-  );
 
   return createPortal(
     <div
@@ -462,19 +440,20 @@ export function SpiderNewRequestPopup({
         <NewRequestChooseStart
           onStartManual={() => {
             setShowValidation(false);
+            setReturnMode("manual");
             setView("manual");
           }}
           onUploadPackingList={handleUploadPackingList}
           onChoosePrevious={() => setView("previous_shipment")}
           onClose={resetAndClose}
-          mostRecent={nonDraftPrevious[0]}
-          hasPreviousShipments={nonDraftPrevious.length > 0}
+          mostRecent={eligiblePrevious[0]}
+          hasPreviousShipments={eligiblePrevious.length > 0}
         />
       )}
 
       {view === "previous_shipment" && (
         <NewRequestPreviousPicker
-          shipments={nonDraftPrevious}
+          shipments={eligiblePrevious}
           onBack={() => setView("choose_start")}
           onCancel={resetAndClose}
           onSelectShipment={handleSelectPreviousShipment}
@@ -487,7 +466,7 @@ export function SpiderNewRequestPopup({
             message={submitError}
             onRetry={() => {
               setSubmitError(null);
-              if (!isLimitReached) setShowConfirmSubmit(true);
+              handleGoToReview();
             }}
             onDismiss={() => setSubmitError(null)}
           />
@@ -496,28 +475,57 @@ export function SpiderNewRequestPopup({
             companyName={user?.companyName || user?.displayName || "My Company"}
             draft={draft}
             completeness={completeness}
+            validationErrors={validation.errors}
             showValidationErrors={showValidation}
+            focusSection={focusSection}
+            onFocusSectionHandled={() => setFocusSection(null)}
             isLimitReached={isLimitReached}
             monthlyLimit={monthlyLimit}
-            onUpdate={updateField}
+            onReplaceDraft={replaceDraft}
+            onPatchDraft={patchDraft}
+            onAddFile={handleAddFile}
+            onRemoveFile={handleRemoveFile}
             onBack={() => setView("choose_start")}
-            onSwitchToPackingList={() => setView("packing_list")}
-            onSwitchToManual={() => setView("manual")}
+            onSwitchToPackingList={() => {
+              setReturnMode("packing_list");
+              setView("packing_list");
+            }}
+            onSwitchToManual={() => {
+              setReturnMode("manual");
+              setView("manual");
+            }}
             onSwitchToPrevious={() => setView("previous_shipment")}
             onReplacePackingFile={handleUploadPackingList}
             onCloseAttempt={handleCloseAttempt}
-            onReviewAndSubmit={handleReviewAndSubmit}
+            onReviewAndSubmit={handleGoToReview}
             onSaveDraft={handleSaveDraft}
           />
         </div>
       )}
 
-      {showConfirmSubmit && (
-        <ConfirmSubmitOverlay
-          isSubmitting={isSubmitting}
-          onBackToEdit={() => setShowConfirmSubmit(false)}
-          onConfirm={handleConfirmSubmit}
-        />
+      {view === "review" && (
+        <div className="w-full max-w-[980px] flex flex-col gap-2 sm:gap-3 my-auto">
+          <ClientSubmitErrorBanner
+            message={submitError}
+            onRetry={() => {
+              setSubmitError(null);
+              void handleFinalSubmit();
+            }}
+            onDismiss={() => setSubmitError(null)}
+          />
+          <NewRequestReviewScreen
+            draft={draft}
+            companyName={user?.companyName || user?.displayName || "My Company"}
+            isSubmitting={isSubmitting}
+            isLimitReached={isLimitReached}
+            onEditSection={(section) => {
+              setView(returnMode);
+              setFocusSection(section);
+            }}
+            onSubmit={() => void handleFinalSubmit()}
+            onCloseAttempt={handleCloseAttempt}
+          />
+        </div>
       )}
 
       {showDiscardGuard && (

@@ -201,8 +201,6 @@ export async function parsePackingListFile(
     // Detect DG / Reefer flags from text keywords
     if (/\b(dangerous|hazardous|imdg|flammable|un\s*\d{4})\b/i.test(text)) {
       patch.isDangerous = true;
-      const un = text.match(/\b(UN\s*\d{4})\b/i);
-      if (un?.[1]) patch.dgUnClass = un[1].toUpperCase();
       extracted.push("DG Flag");
     }
     if (/\b(refrigerated|reefer|chilled|frozen|cold\s*chain)\b/i.test(text)) {
@@ -290,8 +288,8 @@ export function mapSavedDraftToCard(
   const d = saved.draft;
   const mode = d.freightMode || "sea";
   const specs: string[] = [];
-  if (mode === "sea" && d.shipmentSubtype === "FCL" && d.containers.length > 0) {
-    specs.push(d.containers.map((c) => `${c.qty} × ${c.size}`).join(" + "));
+  if (mode === "sea" && d.shipmentSubtype === "FCL" && Array.isArray(d.containers) && d.containers.length > 0) {
+    specs.push(d.containers.map((c) => `${c.qty || "?"} × ${c.size}`).join(" + "));
   } else {
     if (d.weightKg) specs.push(`${d.weightKg} kg`);
     if (d.volumeCbm) specs.push(`${d.volumeCbm} CBM`);

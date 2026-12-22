@@ -114,6 +114,35 @@ export async function uploadAndAttachCompanyDocumentApi(
   };
 }
 
+// ── 2b. RFQ Attachment / MSDS Upload (Firebase Storage) ──────────────────────
+
+export async function uploadRfqFileApi(
+  category: "general" | "msds",
+  file: File
+): Promise<{ storageReference: string; persistedToCloud: boolean }> {
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+  const uid = auth.currentUser?.uid;
+
+  if (!uid) {
+    return {
+      storageReference: `demo/rfq/${category}/${Date.now()}_${safeName}`,
+      persistedToCloud: false,
+    };
+  }
+
+  // Uses existing users/{uid}/documents/{fileName} Storage rule (PDF/PNG/JPG/WEBP <= 10MB)
+  const storagePath = `users/${uid}/documents/rfq_${category}_${Date.now()}_${safeName}`;
+  const storageRef = ref(storage, storagePath);
+  await uploadBytes(storageRef, file, {
+    contentType: file.type || "application/octet-stream",
+  });
+
+  return {
+    storageReference: storagePath,
+    persistedToCloud: true,
+  };
+}
+
 // ── 3. Curated Offers ("Offers for you" -> respondToCuratedOffer) ────────────
 
 export async function respondToCuratedOfferApi(input: {
