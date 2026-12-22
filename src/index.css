@@ -1149,49 +1149,95 @@
 
 @keyframes spiderHeroZoom {
   from {
-    transform: scale(1.035);
+    transform: scale(1.08);
   }
   to {
     transform: scale(1);
   }
 }
 
-@keyframes spiderHeroGlide {
+@keyframes spiderHeroRise {
   from {
-    transform: translate3d(0, 14px, 0);
+    opacity: 0;
+    transform: translate3d(0, 28px, 0);
   }
   to {
+    opacity: 1;
     transform: translate3d(0, 0, 0);
   }
 }
 
-@keyframes spiderHeroStripGlide {
+@keyframes spiderHeroModesRise {
   from {
-    transform: translate3d(0, 10px, 0);
+    opacity: 0;
+    transform: translate3d(0, 20px, 0);
   }
   to {
+    opacity: 1;
     transform: translate3d(0, 0, 0);
   }
 }
 
-.spider-hero-zoom {
-  animation: spiderHeroZoom 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+.spider-hero-zoom,
+.spider-hero-bg-zoom {
+  animation: spiderHeroZoom 3s ease-out forwards;
 }
 
 .spider-hero-rise-1 {
-  animation: spiderHeroGlide 0.4s cubic-bezier(0.22, 1, 0.36, 1) 0s both;
+  animation: spiderHeroRise 0.7s ease-out 0.25s both;
 }
 .spider-hero-rise-2 {
-  animation: spiderHeroGlide 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.05s both;
+  animation: spiderHeroRise 0.7s ease-out 0.4s both;
 }
 .spider-hero-rise-3 {
-  animation: spiderHeroGlide 0.44s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both;
+  animation: spiderHeroRise 0.7s ease-out 0.55s both;
 }
 .spider-hero-rise-4 {
-  animation: spiderHeroGlide 0.46s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both;
+  animation: spiderHeroRise 0.7s ease-out 0.7s both;
 }
-.spider-hero-strip {
-  animation: spiderHeroStripGlide 0.4s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+.spider-hero-strip,
+.spider-hero-modes-rise {
+  animation: spiderHeroModesRise 0.7s ease-out 0.9s both;
+}
+
+/* ── Two-Stage Staggered Section Heading Reveal (Figma Reveal=Hidden → Title → Shown)
+   Stage 1 (0ms):    Container rises 28px → 0 & Title fades 0 → 1 (450ms EASE_OUT)
+   Stage 2 (+50ms):  Subtitle / Accent / Disclaimer fades 0 → 1 + rises (350ms EASE_OUT at 500ms)
+*/
+.spider-heading-reveal {
+  transform: translateY(28px);
+  will-change: transform;
+  transition: transform 450ms cubic-bezier(0, 0, 0.58, 1);
+}
+
+.spider-heading-reveal.is-visible {
+  transform: translateY(0);
+  will-change: auto;
+}
+
+.spider-heading-stage1 {
+  opacity: 0;
+  will-change: opacity;
+  transition: opacity 450ms cubic-bezier(0, 0, 0.58, 1) 0ms;
+}
+
+.spider-heading-reveal.is-visible .spider-heading-stage1 {
+  opacity: 1;
+  will-change: auto;
+}
+
+.spider-heading-stage2 {
+  opacity: 0;
+  transform: translateY(10px);
+  will-change: opacity, transform;
+  transition: opacity 350ms cubic-bezier(0, 0, 0.58, 1) 500ms,
+              transform 350ms cubic-bezier(0, 0, 0.58, 1) 500ms;
+}
+
+.spider-heading-reveal.is-visible .spider-heading-stage2 {
+  opacity: 1;
+  transform: translateY(0);
+  will-change: auto;
 }
 
 /* Scroll reveal (Figma spec: 32px -> 0, 600ms cubic-bezier(0.22, 1, 0.36, 1), play once) */
@@ -1209,6 +1255,11 @@
   will-change: auto;
 }
 
+.spider-reveal-d1 { transition-delay: 80ms; }
+.spider-reveal-d2 { transition-delay: 160ms; }
+.spider-reveal-d3 { transition-delay: 240ms; }
+.spider-reveal-d4 { transition-delay: 320ms; }
+
 /* Once revealed, allow snappy 220ms hover micro-interactions without breaking the 600ms entrance */
 .spider-card-hover {
   transition: opacity 600ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -1223,8 +1274,8 @@
 }
 .spider-card-hover.is-visible:hover,
 .spider-card-hover:not(.spider-reveal):hover {
-  transform: scale(1.035);
-  box-shadow: 0 22px 48px rgba(6, 21, 50, 0.18);
+  transform: translateY(-4px) scale(1.02);
+  box-shadow: 0 22px 48px rgba(6, 21, 50, 0.16);
 }
 
 .spider-provider-tile {
@@ -1240,10 +1291,10 @@
 }
 .spider-provider-tile.is-visible:hover,
 .spider-provider-tile:not(.spider-reveal):hover {
-  transform: scale(1.035);
-  border-color: #f1a037;
-  background-color: rgba(255, 255, 255, 0.08);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.38), 0 0 0 1px rgba(241, 160, 55, 0.35);
+  transform: translateY(-2px) scale(1.025);
+  border-color: rgba(241, 160, 55, 0.65);
+  background-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.38), 0 0 0 1px rgba(241, 160, 55, 0.3);
 }
 
 /* FAQ row hover (Figma spec: soft blue bg + 20px inset, preserving 600ms reveal) */
@@ -1301,7 +1352,7 @@
 }
 .spider-dot-progress {
   transform-origin: left center;
-  animation: spiderDotProgress 2.8s linear forwards;
+  animation: spiderDotProgress 4s linear forwards;
 }
 [dir="rtl"] .spider-dot-progress {
   transform-origin: right center;
@@ -1426,6 +1477,7 @@
 /* Pause ALL background animations (including 2880x1560 hero zoom!) while an Auth
    glass modal is open so the cached background layer never repaints. */
 body.spider-modal-open .spider-hero-zoom,
+body.spider-modal-open .spider-hero-bg-zoom,
 body.spider-modal-open .spider-float-a,
 body.spider-modal-open .spider-float-b,
 body.spider-modal-open .spider-halo-pulse {
@@ -1468,11 +1520,13 @@ body.spider-modal-open .spider-halo-pulse {
 
 @media (prefers-reduced-motion: reduce) {
   .spider-hero-zoom,
+  .spider-hero-bg-zoom,
   .spider-hero-rise-1,
   .spider-hero-rise-2,
   .spider-hero-rise-3,
   .spider-hero-rise-4,
   .spider-hero-strip,
+  .spider-hero-modes-rise,
   .spider-float-a,
   .spider-float-b,
   .spider-halo-pulse,
@@ -1488,7 +1542,10 @@ body.spider-modal-open .spider-halo-pulse {
     opacity: 1 !important;
     transform: none !important;
   }
-  .spider-reveal {
+  .spider-reveal,
+  .spider-heading-reveal,
+  .spider-heading-stage1,
+  .spider-heading-stage2 {
     opacity: 1 !important;
     transform: none !important;
     transition: none !important;

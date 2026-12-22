@@ -34,29 +34,28 @@ export const SpiderHeroAndHeader = React.memo(function SpiderHeroAndHeader({
     { id: "why-platform", en: "Why the platform", ar: "لماذا المنصة" },
     { id: "how-it-works", en: "How it works", ar: "كيف تعمل" },
     { id: "for-providers", en: "For providers", ar: "لمقدمي الخدمة" },
-    { id: "freight-modes", en: "Freight modes", ar: "أنواع الشحن" },
+    { id: "freight-modes", en: "Freight modes", ar: "أنماط الشحن" },
     { id: "faq", en: "FAQ", ar: "الأسئلة الشائعة" },
+    { id: "about-us", targetId: "what-we-provide", en: "About Us", ar: "من نحن" },
   ];
 
-  const proofPoints = [
-    {
-      en: "No hassle, no emails, no calls.",
-      ar: "لا إزعاج أو إيميلات أو مكالمات",
-    },
-    {
-      en: "Track your shipments and key insights.",
-      ar: "متابعة تطور شحناتك وإحصائيات مهمة",
-    },
-    {
-      en: "Choose best offer.",
-      ar: "اختر أفضل عرض.",
-    },
-  ];
+  // Exact Figma proof points order (AR 2050:116758 vs EN 2050:116301)
+  const proofPoints = isArabic
+    ? [
+        "اختر أفضل عرض.",
+        "متابعة تطور شحناتك وإحصائيات مهمة",
+        "لا إزعاج أو إيميلات أو مكالمات",
+      ]
+    : [
+        "No hassle, no emails, no calls.",
+        "Track your shipments and key insights.",
+        "Choose best offer.",
+      ];
 
   return (
     <>
-      {/* ── STICKY FROSTED GLASS HEADER (64px) ── */}
-      <header className="fixed top-0 inset-x-0 z-50 h-[64px] backdrop-blur-[6px] bg-[rgba(6,20,41,0.68)] border-b border-white/[0.14]">
+      {/* ── STICKY FROSTED GLASS HEADER (64px · Figma #0614296b + blur 12px) ── */}
+      <header className="fixed top-0 inset-x-0 z-50 h-[64px] backdrop-blur-[12px] bg-[#061429]/[0.42] border-b border-white/[0.14]">
         <div className="max-w-[1440px] mx-auto h-full px-5 sm:px-10 lg:px-[96px] flex items-center justify-between gap-4">
           {/* Brand Logo — always "Spider" in EN & AR per Figma Brand/Logo spec */}
           <button
@@ -69,24 +68,25 @@ export const SpiderHeroAndHeader = React.memo(function SpiderHeroAndHeader({
               alt="Spider"
               className="w-[28px] h-[28px] shrink-0"
             />
-            <span className="font-['Plus_Jakarta_Sans',system-ui,sans-serif] font-semibold text-[16px] text-white leading-none">
+            <span className="font-['Inter','Plus_Jakarta_Sans',system-ui,sans-serif] font-semibold text-[16px] text-white leading-none">
               Spider
             </span>
           </button>
 
-          {/* Main Navigation */}
+          {/* Main Navigation (7 items matching Figma 2050:116326 / 2050:116783) */}
           <nav
             aria-label="Main navigation"
             className="hidden lg:flex items-center gap-[4px]"
           >
             {navItems.map((item) => {
+              const scrollTarget = item.targetId ?? item.id;
               const isActive = activeSection === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => onNavigateSection(item.id)}
-                  className={`h-[64px] px-[12px] text-[14px] font-bold leading-[22px] transition-colors relative cursor-pointer focus:outline-none ${
+                  onClick={() => onNavigateSection(scrollTarget)}
+                  className={`h-[64px] px-[12px] text-[13px] font-semibold leading-[22px] transition-colors relative cursor-pointer whitespace-nowrap focus:outline-none ${
                     isActive
                       ? "text-white"
                       : "text-white/95 hover:text-[#f1a037]"
@@ -107,7 +107,7 @@ export const SpiderHeroAndHeader = React.memo(function SpiderHeroAndHeader({
             <button
               type="button"
               onClick={toggleLanguage}
-              className="text-[13px] font-semibold leading-[18px] text-white hover:text-[#f1a037] transition-colors cursor-pointer focus:outline-none"
+              className="text-[13px] font-semibold leading-[22px] text-white hover:text-[#f1a037] transition-colors cursor-pointer whitespace-nowrap focus:outline-none"
               style={{ textShadow: "0px 1px 8px rgba(5,20,46,0.35)" }}
             >
               {lang === "en" ? "العربية" : "English"}
@@ -118,7 +118,7 @@ export const SpiderHeroAndHeader = React.memo(function SpiderHeroAndHeader({
               onClick={onOpenSignIn}
               onMouseEnter={preloadAuthModals}
               onFocus={preloadAuthModals}
-              className="spider-btn-primary h-[36px] px-[20px] rounded-[8px] text-[14px] font-bold leading-[22px] inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
+              className="spider-btn-primary h-[40px] px-[24px] rounded-[8px] text-[14px] font-bold leading-[22px] inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
             >
               {t("Sign in", "تسجيل الدخول")}
             </button>
@@ -126,111 +126,152 @@ export const SpiderHeroAndHeader = React.memo(function SpiderHeroAndHeader({
         </div>
       </header>
 
-      {/* ── HERO SECTION (Exact Figma full-bleed framing, zero bottom crop) ── */}
-      <section className="relative min-h-[max(820px,100svh)] w-full overflow-hidden bg-[#08214d] flex flex-col justify-between pt-[64px]">
-        {/* Full-bleed Aerial Photo anchored to bottom so airplane, ship, cranes & highway are never cropped */}
+      {/* ── HERO SECTION (Figma 2050:116289 EN / 2050:116746 AR — NEVER mirror bg in AR) ── */}
+      <section className="relative min-h-[max(760px,100svh)] w-full overflow-hidden bg-[#08214d] flex flex-col justify-between pt-[64px]">
+        {/* Full-bleed Aerial Port/Ship/Plane/Highway (LEFT) + Open Dark Ocean (RIGHT) in BOTH EN & AR */}
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          <div className={`w-full h-full ${isArabic ? "-scale-x-100" : ""}`}>
-            <img
-              src={asset("hero-photo-1x.webp")}
-              srcSet={`${asset("hero-photo-sm.webp")} 640w, ${asset("hero-photo-1x.webp")} 1280w, ${asset("hero-photo.webp")} 1920w`}
-              sizes="100vw"
-              width={1280}
-              height={693}
-              alt=""
-              loading="eager"
-              decoding="sync"
-              {...({ fetchpriority: "high" } as React.ImgHTMLAttributes<HTMLImageElement>)}
-              className="spider-hero-zoom w-full h-full object-cover object-bottom"
-            />
-          </div>
+          <img
+            src={asset("hero-photo-1x.webp")}
+            srcSet={`${asset("hero-photo-sm.webp")} 640w, ${asset("hero-photo-1x.webp")} 1280w, ${asset("hero-photo.webp")} 1920w`}
+            sizes="100vw"
+            width={1280}
+            height={720}
+            alt=""
+            loading="eager"
+            decoding="sync"
+            {...({ fetchpriority: "high" } as React.ImgHTMLAttributes<HTMLImageElement>)}
+            className="spider-hero-zoom w-full h-full object-cover object-left"
+          />
+          {/* Right-side navy gradient overlay (physical LTR direction in both EN & AR) */}
+          <div
+            className="hidden lg:block absolute inset-0"
+            style={{
+              backgroundImage:
+                "linear-gradient(90deg, rgba(6, 24, 58, 0) 0%, rgba(6, 24, 58, 0) 38%, rgba(6, 24, 58, 0.42) 62%, rgba(6, 24, 58, 0.62) 100%)",
+            }}
+          />
+          {/* Stronger readability overlay on tablet/mobile viewports */}
+          <div
+            className="lg:hidden absolute inset-0"
+            style={{
+              backgroundImage:
+                "linear-gradient(180deg, rgba(6, 24, 58, 0.68) 0%, rgba(6, 24, 58, 0.78) 100%)",
+            }}
+          />
         </div>
 
-        {/* Hero Main Content */}
+        {/* Hero Main Content — Copy sits on the physical RIGHT side in BOTH EN & AR */}
         <div className="relative z-10 max-w-[1440px] w-full mx-auto px-5 sm:px-10 lg:px-[96px] py-[48px] flex-1 flex items-center">
-          <div className="w-full max-w-[720px] flex flex-col gap-[24px] items-start">
-            {/* Headline — 60px / 68px ExtraBold */}
-            <h1
-              className="spider-hero-rise-1 text-white font-extrabold text-[42px] sm:text-[60px] leading-[1.13] sm:leading-[68px] tracking-[-1.2px]"
-              style={{ textShadow: HERO_TEXT_SHADOW }}
-            >
-              {isArabic ? (
-                "كل شحناتك تبدأ من هنا."
-              ) : (
-                <>
-                  All your shipments
-                  <br />
-                  start here.
-                </>
-              )}
-            </h1>
-
-            {/* Supporting Copy — 580px, 16px/24px white with Figma text-shadow */}
+          <div
+            className={`w-full flex ${
+              isArabic ? "lg:justify-start" : "lg:justify-end"
+            }`}
+          >
             <div
-              className="spider-hero-rise-2 flex flex-col gap-[10px] max-w-[580px] text-[15px] sm:text-[16px] leading-[24px] text-white font-medium"
-              style={{ textShadow: HERO_TEXT_SHADOW }}
+              className={`w-full flex flex-col gap-[24px] items-start text-start ${
+                isArabic ? "max-w-[720px]" : "max-w-[580px]"
+              }`}
             >
-              <p>
-                {t(
-                  "Submit your request once and reach a broad network of logistics service providers across different service types, matched to the needs of your shipment — without dealing with dozens of emails and messages.",
-                  "أرسل طلبك مرة واحدة ليصل إلى شبكة واسعة من مقدمي الخدمات اللوجستية بمختلف أنواع الخدمات، بما يتناسب مع احتياجات شحنتك دون التعامل مع عشرات الرسائل والمراسلات."
-                )}
-              </p>
-              <p>
-                {t(
-                  "Receive competitive offers, compare them easily, and choose the best service at the right price.",
-                  "استقبل عروضًا تنافسية، وقارن بينها بسهولة، واختر أفضل خدمة بالسعر المناسب. وتابع تطور شحناتك يوميا في مكان واحد."
-                )}
-              </p>
-            </div>
-
-            {/* Hero Actions — 40px height, 24px horizontal padding, 12px gap */}
-            <div className="spider-hero-rise-3 flex flex-wrap items-center gap-[12px]">
-              <button
-                type="button"
-                onClick={onOpenSignIn}
-                onMouseEnter={preloadAuthModals}
-                onFocus={preloadAuthModals}
-                className="spider-btn-accent h-[40px] px-[24px] rounded-[8px] text-[14px] font-bold leading-[22px] inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
+              {/* Headline */}
+              <h1
+                className={`spider-hero-rise-1 text-white font-extrabold ${
+                  isArabic
+                    ? "text-[38px] sm:text-[48px] lg:text-[56px] leading-[1.35] lg:leading-[76px]"
+                    : "text-[40px] sm:text-[52px] lg:text-[60px] leading-[1.13] lg:leading-[68px] tracking-[-0.02em]"
+                }`}
+                style={{ textShadow: HERO_TEXT_SHADOW }}
               >
-                {t("Request a quote", "اطلب عرض سعر")}
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenRegister("provider")}
-                onMouseEnter={preloadAuthModals}
-                onFocus={preloadAuthModals}
-                className="spider-btn-primary h-[40px] px-[24px] rounded-[8px] text-[14px] font-bold leading-[22px] inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
-              >
-                {t("Join as a provider", "انضم كمقدم خدمة")}
-              </button>
-            </div>
+                {isArabic ? (
+                  "كل شحناتك تبدأ من هنا."
+                ) : (
+                  <>
+                    All your shipments
+                    <br />
+                    start here.
+                  </>
+                )}
+              </h1>
 
-            {/* Proof Points Checklist — 15px SemiBold white */}
-            <ul
-              className="spider-hero-rise-4 flex flex-col gap-[10px]"
-              style={{ textShadow: HERO_TEXT_SHADOW }}
-            >
-              {proofPoints.map((pt, idx) => (
-                <li
-                  key={idx}
-                  className="flex items-center gap-[10px] text-[15px] leading-[18px] text-white font-semibold"
+              {/* Supporting Copy */}
+              <div
+                className={`spider-hero-rise-2 flex flex-col gap-[10px] max-w-[580px] text-[15px] sm:text-[16px] text-white font-medium ${
+                  isArabic ? "leading-[28px]" : "leading-[24px]"
+                }`}
+                style={{ textShadow: HERO_TEXT_SHADOW }}
+              >
+                <p>
+                  {t(
+                    "Submit your request once and reach a broad network of logistics service providers across different service types, matched to the needs of your shipment — without dealing with dozens of emails and messages.",
+                    "أرسل طلبك مرة واحدة ليصل إلى شبكة واسعة من مقدمي الخدمات اللوجستية بمختلف أنواع الخدمات، بما يتناسب مع احتياجات شحنتك دون التعامل مع عشرات الرسائل والمراسلات."
+                  )}
+                </p>
+                <p>
+                  {isArabic ? (
+                    <>
+                      استقبل عروضًا تنافسية، وقارن بينها بسهولة، واختر أفضل خدمة بالسعر المناسب.
+                      <br />
+                      وتابع تطور شحناتك يوميا في مكان واحد.
+                    </>
+                  ) : (
+                    "Receive competitive offers, compare them easily, and choose the best service at the right price."
+                  )}
+                </p>
+              </div>
+
+              {/* Hero Actions — Accent (orange) primary + Primary (blue) secondary */}
+              <div className="spider-hero-rise-3 flex flex-wrap items-center gap-[12px]">
+                <button
+                  type="button"
+                  onClick={onOpenSignIn}
+                  onMouseEnter={preloadAuthModals}
+                  onFocus={preloadAuthModals}
+                  className="spider-btn-accent h-[40px] px-[24px] rounded-[8px] text-[14px] font-bold leading-[22px] inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
                 >
-                  <img
-                    src={asset("hero-check.svg")}
-                    alt=""
-                    className="w-[16px] h-[16px] shrink-0"
-                  />
-                  <span>{isArabic ? pt.ar : pt.en}</span>
-                </li>
-              ))}
-            </ul>
+                  {t("Request a quote", "اطلب عرض سعر")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenRegister("provider")}
+                  onMouseEnter={preloadAuthModals}
+                  onFocus={preloadAuthModals}
+                  className="spider-btn-primary h-[40px] px-[24px] rounded-[8px] text-[14px] font-bold leading-[22px] inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
+                >
+                  {t("Join as a provider", "انضم كمقدم خدمة")}
+                </button>
+              </div>
+
+              {/* Proof Points Checklist */}
+              <ul
+                className="spider-hero-rise-4 flex flex-col gap-[8px]"
+                style={{ textShadow: HERO_TEXT_SHADOW }}
+              >
+                {proofPoints.map((text, idx) => (
+                  <li
+                    key={idx}
+                    className={`flex items-center gap-[8px] text-[15px] text-white font-semibold ${
+                      isArabic ? "leading-[22px]" : "leading-[18px]"
+                    }`}
+                  >
+                    <img
+                      src={asset("hero-check.svg")}
+                      alt=""
+                      className="w-[18px] h-[18px] shrink-0"
+                    />
+                    <span>{text}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
         </div>
 
-        {/* Bottom Modes Strip — Translucent frosted glass matching Figma rgba(6,20,41,0.28) */}
-        <div className="spider-hero-strip relative z-10 w-full backdrop-blur-[4px] bg-[rgba(6,20,41,0.42)] border-t border-white/[0.18]">
-          <div className="max-w-[1440px] mx-auto px-5 sm:px-10 lg:px-[96px] py-[20px] flex flex-wrap items-center gap-[32px]">
+        {/* Bottom Modes Strip — Frosted Glass matching Figma 2050:116311 / 2050:116768 */}
+        <div className="spider-hero-strip relative z-10 w-full backdrop-blur-[8px] bg-[#061429]/[0.28] border-t border-white/[0.18]">
+          <div
+            className={`max-w-[1440px] mx-auto px-5 sm:px-10 lg:px-[96px] py-[20px] flex flex-wrap items-center gap-[32px] ${
+              isArabic ? "lg:justify-end" : "justify-start"
+            }`}
+          >
             <div className="flex items-center gap-[8px]">
               <img
                 src={asset("hero-ship.svg")}
