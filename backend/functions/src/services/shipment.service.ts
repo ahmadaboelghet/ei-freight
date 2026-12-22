@@ -20,6 +20,7 @@ import {
   UsagePeriodDocument,
 } from "../models/firestore.types";
 import { CreateShipmentPayload } from "../validators/createShipment.validator";
+import { stripUndefined } from "../utils/firestore";
 
 // ─────────────────────────────────────────────────────────────
 // COLLECTIONS
@@ -29,6 +30,7 @@ const db = () => getFirestore();
 
 const COL = {
   SHIPMENTS: "shipments",
+  RFQS: "rfqs",
   USERS: "users",
   AUDIT_LOG: "auditLog",
   USAGE_PERIODS: "usagePeriods",
@@ -208,12 +210,73 @@ export interface CreateShipmentInput {
   payload: CreateShipmentPayload;
   clientId: string;
   clientType: ClientType;
+  clientName?: string;
+  clientCompany?: string;
   requestSource: ShipmentDocument["requestSource"];
 }
 
 export interface CreateShipmentResult {
   shipmentId: string;
   referenceNo: string;
+}
+
+/**
+ * Pure helper: Projects a canonical `ShipmentDocument` into the unified `/rfqs/{referenceNo}`
+ * shape consumed by Client, Operations, Admin, and Provider dashboards.
+ * Never leaks `clientNotes` into `adminNotes`.
+ */
+export function buildCanonicalRfqFromShipment(params: {
+  shipmentDoc: ShipmentDocument;
+  clientName?: string;
+  clientCompany?: string;
+  clientNotes?: string;
+  createdAtIso?: string;
+}): Record<string, unknown> {
+  const { shipmentDoc } = params;
+  const normalizedMode =
+    shipmentDoc.mode === "multimodal" ? "sea" : shipmentDoc.mode;
+  const originLabel = shipmentDoc.origin.label || shipmentDoc.origin.city;
+  const destLabel = shipmentDoc.destination.label || shipmentDoc.destination.city;
+  const rawShipmentType = (
+    shipmentDoc.shipmentSpecific as { shipmentType?: string } | undefined
+  )?.shipmentType;
+  const shipmentType =
+    rawShipmentType || (normalizedMode === "air" ? "AIR" : undefined);
+  const clientName = params.clientName?.trim() || "Client";
+  const clientCompany = params.clientCompany?.trim() || clientName;
+  const trimmedNotes = params.clientNotes?.trim();
+
+  return stripUndefined({
+    id: shipmentDoc.referenceNo,
+    linkedShipmentId: shipmentDoc.id,
+    client: shipmentDoc.clientId,
+    clientId: shipmentDoc.clientId,
+    clientName,
+    clientCompany,
+    clientType: shipmentDoc.clientType,
+    requestSource: shipmentDoc.requestSource,
+    mode: normalizedMode,
+    shipmentType,
+    origin: originLabel,
+    originCode: shipmentDoc.origin.country,
+    originCountry: shipmentDoc.origin.country,
+    destination: destLabel,
+    destinationCode: shipmentDoc.destination.country,
+    destinationCountry: shipmentDoc.destination.country,
+    route: `${originLabel} -> ${destLabel}`,
+    cargo: shipmentDoc.shipmentCommon.description,
+    weight: `${shipmentDoc.shipmentCommon.weightKg.toLocaleString("en-US")} kg`,
+    weightKg: shipmentDoc.shipmentCommon.weightKg,
+    volumeCbm: shipmentDoc.shipmentCommon.volumeCbm,
+    incoterm: shipmentDoc.shipmentCommon.incoterms,
+    stage: "request",
+    status: "submitted",
+    versionNumber: 1,
+    dispatchedProviders: [],
+    quotes: [],
+    clientNotes: trimmedNotes || undefined,
+    createdAt: params.createdAtIso || new Date().toISOString(),
+  });
 }
 
 /**
@@ -229,7 +292,7 @@ export interface CreateShipmentResult {
 export async function createShipment(
   input: CreateShipmentInput
 ): Promise<CreateShipmentResult> {
-  const { payload, clientId, clientType, requestSource } = input;
+  const { payload, clientId, clientType, clientName, clientCompany, requestSource } = input;
 
   // 1. Reference number
   const referenceNo = await generateReferenceNo();
@@ -328,15 +391,25 @@ export async function createShipment(
     manuallyInvitedProviderIds: [],
     quotes: [],
     offerBatches: [],
-    ...(payload.clientNotes ? { adminNotes: payload.clientNotes } : {}),
     meta: buildMeta(clientId),
   };
 
-  // 5. Atomic write: shipment + audit log
+  // 5. Atomic write: shipment + canonical /rfqs mirror + audit log
+  const rfqRef = db().collection(COL.RFQS).doc(referenceNo);
+  const canonicalRfq = buildCanonicalRfqFromShipment({
+    shipmentDoc,
+    clientName,
+    clientCompany,
+    clientNotes: payload.clientNotes,
+  });
   const auditRef = db().collection(COL.AUDIT_LOG).doc();
   const batch = db().batch();
 
   batch.set(shipmentRef, shipmentDoc);
+  batch.set(rfqRef, {
+    ...canonicalRfq,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
 
   batch.set(auditRef, {
     id: auditRef.id,

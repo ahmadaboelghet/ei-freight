@@ -88,6 +88,8 @@ export const createShipmentCallable = onCall(
         payload: request.data,
         clientId: caller.uid,
         clientType: caller.clientType ?? "personal",
+        clientName: caller.displayName,
+        clientCompany: caller.companyName || caller.displayName,
         requestSource,
       });
 
