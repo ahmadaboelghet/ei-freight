@@ -45,8 +45,11 @@ export function SpiderBelowFoldSections({
   }, [onReady]);
 
   // Scroll-triggered reveals (15% threshold, play once, per Figma Motion spec)
+  // Observes both cards (.spider-reveal) and two-stage section headings (.spider-heading-reveal)
   useEffect(() => {
-    const elements = document.querySelectorAll<HTMLElement>(".spider-reveal");
+    const elements = document.querySelectorAll<HTMLElement>(
+      ".spider-reveal, .spider-heading-reveal"
+    );
     if (!elements.length) return;
 
     const prefersReduced =
@@ -67,10 +70,22 @@ export function SpiderBelowFoldSections({
           }
         });
       },
-      { threshold: 0.15 }
+      { threshold: 0.15, rootMargin: "0px 0px -40px 0px" }
     );
 
-    elements.forEach((el) => observer.observe(el));
+    const vh = window.innerHeight || document.documentElement.clientHeight;
+    elements.forEach((el) => {
+      const rect = el.getBoundingClientRect();
+      // Immediately reveal anything already above or inside the viewport so nothing stays hidden
+      if (rect.top < vh * 0.96 && rect.bottom > 0) {
+        el.classList.add("is-visible");
+      } else if (rect.bottom <= 0) {
+        el.classList.add("is-visible");
+      } else {
+        observer.observe(el);
+      }
+    });
+
     return () => observer.disconnect();
   }, [lang]);
 

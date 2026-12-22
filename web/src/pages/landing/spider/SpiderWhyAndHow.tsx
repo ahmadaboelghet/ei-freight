@@ -36,12 +36,15 @@ export const SpiderWhyAndHow = React.memo(function SpiderWhyAndHow({
     return () => io.disconnect();
   }, []);
 
-  // Continuous smooth auto-scroll every 2.8s (only when visible, not hovered, and no Auth modal open)
+  // Continuous smooth auto-scroll every 4s (exact Figma 4 s spec; paused when hidden/hovered/modal open/reduced-motion)
   useEffect(() => {
-    if (!isInView || isPaused || isModalOpen) return;
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReduced || !isInView || isPaused || isModalOpen) return;
     const timer = window.setInterval(() => {
       setActiveStep((prev) => (prev + 1) % 5);
-    }, 2800);
+    }, 4000);
     return () => window.clearInterval(timer);
   }, [isInView, isPaused, isModalOpen]);
 
@@ -54,51 +57,51 @@ export const SpiderWhyAndHow = React.memo(function SpiderWhyAndHow({
       titleAr: "أرسل طلبك",
       captionEn: "Route, cargo and Incoterm in one form, by sea, air or road.",
       captionAr:
-        "المسار والشحنة وشروط التسليم (Incoterm) في نموذج واحد، بحراً أو جواً أو براً.",
+        "المسار والشحنة وشرط التسليم (Incoterm) في نموذج واحد، بحرًا أو جوًا أو برًا.",
     },
     {
       num: "02",
       photo: "hiw-card2.webp",
       icon: "hiw-matching.svg",
       titleEn: "We match providers",
-      titleAr: "نطابق مقدمي الخدمة",
+      titleAr: "نربطك بمقدمي الخدمة",
       captionEn:
         "Our operations team routes your RFQ to verified providers fitted to your corridor.",
       captionAr:
-        "يوجه فريق العمليات طلبك إلى مقدمي الخدمة المعتمدين المناسبين لمسار شحنتك.",
+        "نوجّه طلبك إلى مقدمي الخدمة المطابقين للمسار والنمط دون مشاركة هويتك.",
     },
     {
       num: "03",
       photo: "hiw-card3.webp",
       icon: "hiw-quotation.svg",
       titleEn: "Compare reviewed offers",
-      titleAr: "قارن العروض المراجَعة",
+      titleAr: "قارن العروض المُراجعة",
       captionEn:
         "Every quotation is checked for completeness and presented side by side.",
       captionAr:
-        "يتم مراجعة كل عرض سعر بدقة وعرضه جنباً إلى جنب لتسهيل المقارنة.",
+        "نراجع كل عرض مقابل طلبك قبل أن يصلك، في صفحة مقارنة واضحة.",
     },
     {
       num: "04",
       photo: "hiw-card4.webp",
       icon: "hiw-approved.svg",
       titleEn: "Choose the best offer",
-      titleAr: "اختر العرض الأفضل",
+      titleAr: "اختر العرض الأنسب",
       captionEn:
         "Award the quotation that best balances price, transit time and free time.",
       captionAr:
-        "اعتمد العرض الأنسب الذي يحقق أفضل توازن بين السعر ومدة الترانزيت وأيام السماح.",
+        "اختر العرض المناسب من حيث السعر والمدة والشروط بضغطة واحدة.",
     },
     {
       num: "05",
       photo: "hiw-card5.webp",
       icon: "hiw-transit.svg",
       titleEn: "We coordinate, you track",
-      titleAr: "ننسّق وأنت تتابع",
+      titleAr: "ننسّق الشحنة، وأنت تتابع",
       captionEn:
         "Follow shipment execution, milestones and documents from pickup to delivery.",
       captionAr:
-        "تابع تنفيذ الشحنة ومراحلها ومستنداتها لحظة بلحظة حتى التسليم النهائي.",
+        "يتابع فريقنا التنفيذ وتظهر لك التحديثات والحالة في مكان واحد.",
     },
   ];
 
@@ -123,23 +126,34 @@ export const SpiderWhyAndHow = React.memo(function SpiderWhyAndHow({
         id="why-platform"
         className="w-full bg-gradient-to-b from-[#f4f7fb] to-[#e6edf7] py-[96px] px-5 sm:px-10 lg:px-[96px]"
       >
-        <div className="max-w-[1248px] mx-auto flex flex-col gap-[32px]">
-          {/* Section Header — 52px ExtraBold */}
-          <div className="spider-reveal flex flex-col gap-[12px] max-w-2xl">
-            <h2 className="text-[38px] sm:text-[52px] font-extrabold text-[#061426] leading-[1.15] tracking-[-0.78px]">
+        <div className="max-w-[1248px] mx-auto flex flex-col gap-[24px]">
+          {/* Section Header — Two-Stage Staggered Reveal (52px ExtraBold + 26px Bold + Burgundy Disclaimer) */}
+          <div className="spider-heading-reveal flex flex-col gap-[14px] pb-[12px]">
+            <h2 className="spider-heading-stage1 text-[36px] md:text-[52px] font-extrabold text-[#061426] leading-[1.2] tracking-[-0.015em]">
               {t("Why the platform", "لماذا المنصة")}
             </h2>
-            <p className="text-[16px] font-medium text-[#33445c] leading-[24px]">
+            <p className="spider-heading-stage2 text-[22px] md:text-[26px] font-bold text-[#33445c] leading-[1.35] max-w-[820px]">
               {t(
                 "Built for cost-effective, strong and clear freight decisions",
-                "مصممة لقرارات شحن واضحة وقوية وفعّالة من حيث التكلفة."
+                "مصممة لقرارات شحن اقتصادية وقوية وواضحة"
               )}
+            </p>
+            <p
+              className={`spider-heading-stage2 font-medium text-[#8a1c2b] ${
+                isArabic
+                  ? "text-[14px] leading-[1.5] max-w-[968px]"
+                  : "text-[12px] leading-[1.4] max-w-[1239px]"
+              }`}
+            >
+              {isArabic
+                ? "«تعمل Spider كمنصة وساطة مستقلة، وليست شركة شحن ولا تقوم بتنفيذ عمليات الشحن بنفسها. يتمثل دورها في ربط العملاء بشبكة واسعة من مقدمي خدمات الشحن الدولي، لتمكينهم من الوصول إلى خيارات متعددة وعروض تنافسية تجمع بين أفضل الأسعار وجودة الخدمة، مع إتاحة فرص أعمال جديدة لمقدمي خدمات الشحن الدولي.»"
+                : "“Spider operates as an independent intermediary platform, not a shipping company, and does not carry out shipping operations itself. Its role is to connect customers with a broad network of international freight service providers, enabling them to access multiple options and competitive offers that combine the best prices with quality service, while creating new business opportunities for international freight service providers.”"}
             </p>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-[24px]">
             {/* Start Tall Photo Card (404×584 proportion) */}
-            <div className="spider-card-hover spider-reveal lg:col-span-4 lg:row-span-2 relative rounded-[24px] overflow-hidden min-h-[460px] lg:h-[584px] shadow-[0px_14px_34px_rgba(6,21,50,0.12)] bg-[#0b2349]">
+            <div className="spider-card-hover spider-reveal lg:col-span-4 lg:row-span-2 relative rounded-[28px] overflow-hidden min-h-[460px] lg:h-[584px] shadow-[0px_10px_28px_0px_rgba(10,31,61,0.08)] bg-[#0b2349]">
               <img
                 src={asset("why-expert-photo.webp")}
                 alt={t("Offers reviewed by experts", "عروض يراجعها خبراء")}
@@ -147,21 +161,21 @@ export const SpiderWhyAndHow = React.memo(function SpiderWhyAndHow({
                 decoding="async"
                 className="w-full h-full object-cover"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#061429]/70 via-transparent to-transparent" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#061429]/55 via-transparent to-transparent" />
 
-              {/* Bottom Floating White Card */}
-              <div className="absolute bottom-[16px] inset-x-[16px] bg-white rounded-[18px] p-[22px] shadow-[0px_12px_32px_rgba(6,21,50,0.16)] border border-slate-100">
-                <div className="w-[38px] h-[38px] rounded-[11px] bg-[#0062e6] flex items-center justify-center mb-[14px] shadow-xs">
+              {/* Bottom Floating Frosted Card (Figma 2055:11742) */}
+              <div className="absolute bottom-[16px] inset-x-[16px] backdrop-blur-[10px] bg-white/[0.86] rounded-[20px] p-[22px] border border-white/90 flex flex-col gap-[10px]">
+                <div className="w-[48px] h-[48px] rounded-[14px] bg-[#083f76] flex items-center justify-center shrink-0">
                   <img
                     src={asset("why-check.svg")}
                     alt=""
-                    className="w-[18px] h-[18px] brightness-0 invert"
+                    className="w-[24px] h-[24px] brightness-0 invert"
                   />
                 </div>
-                <h3 className="text-[18px] font-extrabold text-[#061426] leading-snug">
+                <h3 className="text-[20px] font-bold text-[#061426] leading-[1.35]">
                   {t("Offers reviewed by experts", "عروض يراجعها خبراء")}
                 </h3>
-                <p className="mt-1.5 text-[13.5px] text-[#4a5d75] leading-[1.55]">
+                <p className="text-[14px] font-medium text-[#33445c] leading-[1.5]">
                   {t(
                     "Our team checks every offer against your request before it reaches you, so you only compare what fits.",
                     "يراجع فريقنا كل عرض مقابل طلبك قبل أن يصلك، فتقارن فقط ما يناسبك."
@@ -172,33 +186,32 @@ export const SpiderWhyAndHow = React.memo(function SpiderWhyAndHow({
 
             {/* Top-End Wide White Card: Clear, comparable prices (820×280 proportion) */}
             <div
-              className="spider-card-hover spider-reveal lg:col-span-8 lg:min-h-[280px] bg-white rounded-[24px] p-[28px] border border-[#dce4ef] shadow-[0px_8px_24px_rgba(6,21,50,0.05)] flex flex-col md:flex-row items-start md:items-center justify-between gap-6"
-              style={{ transitionDelay: "80ms" }}
+              className="spider-card-hover spider-reveal spider-reveal-d1 lg:col-span-8 lg:min-h-[280px] bg-white rounded-[28px] px-[32px] py-[28px] shadow-[0px_10px_28px_0px_rgba(10,31,61,0.08)] flex flex-col md:flex-row items-start md:items-center justify-between gap-[32px]"
             >
-              <div className="max-w-[270px]">
-                <div className="w-[42px] h-[42px] rounded-[12px] bg-[#0b2349] flex items-center justify-center mb-[16px]">
+              <div className="max-w-[260px] flex flex-col gap-[10px]">
+                <div className="w-[48px] h-[48px] rounded-[14px] bg-[#083f76] flex items-center justify-center shrink-0">
                   <img
                     src={asset("why-currency.svg")}
                     alt=""
-                    className="w-[20px] h-[20px]"
+                    className="w-[24px] h-[24px]"
                   />
                 </div>
-                <h3 className="text-[20px] font-extrabold text-[#061426]">
+                <h3 className="text-[20px] font-bold text-[#061426] leading-[1.35]">
                   {t("Clear, comparable prices", "أسعار واضحة وسهلة المقارنة")}
                 </h3>
-                <p className="mt-2 text-[13.5px] text-[#4a5d75] leading-[1.55]">
+                <p className="text-[14px] font-medium text-[#33445c] leading-[1.5]">
                   {t(
                     "Price, transit time, free time and validity side by side, so the best option is obvious.",
-                    "السعر ومدة الشحن والأيام المجانية والصلاحية جنباً إلى جنب، ليصبح الخيار الأفضل بوضوح."
+                    "السعر ومدة الشحن والأيام المجانية والصلاحية جنبًا إلى جنب، فيظهر الخيار الأفضل بوضوح."
                   )}
                 </p>
               </div>
 
-              {/* Structured Offers Comparison Table (CSS Grid rows — crisp unclipped rounded border) */}
+              {/* Structured Offers Comparison Table (IBM Plex Mono / tabular-nums) */}
               <div className="w-full md:flex-1 overflow-x-auto">
-                <div className="min-w-[340px] flex flex-col gap-[8px] text-[12.5px]">
+                <div className="min-w-[360px] flex flex-col gap-[8px]">
                   {/* Header Row */}
-                  <div className="grid grid-cols-5 items-center px-3 pb-1 text-[#64748b] font-semibold">
+                  <div className="grid grid-cols-5 gap-[8px] items-center px-[14px] text-[11px] font-semibold text-[#4e5e75]">
                     <span />
                     <span>{t("Price", "السعر")}</span>
                     <span>{t("Transit time", "مدة الشحن")}</span>
@@ -207,30 +220,60 @@ export const SpiderWhyAndHow = React.memo(function SpiderWhyAndHow({
                   </div>
 
                   {/* Offer 1 */}
-                  <div className="grid grid-cols-5 items-center px-3 py-2.5 rounded-[12px] bg-[#f8fafc] border border-transparent text-[#33445c]">
-                    <span className="font-semibold">{t("Offer 1", "عرض 1")}</span>
-                    <span className="font-bold text-[#061426]" dir="ltr">$1,920</span>
-                    <span>26 {t("days", "يوم")}</span>
-                    <span>10 {t("days", "أيام")}</span>
-                    <span>5 {t("days", "أيام")}</span>
+                  <div className="grid grid-cols-5 gap-[8px] items-center px-[14px] py-[11px] rounded-[12px] bg-[#f4f7fb] text-[#33445c]">
+                    <span className="text-[12px] font-bold text-[#33445c]">
+                      {t("Offer 1", "عرض 1")}
+                    </span>
+                    <span className="font-mono tabular-nums text-[13px] font-semibold text-[#061426]" dir="ltr">
+                      $1,920
+                    </span>
+                    <span className="font-mono tabular-nums text-[13px] font-semibold">
+                      26 {t("days", "يوم")}
+                    </span>
+                    <span className="font-mono tabular-nums text-[13px] font-semibold">
+                      10 {t("days", "أيام")}
+                    </span>
+                    <span className="font-mono tabular-nums text-[13px] font-semibold">
+                      5 {t("days", "أيام")}
+                    </span>
                   </div>
 
-                  {/* Offer 2 — Highlighted with crisp full rounded border */}
-                  <div className="grid grid-cols-5 items-center px-3 py-2.5 rounded-[12px] bg-[#eff6ff] border border-[#0062e6] text-[#061426]">
-                    <span className="font-bold text-[#0062e6]">{t("Offer 2", "عرض 2")}</span>
-                    <span className="font-extrabold text-[#0062e6]" dir="ltr">$1,850</span>
-                    <span className="font-semibold">24 {t("days", "يوم")}</span>
-                    <span className="font-semibold">14 {t("days", "يوم")}</span>
-                    <span className="font-semibold">7 {t("days", "أيام")}</span>
+                  {/* Offer 2 — Highlighted with 1.5px #0062e6 border */}
+                  <div className="grid grid-cols-5 gap-[8px] items-center px-[14px] py-[11px] rounded-[12px] bg-[#eef5ff] border-[1.5px] border-[#0062e6] text-[#33445c]">
+                    <span className="text-[12px] font-bold text-[#0062e6]">
+                      {t("Offer 2", "عرض 2")}
+                    </span>
+                    <span className="font-mono tabular-nums text-[13px] font-semibold text-[#061426]" dir="ltr">
+                      $1,850
+                    </span>
+                    <span className="font-mono tabular-nums text-[13px] font-semibold">
+                      24 {t("days", "يوم")}
+                    </span>
+                    <span className="font-mono tabular-nums text-[13px] font-semibold">
+                      14 {t("days", "يوم")}
+                    </span>
+                    <span className="font-mono tabular-nums text-[13px] font-semibold">
+                      7 {t("days", "أيام")}
+                    </span>
                   </div>
 
                   {/* Offer 3 */}
-                  <div className="grid grid-cols-5 items-center px-3 py-2.5 rounded-[12px] bg-[#f8fafc] border border-transparent text-[#33445c]">
-                    <span className="font-semibold">{t("Offer 3", "عرض 3")}</span>
-                    <span className="font-bold text-[#061426]" dir="ltr">$2,040</span>
-                    <span>21 {t("days", "يوم")}</span>
-                    <span>7 {t("days", "أيام")}</span>
-                    <span>10 {t("days", "أيام")}</span>
+                  <div className="grid grid-cols-5 gap-[8px] items-center px-[14px] py-[11px] rounded-[12px] bg-[#f4f7fb] text-[#33445c]">
+                    <span className="text-[12px] font-bold text-[#33445c]">
+                      {t("Offer 3", "عرض 3")}
+                    </span>
+                    <span className="font-mono tabular-nums text-[13px] font-semibold text-[#061426]" dir="ltr">
+                      $2,040
+                    </span>
+                    <span className="font-mono tabular-nums text-[13px] font-semibold">
+                      21 {t("days", "يوم")}
+                    </span>
+                    <span className="font-mono tabular-nums text-[13px] font-semibold">
+                      7 {t("days", "أيام")}
+                    </span>
+                    <span className="font-mono tabular-nums text-[13px] font-semibold">
+                      10 {t("days", "أيام")}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -238,28 +281,27 @@ export const SpiderWhyAndHow = React.memo(function SpiderWhyAndHow({
 
             {/* Bottom-Middle Navy Card: Your details stay protected (398×280) */}
             <div
-              className="spider-card-hover spider-reveal lg:col-span-4 lg:min-h-[280px] rounded-[24px] p-[28px] text-white flex flex-col justify-between shadow-[0px_14px_34px_rgba(6,21,50,0.18)]"
+              className="spider-card-hover spider-reveal spider-reveal-d2 lg:col-span-4 lg:min-h-[280px] rounded-[28px] p-[28px] text-white flex flex-col justify-between shadow-[0px_10px_28px_0px_rgba(10,31,61,0.08)]"
               style={{
-                background:
-                  "linear-gradient(155deg, rgb(14, 51, 102) 0%, rgb(6, 21, 50) 78%)",
-                transitionDelay: "160ms",
+                backgroundImage:
+                  "linear-gradient(137deg, rgb(12, 35, 64) 0%, rgb(29, 79, 145) 71.429%)",
               }}
             >
-              <div className="w-[42px] h-[42px] rounded-[12px] bg-white/10 border border-white/15 flex items-center justify-center">
+              <div className="w-[64px] h-[64px] rounded-[19px] bg-white/[0.12] border border-white/25 flex items-center justify-center">
                 <img
                   src={asset("why-lock.svg")}
                   alt=""
-                  className="w-[20px] h-[20px]"
+                  className="w-[30px] h-[30px]"
                 />
               </div>
-              <div className="mt-8">
-                <h3 className="text-[20px] font-extrabold text-white">
+              <div className="mt-8 flex flex-col gap-[10px]">
+                <h3 className="text-[20px] font-bold text-white leading-[1.35]">
                   {t("Your details stay protected", "بياناتك محمية")}
                 </h3>
-                <p className="mt-2 text-[13.5px] text-[#94aac8] leading-[1.55]">
+                <p className="text-[14px] font-medium text-[#c9d6e8] leading-[1.5]">
                   {t(
                     "Your data stays protected, with fewer calls.",
-                    "بياناتك محمية ومكالمات أقل."
+                    "بياناتك محمية ومكالمات أقل"
                   )}
                 </p>
               </div>
@@ -267,21 +309,20 @@ export const SpiderWhyAndHow = React.memo(function SpiderWhyAndHow({
 
             {/* Bottom-End White Card: Every shipment in one place (398×280) */}
             <div
-              className="spider-card-hover spider-reveal lg:col-span-4 lg:min-h-[280px] bg-white rounded-[24px] p-[28px] border border-[#dce4ef] shadow-[0px_8px_24px_rgba(6,21,50,0.05)] flex flex-col justify-between"
-              style={{ transitionDelay: "240ms" }}
+              className="spider-card-hover spider-reveal spider-reveal-d3 lg:col-span-4 lg:min-h-[280px] bg-white rounded-[28px] p-[28px] shadow-[0px_10px_28px_0px_rgba(10,31,61,0.08)] flex flex-col justify-between"
             >
-              <div>
-                <div className="w-[42px] h-[42px] rounded-[12px] bg-[#0b2349] flex items-center justify-center mb-[16px]">
+              <div className="flex flex-col gap-[10px]">
+                <div className="w-[48px] h-[48px] rounded-[14px] bg-[#083f76] flex items-center justify-center shrink-0">
                   <img
                     src={asset("why-layers.svg")}
                     alt=""
-                    className="w-[20px] h-[20px]"
+                    className="w-[24px] h-[24px]"
                   />
                 </div>
-                <h3 className="text-[20px] font-extrabold text-[#061426]">
+                <h3 className="text-[20px] font-bold text-[#061426] leading-[1.35]">
                   {t("Every shipment in one place", "كل شحناتك في مكان واحد")}
                 </h3>
-                <p className="mt-2 text-[13.5px] text-[#4a5d75] leading-[1.55]">
+                <p className="text-[14px] font-medium text-[#33445c] leading-[1.5]">
                   {t(
                     "Follow each request from submission to delivery: offers, decision, status and history.",
                     "تابع كل طلب من الإرسال حتى التسليم: العروض والقرار والحالة والسجل."
@@ -289,28 +330,36 @@ export const SpiderWhyAndHow = React.memo(function SpiderWhyAndHow({
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 mt-5">
+              {/* Connected Timeline Pills (Figma 2055:11797 with 10×2 #c7dcff connectors) */}
+              <div className="flex flex-wrap items-center mt-6">
                 {[
                   { en: "Offers", ar: "العروض", active: true },
                   { en: "Decision", ar: "القرار", active: true },
                   { en: "Status", ar: "الحالة", active: true },
                   { en: "History", ar: "السجل", active: false },
-                ].map((pill, idx) => (
-                  <span
-                    key={idx}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11.5px] font-bold ${
-                      pill.active
-                        ? "bg-[#eff6ff] text-[#0062e6] border border-[#cde0fc]"
-                        : "bg-slate-100 text-slate-500 border border-slate-200"
-                    }`}
-                  >
+                ].map((pill, idx, arr) => (
+                  <React.Fragment key={pill.en}>
                     <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        pill.active ? "bg-[#0062e6]" : "bg-slate-400"
+                      className={`inline-flex items-center gap-[6px] px-[10px] py-[6px] rounded-full text-[12px] font-semibold whitespace-nowrap ${
+                        pill.active
+                          ? "bg-[#e8f1ff] text-[#0050c4]"
+                          : "bg-[#f2f5fa] text-[#4e5e75]"
                       }`}
-                    />
-                    {isArabic ? pill.ar : pill.en}
-                  </span>
+                    >
+                      <span
+                        className={`w-[8px] h-[8px] rounded-full shrink-0 ${
+                          pill.active ? "bg-[#0062e6]" : "bg-[#94a3b8]"
+                        }`}
+                      />
+                      {isArabic ? pill.ar : pill.en}
+                    </span>
+                    {idx < arr.length - 1 && (
+                      <span
+                        aria-hidden="true"
+                        className="w-[10px] h-[2px] bg-[#c7dcff] shrink-0"
+                      />
+                    )}
+                  </React.Fragment>
                 ))}
               </div>
             </div>
@@ -331,34 +380,38 @@ export const SpiderWhyAndHow = React.memo(function SpiderWhyAndHow({
         }}
       >
         <div className="max-w-[1248px] mx-auto text-center">
-          {/* Section Header — 52px ExtraBold */}
-          <div className="spider-reveal mb-[36px] flex flex-col items-center gap-[12px]">
-            <span className="inline-block px-3.5 py-1 rounded-full bg-white/[0.08] border border-white/[0.16] text-[12px] font-bold text-[#93c5fd] tracking-wide">
+          {/* Section Header — Two-Stage Reveal: Stage 1 (Orange Pill + Title) → Stage 2 (Subtitle) */}
+          <div className="spider-heading-reveal mb-[28px] flex flex-col items-center gap-[16px]">
+            <span className="spider-heading-stage1 inline-block px-[18px] py-[8px] rounded-full bg-[#f1a037]/[0.12] border border-[#f1a037]/[0.45] text-[16px] font-bold leading-[16px] text-[#f1a037]">
               {t("For clients", "للعملاء")}
             </span>
-            <h2 className="text-[38px] sm:text-[52px] font-extrabold text-white leading-[1.15] tracking-[-0.78px]">
+            <h2 className="spider-heading-stage1 text-[36px] md:text-[52px] font-extrabold text-white leading-[1.2] tracking-[-0.015em]">
               {t("How it works", "كيف تعمل المنصة")}
             </h2>
-            <p className="text-[16px] font-medium text-[#94aac8]">
+            <p className="spider-heading-stage2 text-[16px] font-medium text-white/[0.78] leading-[24px]">
               {t(
                 "From request to execution in five steps.",
-                "من إرسال الطلب حتى التنفيذ في خمس خطوات."
+                "من الطلب إلى التنفيذ في خمس خطوات."
               )}
             </p>
           </div>
 
-          {/* Grander Coverflow Stage matching Figma 577px proportions */}
+          {/* Exact Figma Coverflow Stage (577px desktop height, physical LTR arrow chevrons!) */}
           <div className="spider-reveal relative h-[400px] sm:h-[460px] flex items-center justify-center">
-            {/* Prev Button */}
+            {/* Physical LEFT Arrow Button (points LEFT < — NEVER bidi-mirrored Unicode!)
+                In EN: Previous step | In AR: NEXT step (advances toward Card 2 on the left) */}
             <button
               type="button"
-              onClick={handlePrev}
-              aria-label={t("Previous step", "الخطوة السابقة")}
-              className="absolute start-0 sm:start-2 z-30 w-[44px] h-[44px] rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition cursor-pointer"
+              dir="ltr"
+              onClick={isArabic ? handleNext : handlePrev}
+              aria-label={isArabic ? "الخطوة التالية" : "Previous step"}
+              className="absolute left-0 z-30 w-[44px] h-[44px] sm:w-[52px] sm:h-[52px] rounded-full backdrop-blur-[6px] bg-white/10 hover:bg-white/20 border border-white/30 text-white flex items-center justify-center transition cursor-pointer"
             >
-              <span className="text-xl leading-none">
-                {isArabic ? "›" : "‹"}
-              </span>
+              <img
+                src={asset("hiw-chevron-right.svg")}
+                alt=""
+                className="w-[20px] h-[20px] rotate-180 pointer-events-none"
+              />
             </button>
 
             {/* 5 Coverflow Cards */}
@@ -368,10 +421,14 @@ export const SpiderWhyAndHow = React.memo(function SpiderWhyAndHow({
                 const isCenter = offset === 0;
                 const absOffset = Math.abs(offset);
                 const dirSign = isArabic ? -1 : 1;
-                const translateX = offset * 205 * dirSign;
-                const scale = isCenter ? 1 : absOffset === 1 ? 0.84 : 0.7;
-                const opacity = isCenter ? 1 : absOffset === 1 ? 0.7 : 0.38;
+                const dist = absOffset === 0 ? 0 : absOffset === 1 ? 255 : 445;
+                const translateX = Math.sign(offset) * dist * dirSign;
                 const zIndex = 20 - absOffset * 5;
+                const sizeClasses = isCenter
+                  ? "w-[280px] sm:w-[340px] h-[360px] sm:h-[430px] rounded-[26px] border-[1.5px] border-white/50 shadow-[0px_28px_60px_0px_rgba(2,8,20,0.55)] opacity-100"
+                  : absOffset === 1
+                  ? "w-[230px] sm:w-[270px] h-[300px] sm:h-[350px] rounded-[22px] border border-white/[0.18] shadow-[0px_14px_30px_0px_rgba(2,8,20,0.35)] opacity-[0.92] hover:opacity-100"
+                  : "w-[180px] sm:w-[210px] h-[240px] sm:h-[280px] rounded-[22px] border border-white/[0.18] shadow-[0px_14px_30px_0px_rgba(2,8,20,0.35)] opacity-75 hover:opacity-95";
 
                 return (
                   <button
@@ -381,17 +438,12 @@ export const SpiderWhyAndHow = React.memo(function SpiderWhyAndHow({
                     onMouseEnter={() => isCenter && setIsPaused(true)}
                     onMouseLeave={() => isCenter && setIsPaused(false)}
                     style={{
-                      transform: `translate3d(${translateX}px, 0, 0) scale(${scale})`,
-                      opacity,
+                      transform: `translate3d(${translateX}px, 0, 0)`,
                       zIndex,
                       transition:
-                        "transform 600ms cubic-bezier(0.22, 1, 0.36, 1), opacity 500ms ease-out",
+                        "transform 600ms cubic-bezier(0.22, 1, 0.36, 1), opacity 500ms ease-out, width 500ms cubic-bezier(0.22, 1, 0.36, 1), height 500ms cubic-bezier(0.22, 1, 0.36, 1)",
                     }}
-                    className={`absolute w-[280px] sm:w-[350px] h-[360px] sm:h-[430px] rounded-[24px] overflow-hidden cursor-pointer text-start focus:outline-none ${
-                      isCenter
-                        ? "ring-2 ring-[#3b82f6]/75 shadow-[0_28px_68px_rgba(0,0,0,0.68)]"
-                        : "shadow-xl hover:opacity-90"
-                    }`}
+                    className={`absolute overflow-hidden cursor-pointer text-start focus:outline-none ${sizeClasses}`}
                   >
                     <img
                       src={asset(step.photo)}
@@ -400,20 +452,46 @@ export const SpiderWhyAndHow = React.memo(function SpiderWhyAndHow({
                       decoding="async"
                       className="w-full h-full object-cover"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#061429]/95 via-[#061429]/30 to-transparent" />
-                    <div className="absolute bottom-[22px] inset-x-[22px]">
-                      <span className="text-[11px] font-bold tracking-widest uppercase text-[#94aac8]">
+                    <div
+                      className={`absolute inset-0 bg-gradient-to-b ${
+                        isCenter
+                          ? "from-[#0a2550]/[0.05] via-[#071c3f]/[0.35] to-[#061532]/[0.95]"
+                          : "from-[#0a2550]/[0.35] via-[#071c3f]/[0.6] to-[#061532]/[0.95]"
+                      }`}
+                    />
+                    <div
+                      className={`absolute inset-x-0 bottom-0 flex flex-col gap-[6px] ${
+                        isCenter ? "px-[22px] pb-[22px]" : "px-[16px] pb-[16px]"
+                      }`}
+                    >
+                      <span
+                        className={`font-bold uppercase text-[#9fc3ff] ${
+                          isCenter ? "text-[11px]" : "text-[10px]"
+                        }`}
+                      >
                         {t(`STEP ${step.num}`, `الخطوة ${step.num}`)}
                       </span>
-                      <div className="mt-2 flex items-center gap-[10px]">
-                        <div className="w-[32px] h-[32px] rounded-[10px] bg-[#0062e6] flex items-center justify-center shrink-0">
+                      <div className="flex items-center gap-[10px]">
+                        <div
+                          className={`rounded-[10px] flex items-center justify-center shrink-0 ${
+                            isCenter
+                              ? "w-[34px] h-[34px] bg-[#2f6bff]"
+                              : "w-[28px] h-[28px] bg-white/[0.16]"
+                          }`}
+                        >
                           <img
                             src={asset(step.icon)}
                             alt=""
-                            className="w-[16px] h-[16px] brightness-0 invert"
+                            className={`brightness-0 invert ${
+                              isCenter ? "w-[18px] h-[18px]" : "w-[15px] h-[15px]"
+                            }`}
                           />
                         </div>
-                        <span className="text-[16px] sm:text-[18px] font-extrabold text-white leading-tight">
+                        <span
+                          className={`font-extrabold text-white leading-tight ${
+                            isCenter ? "text-[18px] sm:text-[20px]" : "text-[14px] sm:text-[15px]"
+                          }`}
+                        >
                           {isArabic ? step.titleAr : step.titleEn}
                         </span>
                       </div>
@@ -423,28 +501,32 @@ export const SpiderWhyAndHow = React.memo(function SpiderWhyAndHow({
               })}
             </div>
 
-            {/* Next Button */}
+            {/* Physical RIGHT Arrow Button (points RIGHT > — NEVER bidi-mirrored Unicode!)
+                In EN: Next step | In AR: PREVIOUS step (returns toward Card 5 on the right) */}
             <button
               type="button"
-              onClick={handleNext}
-              aria-label={t("Next step", "الخطوة التالية")}
-              className="absolute end-0 sm:end-2 z-30 w-[44px] h-[44px] rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition cursor-pointer"
+              dir="ltr"
+              onClick={isArabic ? handlePrev : handleNext}
+              aria-label={isArabic ? "الخطوة السابقة" : "Next step"}
+              className="absolute right-0 z-30 w-[44px] h-[44px] sm:w-[52px] sm:h-[52px] rounded-full backdrop-blur-[6px] bg-white/10 hover:bg-white/20 border border-white/30 text-white flex items-center justify-center transition cursor-pointer"
             >
-              <span className="text-xl leading-none">
-                {isArabic ? "‹" : "›"}
-              </span>
+              <img
+                src={asset("hiw-chevron-right.svg")}
+                alt=""
+                className="w-[20px] h-[20px] pointer-events-none"
+              />
             </button>
           </div>
 
           {/* Active Step Caption */}
-          <p className="mt-6 text-[15px] text-[#b4c6de] font-medium max-w-xl mx-auto">
+          <p className="mt-6 text-[16px] text-white/[0.78] font-medium leading-[1.55] max-w-[640px] mx-auto">
             {isArabic
               ? steps[activeStep].captionAr
               : steps[activeStep].captionEn}
           </p>
 
-          {/* Dot Indicators with live animated progress bar (≥28px touch target for Accessibility 100) */}
-          <div className="mt-2 flex items-center justify-center gap-1">
+          {/* Dot Indicators (Figma: active 26×8 #6fa8ff, inactive 8×8 white/35; RTL naturally starts Dot 1 on right) */}
+          <div className="mt-3 flex items-center justify-center gap-0.5">
             {steps.map((s, idx) => {
               const isActive = idx === activeStep;
               return (
@@ -453,19 +535,19 @@ export const SpiderWhyAndHow = React.memo(function SpiderWhyAndHow({
                   type="button"
                   onClick={() => setActiveStep(idx)}
                   aria-label={isArabic ? s.titleAr : s.titleEn}
-                  className="min-w-[28px] min-h-[28px] px-1 flex items-center justify-center cursor-pointer focus:outline-none"
+                  className="min-w-[24px] min-h-[28px] px-[3px] flex items-center justify-center cursor-pointer focus:outline-none"
                 >
                   <span
-                    className={`relative block h-[6px] rounded-full overflow-hidden transition-colors duration-200 ${
+                    className={`relative block h-[8px] rounded-[4px] overflow-hidden transition-all duration-200 ${
                       isActive
-                        ? "w-[32px] bg-white/25"
-                        : "w-[6px] bg-white/25 hover:bg-white/45"
+                        ? "w-[26px] bg-white/30"
+                        : "w-[8px] bg-white/35 hover:bg-white/55"
                     }`}
                   >
                     {isActive && isInView && (
                       <span
                         key={`prog-${activeStep}-${isPaused ? "p" : "r"}`}
-                        className={`absolute inset-0 rounded-full bg-[#3b82f6] ${
+                        className={`absolute inset-0 rounded-[4px] bg-[#6fa8ff] ${
                           isPaused ? "" : "spider-dot-progress"
                         }`}
                       />
