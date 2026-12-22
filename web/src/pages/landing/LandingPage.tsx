@@ -28,7 +28,7 @@ export function LandingPage({ initialAuthView = "closed" }: LandingPageProps) {
   const pendingScrollIdRef = useRef<string | null>(null);
   const authModal = useAuthModalController(initialAuthView);
 
-  // Mount below-the-fold sections after first paint (or immediately on scroll/touch/wheel/key)
+  // Mount below-the-fold sections on first scroll, touch, wheel, key press, or nav click
   useEffect(() => {
     if (mountBelowFold) return;
 
@@ -40,11 +40,6 @@ export function LandingPage({ initialAuthView = "closed" }: LandingPageProps) {
       void loadBelowFold();
     };
 
-    // Hydrate below-fold quietly right after initial paint so fast scrolling never hits a blank box
-    const rafTimer = window.setTimeout(() => {
-      window.requestAnimationFrame(triggerMount);
-    }, 150);
-
     window.addEventListener("scroll", triggerMount, { once: true, passive: true });
     window.addEventListener("wheel", triggerMount, { once: true, passive: true });
     window.addEventListener("touchstart", triggerMount, { once: true, passive: true });
@@ -52,7 +47,6 @@ export function LandingPage({ initialAuthView = "closed" }: LandingPageProps) {
     window.addEventListener("pointermove", warmChunk, { once: true, passive: true });
 
     return () => {
-      window.clearTimeout(rafTimer);
       window.removeEventListener("scroll", triggerMount);
       window.removeEventListener("wheel", triggerMount);
       window.removeEventListener("touchstart", triggerMount);
