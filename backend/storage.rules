@@ -10,10 +10,29 @@ service firebase.storage {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    function isAdminOrStaff() {
+    function isAdmin() {
       return isSignedIn() && (
         request.auth.token.role == 'admin' ||
-        request.auth.token.role == 'staff'
+        (
+          firestore.exists(/databases/(default)/documents/users/$(request.auth.uid)) && (
+            firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+            firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.internalRole == 'super_admin'
+          )
+        )
+      );
+    }
+
+    function isAdminOrStaff() {
+      return isAdmin() || (
+        isSignedIn() && (
+          request.auth.token.role == 'staff' ||
+          (
+            firestore.exists(/databases/(default)/documents/users/$(request.auth.uid)) && (
+              firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'staff' ||
+              firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.internalRole == 'operations'
+            )
+          )
+        )
       );
     }
 
@@ -29,13 +48,13 @@ service firebase.storage {
     // Verification & onboarding documents uploaded during registration or capability updates
     match /users/{userId}/documents/{fileName} {
       allow read: if isOwner(userId) || isAdminOrStaff();
-      allow create, update: if isOwner(userId) && isAllowedDocumentFile();
+      allow create, update: if (isOwner(userId) || isAdmin()) && isAllowedDocumentFile();
       allow delete: if isOwner(userId) || isAdminOrStaff();
     }
 
     match /users/{userId}/provider_documents/{fileName} {
       allow read: if isOwner(userId) || isAdminOrStaff();
-      allow create, update: if isOwner(userId) && isAllowedDocumentFile();
+      allow create, update: if (isOwner(userId) || isAdmin()) && isAllowedDocumentFile();
       allow delete: if isOwner(userId) || isAdminOrStaff();
     }
 

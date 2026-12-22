@@ -192,11 +192,20 @@ function sanitizeDocuments(
       continue;
     }
 
+    const rawDownloadUrl = asTrimmedString(docObj.downloadUrl, 1000);
+    const downloadUrl =
+      rawDownloadUrl &&
+      (rawDownloadUrl.startsWith("https://firebasestorage.googleapis.com/") ||
+        rawDownloadUrl.startsWith("http://127.0.0.1:9199/"))
+        ? rawDownloadUrl
+        : undefined;
+
     result[key as DocumentKey] = {
       key: key as DocumentKey,
       fileName,
       fileSizeBytes,
       storagePath,
+      ...(downloadUrl ? { downloadUrl } : {}),
       contentType,
       uploadedAtIso,
     };

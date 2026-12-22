@@ -216,6 +216,66 @@ describe("Spider Registration Validator & UserService", () => {
     expect(emailLog).toEqual(["provider_pending", "review_approved"]);
   });
 
+  it("preserves valid Firebase Storage downloadUrl and strips arbitrary URLs", () => {
+    const uid = "uid-prov-dl";
+    const validUrl =
+      "https://firebasestorage.googleapis.com/v0/b/ei-freight.appspot.com/o/users%2Fuid-prov-dl%2Fdocuments%2Fcr.pdf?alt=media&token=abc";
+    const validation = validateCompleteRegistrationPayload(
+      {
+        role: "provider",
+        providerCategory: "carrier",
+        companyName: "Orient Sea Lines",
+        jobTitle: "Managing Director",
+        firstName: "Layla",
+        lastName: "Mansour",
+        country: "United Arab Emirates",
+        email: "layla@orientsea.com",
+        phone: "+971 50 555 0123",
+        operationScopes: ["import"],
+        shippingModes: ["sea"],
+        documents: {
+          commercial_registration: {
+            fileName: "CR_OrientSeaLines.pdf",
+            fileSizeBytes: 2048,
+            storagePath: `users/${uid}/documents/cr.pdf`,
+            downloadUrl: validUrl,
+            contentType: "application/pdf",
+          },
+          tax_card: {
+            fileName: "Tax_OrientSeaLines.pdf",
+            fileSizeBytes: 2048,
+            storagePath: `users/${uid}/documents/tax.pdf`,
+            downloadUrl: "https://evil.example.com/phish.pdf",
+            contentType: "application/pdf",
+          },
+          relevant_license: {
+            fileName: "License.pdf",
+            fileSizeBytes: 2048,
+            storagePath: `users/${uid}/documents/license.pdf`,
+            contentType: "application/pdf",
+          },
+          signed_agreement: {
+            fileName: "Agreement.pdf",
+            fileSizeBytes: 2048,
+            storagePath: `users/${uid}/documents/agreement.pdf`,
+            contentType: "application/pdf",
+          },
+        },
+        acceptedTerms: true,
+      },
+      uid
+    );
+
+    expect(validation.ok).toBe(true);
+    expect(validation.data?.documents.commercial_registration?.downloadUrl).toBe(
+      validUrl
+    );
+    expect(validation.data?.documents.tax_card?.downloadUrl).toBeUndefined();
+    expect(
+      validation.data?.documents.relevant_license?.downloadUrl
+    ).toBeUndefined();
+  });
+
   it("sanitizes shipping preferences based on direction", () => {
     const prefs = sanitizeShippingPreferences({
       direction: "export",

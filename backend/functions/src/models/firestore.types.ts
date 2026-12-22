@@ -87,6 +87,7 @@ export interface StoredDocumentRef {
   fileName: string;
   fileSizeBytes: number;
   storagePath: string;
+  downloadUrl?: string;
   contentType?: string;
   uploadedAtIso: string;
 }

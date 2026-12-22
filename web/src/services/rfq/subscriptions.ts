@@ -455,7 +455,14 @@ export function subscribeToClients(
           company: raw.companyName || raw.company || raw.displayName || "Client",
           email: raw.email || "",
           phone: raw.phone || "",
-          clientType: raw.clientType === "business" ? "business" : "personal",
+          whatsapp: raw.whatsapp || undefined,
+          jobTitle: raw.jobTitle || undefined,
+          clientType:
+            raw.clientType === "business"
+              ? "business"
+              : raw.clientType === "freelancer"
+              ? "freelancer"
+              : "personal",
           industry: raw.industry || "commercial",
           status: raw.status || "approved",
           used: Number(raw.monthlyShipmentUsed ?? raw.used ?? 0),
@@ -466,6 +473,9 @@ export function subscribeToClients(
             typeof raw.createdAt === "string"
               ? raw.createdAt
               : raw.meta?.createdAt?.toDate?.()?.toISOString?.() || "",
+          reviewedBy: raw.reviewedBy || undefined,
+          reviewedAt: toIsoTimestamp(raw.reviewedAt) || undefined,
+          rejectionReason: raw.rejectionReason || undefined,
           assistedUsed: Number(raw.assistedUsed ?? 0),
           assistedLimit: Number(raw.assistedLimit ?? 3),
           documents: raw.documents || undefined,
@@ -535,32 +545,43 @@ export function subscribeToProviders(
     (snapshot) => {
       userProviders = snapshot.docs.map((d) => {
         const raw = d.data() as Record<string, any>;
-        const rawModes: string[] = Array.isArray(raw.supportedServices)
-          ? raw.supportedServices
-          : raw.providerType
-          ? [raw.providerType]
-          : ["sea", "air", "road"];
+        const rawModes: string[] =
+          Array.isArray(raw.shippingModes) && raw.shippingModes.length > 0
+            ? raw.shippingModes
+            : Array.isArray(raw.supportedServices) && raw.supportedServices.length > 0
+            ? raw.supportedServices
+            : raw.providerType
+            ? [raw.providerType]
+            : ["sea", "air", "road"];
         const normalizedModes = rawModes
           .map((m) => String(m).toLowerCase())
           .filter(
             (m): m is "sea" | "air" | "road" | "multimodal" =>
               m === "sea" || m === "air" || m === "road" || m === "multimodal"
           );
+        const category = raw.classification || raw.providerCategory;
+        const normalizedClassification: ProviderProfile["classification"] =
+          category === "carrier"
+            ? "carrier"
+            : category === "agent" || category === "booking_agent"
+            ? "agent"
+            : category === "nvocc"
+            ? "nvocc"
+            : category === "consolidator"
+            ? "consolidator"
+            : "freight_forwarder";
         return {
           id: d.id,
           name: raw.displayName || raw.name || raw.email || "Provider",
           company: raw.companyName || raw.company || raw.displayName || "Service Provider",
           email: raw.email || "",
           phone: raw.phone || "",
-          classification:
-            raw.classification === "carrier" ||
-            raw.classification === "agent" ||
-            raw.classification === "nvocc" ||
-            raw.classification === "consolidator"
-              ? raw.classification
-              : raw.providerCategory === "nvocc"
-              ? "nvocc"
-              : "freight_forwarder",
+          whatsapp: raw.whatsapp || undefined,
+          jobTitle: raw.jobTitle || undefined,
+          classification: normalizedClassification,
+          operationScopes: Array.isArray(raw.operationScopes)
+            ? raw.operationScopes
+            : undefined,
           modes: normalizedModes.length > 0 ? normalizedModes : ["sea", "air", "road"],
           countries:
             Array.isArray(raw.capabilities?.countries) &&
@@ -574,7 +595,7 @@ export function subscribeToProviders(
               : ["EG"],
           docs: raw.commercialRegistrationNo
             ? `CR: ${raw.commercialRegistrationNo}`
-            : "Verified via registration",
+            : "",
           status: raw.status || "pending_approval",
           rating: Number(raw.rating ?? 4.8),
           country: raw.country || "",
@@ -582,6 +603,9 @@ export function subscribeToProviders(
             typeof raw.createdAt === "string"
               ? raw.createdAt
               : raw.meta?.createdAt?.toDate?.()?.toISOString?.() || "",
+          reviewedBy: raw.reviewedBy || undefined,
+          reviewedAt: toIsoTimestamp(raw.reviewedAt) || undefined,
+          rejectionReason: raw.rejectionReason || undefined,
           capabilities: raw.capabilities || undefined,
           capabilitiesPendingApproval: Boolean(raw.capabilitiesPendingApproval),
           adminLimitedCountries: Array.isArray(raw.adminLimitedCountries)
