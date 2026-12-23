@@ -26,7 +26,7 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rulesPath = path.resolve(__dirname, "../firestore.rules");
-const projectId = "ei-freight-rules-test";
+const projectId = "demo-ei-freight";
 
 /** @type {import("@firebase/rules-unit-testing").RulesTestEnvironment} */
 let testEnv;
