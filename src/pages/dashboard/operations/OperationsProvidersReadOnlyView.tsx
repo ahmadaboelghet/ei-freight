@@ -4,6 +4,8 @@ import { ProviderProfile } from "../../../services/rfqService";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { AdminSubHeaderBar } from "../../../components/layout/AdminGlassShell";
 import { VerificationDocumentsCard } from "../admin/VerificationDocumentsCard";
+import { PaginationBar } from "../../../components/ui/PaginationBar";
+import { usePagination } from "../../../hooks/usePagination";
 import {
   OPS_GLASS_CARD_STYLE,
   OpsBanner,
@@ -40,6 +42,11 @@ export function OperationsProvidersReadOnlyView({
         p.email.toLowerCase().includes(q)
     );
   }, [providers, searchQuery]);
+
+  const pagination = usePagination(filteredProviders, {
+    initialPageSize: 12,
+    resetKey: searchQuery,
+  });
 
   const providerBusiness = useMemo(() => {
     if (!selectedProvider) {
@@ -364,7 +371,7 @@ export function OperationsProvidersReadOnlyView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#d0d9e6] bg-white/55">
-                {filteredProviders.map((p) => (
+                {pagination.pageItems.map((p) => (
                   <tr key={p.id} className="hover:bg-white/75 transition-colors">
                     <td className="py-3 px-4">
                       <div className="text-[14px] font-medium text-[#061426]">
@@ -403,6 +410,21 @@ export function OperationsProvidersReadOnlyView({
                 ))}
               </tbody>
             </table>
+          </div>
+          <div className="px-4 pb-3 bg-white/55 border-t border-[#d0d9e6]">
+            <PaginationBar
+              page={pagination.page}
+              totalPages={pagination.totalPages}
+              totalItems={pagination.totalItems}
+              pageSize={pagination.pageSize}
+              startIndex={pagination.startIndex}
+              endIndex={pagination.endIndex}
+              onPageChange={pagination.setPage}
+              onPageSizeChange={pagination.setPageSize}
+              pageSizeOptions={[12, 25, 50]}
+              itemLabelEn="providers"
+              itemLabelAr="مزود"
+            />
           </div>
         </div>
       </div>

@@ -110,6 +110,9 @@ export function ProviderDashboard() {
 
   const [rawRfqs, setRawRfqs] = useState<RfqRecord[]>([]);
   const [proactiveOffers, setProactiveOffers] = useState<ProactiveOfferRecord[]>([]);
+  const [rfqLimit, setRfqLimit] = useState(50);
+  const [hasMoreRfqs, setHasMoreRfqs] = useState(false);
+  const [loadingMoreRfqs, setLoadingMoreRfqs] = useState(false);
 
   const isRealAccount = Boolean(firebaseUser);
   const providerCompany = isRealAccount
@@ -137,11 +140,18 @@ export function ProviderDashboard() {
 
   // Subscribe ONLY to RFQs dispatched to this provider (indexed Firestore query, zero full-collection scan)
   useEffect(() => {
-    const unsub = subscribeToProviderRfqs(providerQueryIds, (data) => {
-      setRawRfqs(data);
-    });
+    const unsub = subscribeToProviderRfqs(
+      providerQueryIds,
+      (data) => {
+        setRawRfqs(data);
+        setLoadingMoreRfqs(false);
+      },
+      undefined,
+      rfqLimit,
+      (meta) => setHasMoreRfqs(meta.hasMore)
+    );
     return () => unsub();
-  }, [providerQueryIds]);
+  }, [providerQueryIds, rfqLimit]);
 
   // Subscribe to real-time Proactive Offers submitted by this provider
   useEffect(() => {
@@ -710,6 +720,12 @@ export function ProviderDashboard() {
         <ProviderMatchedRfqsTab
           rfqs={displayRfqs}
           onOpenQuote={handleOpenRfqComposer}
+          hasMore={hasMoreRfqs}
+          loadingMore={loadingMoreRfqs}
+          onLoadMore={() => {
+            setLoadingMoreRfqs(true);
+            setRfqLimit((n) => n + 50);
+          }}
         />
       </Suspense>
     );

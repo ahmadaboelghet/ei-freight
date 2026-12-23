@@ -6,6 +6,8 @@ import { useLanguage } from "../../../contexts/LanguageContext";
 import { AdminSubHeaderBar } from "../../../components/layout/AdminGlassShell";
 import { formatAdminStageReference } from "./AdminCommandCenterTab";
 import { IconSearch } from "../../../components/ui/Icons";
+import { PaginationBar } from "../../../components/ui/PaginationBar";
+import { usePagination } from "../../../hooks/usePagination";
 
 interface AdminRfqPipelineTabProps {
   rfqs: RfqRecord[];
@@ -13,6 +15,9 @@ interface AdminRfqPipelineTabProps {
   loading?: boolean;
   onOpenRfq: (rfq: RfqRecord) => void;
   onOpenCreateRfq: () => void;
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
 }
 
 const STAGE_TABS: {
@@ -36,6 +41,9 @@ export function AdminRfqPipelineTab({
   loading = false,
   onOpenRfq,
   onOpenCreateRfq,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
 }: AdminRfqPipelineTabProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const { lang, t } = useLanguage();
@@ -139,6 +147,11 @@ export function AdminRfqPipelineTab({
     timeFilter,
     searchQuery,
   ]);
+
+  const pagination = usePagination(filteredRfqs, {
+    initialPageSize: 15,
+    resetKey: `${selectedStage}|${clientFilter}|${providerFilter}|${modeFilter}|${timeFilter}|${searchQuery}`,
+  });
 
   const hasActiveFilters =
     selectedStage !== "all" ||
@@ -481,7 +494,7 @@ export function AdminRfqPipelineTab({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#eef2f7] text-[12.5px]">
-                  {filteredRfqs.map((r) => (
+                  {pagination.pageItems.map((r) => (
                     <tr
                       key={r.id}
                       onClick={() => onOpenRfq(r)}
@@ -534,6 +547,24 @@ export function AdminRfqPipelineTab({
               </table>
             </div>
           )}
+          <div className="px-6 pb-4">
+            <PaginationBar
+              page={pagination.page}
+              totalPages={pagination.totalPages}
+              totalItems={pagination.totalItems}
+              pageSize={pagination.pageSize}
+              startIndex={pagination.startIndex}
+              endIndex={pagination.endIndex}
+              onPageChange={pagination.setPage}
+              onPageSizeChange={pagination.setPageSize}
+              pageSizeOptions={[10, 15, 25, 50]}
+              itemLabelEn="RFQs"
+              itemLabelAr="طلب"
+              hasMore={hasMore}
+              loadingMore={loadingMore}
+              onLoadMore={onLoadMore}
+            />
+          </div>
         </div>
       </div>
     </div>

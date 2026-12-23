@@ -28,6 +28,8 @@ import {
   ClientHomeToastKind,
 } from "./ClientHomeStateOverlays";
 import { mapSavedDraftToCard, SavedClientDraft } from "../shared/clientLogic";
+import { PaginationBar } from "../../../../components/ui/PaginationBar";
+import { usePagination } from "../../../../hooks/usePagination";
 
 interface SpiderClientHomeViewProps {
   liveRfqs: RfqRecord[];
@@ -112,6 +114,11 @@ export function SpiderClientHomeView({
     if (stageFilter === "all") return requestCards;
     return requestCards.filter((c) => c.stage === stageFilter);
   }, [requestCards, stageFilter]);
+
+  const homePagination = usePagination(visibleCards, {
+    initialPageSize: 8,
+    resetKey: stageFilter,
+  });
 
   const handleToggleStage = (stage: ClientStage) => {
     setStageFilter((prev) => (prev === stage ? "all" : stage));
@@ -334,7 +341,7 @@ export function SpiderClientHomeView({
             />
           ) : viewMode === "grid" ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-[14px] w-full">
-              {visibleCards.map((item) => (
+              {homePagination.pageItems.map((item) => (
                 <ClientRequestTicketCard
                   key={item.id}
                   item={item}
@@ -345,7 +352,7 @@ export function SpiderClientHomeView({
             </div>
           ) : (
             <div className="flex flex-col gap-[8px] w-full">
-              {visibleCards.map((item) => (
+              {homePagination.pageItems.map((item) => (
                 <ClientRequestTicketCard
                   key={item.id}
                   item={item}
@@ -354,6 +361,21 @@ export function SpiderClientHomeView({
                 />
               ))}
             </div>
+          )}
+          {visibleCards.length > 0 && (
+            <PaginationBar
+              page={homePagination.page}
+              totalPages={homePagination.totalPages}
+              totalItems={homePagination.totalItems}
+              pageSize={homePagination.pageSize}
+              startIndex={homePagination.startIndex}
+              endIndex={homePagination.endIndex}
+              onPageChange={homePagination.setPage}
+              onPageSizeChange={homePagination.setPageSize}
+              pageSizeOptions={[8, 16, 32]}
+              itemLabelEn="requests"
+              itemLabelAr="طلب"
+            />
           )}
         </div>
 

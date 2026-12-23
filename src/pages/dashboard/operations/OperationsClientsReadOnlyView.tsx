@@ -4,6 +4,8 @@ import { ClientProfile } from "../../../services/rfqService";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { AdminSubHeaderBar } from "../../../components/layout/AdminGlassShell";
 import { formatAdminStageReference } from "../admin/AdminCommandCenterTab";
+import { PaginationBar } from "../../../components/ui/PaginationBar";
+import { usePagination } from "../../../hooks/usePagination";
 import {
   OPS_GLASS_CARD_STYLE,
   OpsStatusBadge,
@@ -25,6 +27,7 @@ export function OperationsClientsReadOnlyView({
 }: OperationsClientsReadOnlyViewProps) {
   const { lang, t } = useLanguage();
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
+  const pagination = usePagination(clients, { initialPageSize: 12 });
 
   const selectedClient = useMemo(
     () => clients.find((c) => c.id === selectedClientId) || null,
@@ -394,7 +397,7 @@ export function OperationsClientsReadOnlyView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#d0d9e6] bg-white/55">
-                {clients.map((c) => {
+                {pagination.pageItems.map((c) => {
                   const limitOn = c.limitEnabled !== false;
                   const used = c.used ?? 0;
                   const limit = c.limit ?? 2;
@@ -456,6 +459,21 @@ export function OperationsClientsReadOnlyView({
                 })}
               </tbody>
             </table>
+          </div>
+          <div className="px-4 pb-3 bg-white/55 border-t border-[#d0d9e6]">
+            <PaginationBar
+              page={pagination.page}
+              totalPages={pagination.totalPages}
+              totalItems={pagination.totalItems}
+              pageSize={pagination.pageSize}
+              startIndex={pagination.startIndex}
+              endIndex={pagination.endIndex}
+              onPageChange={pagination.setPage}
+              onPageSizeChange={pagination.setPageSize}
+              pageSizeOptions={[12, 25, 50]}
+              itemLabelEn="clients"
+              itemLabelAr="عميل"
+            />
           </div>
         </div>
       </div>

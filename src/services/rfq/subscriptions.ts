@@ -9,14 +9,29 @@ import {
   collectionGroup,
   getDocs,
   onSnapshot,
+  orderBy,
   query,
+  startAfter,
   where,
   limit,
   type DocumentData,
   type FirestoreError,
+  type QueryConstraint,
   type QueryDocumentSnapshot,
   type QuerySnapshot,
 } from "firebase/firestore";
+
+export interface SubscriptionPaginationMeta {
+  hasMore: boolean;
+  loadedCount: number;
+  limit: number;
+}
+
+export interface CursorPageResult<T> {
+  items: T[];
+  nextCursor: QueryDocumentSnapshot<DocumentData> | null;
+  hasMore: boolean;
+}
 import { auth, db } from "../../config/firebase";
 import { RfqRecord, RfqQuote, ProactiveOfferRecord } from "../../types/domain";
 import { demoStore } from "./demoStore";
@@ -166,13 +181,17 @@ export function subscribeToRfqs(
   onUpdate: (rfqs: RfqRecord[]) => void,
   onError?: (err: Error) => void,
   clientUid?: string,
-  maxLimit = 200
+  maxLimit?: number,
+  onMeta?: (meta: SubscriptionPaginationMeta) => void
 ): () => void {
+  const effectiveLimit = maxLimit ?? (clientUid ? 50 : 200);
   // Unauthenticated Demo Persona session: use isolated in-memory demoStore (zero Firestore reads)
   if (!auth.currentUser) {
     const pushDemo = () => {
       const all = demoStore.getRfqs();
-      onUpdate(clientUid ? all.filter((r) => r.client === clientUid) : all);
+      const filtered = clientUid ? all.filter((r) => r.client === clientUid) : all;
+      onUpdate(filtered);
+      onMeta?.({ hasMore: false, loadedCount: filtered.length, limit: effectiveLimit });
     };
     pushDemo();
     return demoStore.subscribe(pushDemo);
@@ -182,7 +201,7 @@ export function subscribeToRfqs(
     const q = query(
       collection(db, "rfqs"),
       where("client", "==", clientUid),
-      limit(50)
+      limit(effectiveLimit)
     );
     return onSnapshot(
       q,
@@ -196,11 +215,17 @@ export function subscribeToRfqs(
             new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
         );
         onUpdate(data);
+        onMeta?.({
+          hasMore: snapshot.size >= effectiveLimit,
+          loadedCount: snapshot.size,
+          limit: effectiveLimit,
+        });
       },
       (err) => {
         console.warn("[EI Freight Firestore] client subscribeToRfqs error:", err);
         if (onError) onError(err);
         onUpdate([]);
+        onMeta?.({ hasMore: false, loadedCount: 0, limit: effectiveLimit });
       }
     );
   }
@@ -263,12 +288,17 @@ export function subscribeToRfqs(
   };
 
   const unsubRfqs = onSnapshot(
-    query(collection(db, "rfqs"), limit(maxLimit)),
+    query(collection(db, "rfqs"), limit(effectiveLimit)),
     (snapshot) => {
       baseRfqs = snapshot.docs
         .map((d) => normalizeRfqDoc(d.id, d.data() as Record<string, unknown>))
         .filter((r) => !LEGACY_SEEDED_RFQ_IDS.has(r.id));
       emitAdmin();
+      onMeta?.({
+        hasMore: snapshot.size >= effectiveLimit,
+        loadedCount: snapshot.size,
+        limit: effectiveLimit,
+      });
       if (useSubcollectionFallback) {
         void hydrateSubcollectionQuotesFallback(baseRfqs);
       }
@@ -277,6 +307,7 @@ export function subscribeToRfqs(
       console.warn("[EI Freight Firestore] subscribeToRfqs error:", err);
       if (onError) onError(err);
       onUpdate([]);
+      onMeta?.({ hasMore: false, loadedCount: 0, limit: effectiveLimit });
     }
   );
 
@@ -321,16 +352,23 @@ export function subscribeToRfqs(
 export function subscribeToProviderRfqs(
   providerIds: string[],
   onUpdate: (rfqs: RfqRecord[]) => void,
-  onError?: (err: Error) => void
+  onError?: (err: Error) => void,
+  maxLimit = 50,
+  onMeta?: (meta: SubscriptionPaginationMeta) => void
 ): () => void {
   const uniqueIds = Array.from(new Set(providerIds.filter(Boolean))).slice(0, 10);
   if (uniqueIds.length === 0) {
     onUpdate([]);
+    onMeta?.({ hasMore: false, loadedCount: 0, limit: maxLimit });
     return () => {};
   }
 
   if (!auth.currentUser) {
-    const pushDemo = () => onUpdate(demoStore.getProviderRfqs(uniqueIds));
+    const pushDemo = () => {
+      const list = demoStore.getProviderRfqs(uniqueIds);
+      onUpdate(list);
+      onMeta?.({ hasMore: false, loadedCount: list.length, limit: maxLimit });
+    };
     pushDemo();
     return demoStore.subscribe(pushDemo);
   }
@@ -354,7 +392,7 @@ export function subscribeToProviderRfqs(
   const qRfq = query(
     collection(db, "providerRfqs"),
     where("dispatchedProviders", "array-contains", liveUid),
-    limit(50)
+    limit(maxLimit)
   );
 
   const unsubProj = onSnapshot(
@@ -369,11 +407,17 @@ export function subscribeToProviderRfqs(
         quotes: [],
       }));
       emitProvider();
+      onMeta?.({
+        hasMore: snapshot.size >= maxLimit,
+        loadedCount: snapshot.size,
+        limit: maxLimit,
+      });
     },
     (err) => {
       console.warn("[EI Freight Firestore] subscribeToProviderRfqs error:", err);
       if (onError) onError(err);
       onUpdate([]);
+      onMeta?.({ hasMore: false, loadedCount: 0, limit: maxLimit });
     }
   );
 
@@ -412,10 +456,16 @@ export function subscribeToProviderRfqs(
  * registered users whose role === "client".
  */
 export function subscribeToClients(
-  onUpdate: (clients: ClientProfile[]) => void
+  onUpdate: (clients: ClientProfile[]) => void,
+  maxLimit = 100,
+  onMeta?: (meta: SubscriptionPaginationMeta) => void
 ): () => void {
   if (!auth.currentUser) {
-    const pushDemo = () => onUpdate(demoStore.getClients());
+    const pushDemo = () => {
+      const list = demoStore.getClients();
+      onUpdate(list);
+      onMeta?.({ hasMore: false, loadedCount: list.length, limit: maxLimit });
+    };
     pushDemo();
     return demoStore.subscribe(pushDemo);
   }
@@ -450,8 +500,13 @@ export function subscribeToClients(
   );
 
   const unsubUsers = onSnapshot(
-    query(collection(db, "users"), where("role", "==", "client"), limit(100)),
+    query(collection(db, "users"), where("role", "==", "client"), limit(maxLimit)),
     (snapshot) => {
+      onMeta?.({
+        hasMore: snapshot.size >= maxLimit,
+        loadedCount: snapshot.size,
+        limit: maxLimit,
+      });
       userClients = snapshot.docs.map((d) => {
         const raw = d.data() as Record<string, unknown>;
         const meta = raw.meta as { createdAt?: { toDate?: () => Date } } | undefined;
@@ -513,10 +568,16 @@ export function subscribeToClients(
  * automatically see every real registered provider account by its Firebase UID.
  */
 export function subscribeToProviders(
-  onUpdate: (providers: ProviderProfile[]) => void
+  onUpdate: (providers: ProviderProfile[]) => void,
+  maxLimit = 100,
+  onMeta?: (meta: SubscriptionPaginationMeta) => void
 ): () => void {
   if (!auth.currentUser) {
-    const pushDemo = () => onUpdate(demoStore.getProviders());
+    const pushDemo = () => {
+      const list = demoStore.getProviders();
+      onUpdate(list);
+      onMeta?.({ hasMore: false, loadedCount: list.length, limit: maxLimit });
+    };
     pushDemo();
     return demoStore.subscribe(pushDemo);
   }
@@ -551,8 +612,13 @@ export function subscribeToProviders(
   );
 
   const unsubUsers = onSnapshot(
-    query(collection(db, "users"), where("role", "==", "provider"), limit(100)),
+    query(collection(db, "users"), where("role", "==", "provider"), limit(maxLimit)),
     (snapshot) => {
+      onMeta?.({
+        hasMore: snapshot.size >= maxLimit,
+        loadedCount: snapshot.size,
+        limit: maxLimit,
+      });
       userProviders = snapshot.docs.map((d) => {
         const raw = d.data() as Record<string, unknown>;
         const meta = raw.meta as { createdAt?: { toDate?: () => Date } } | undefined;
@@ -798,4 +864,50 @@ export function subscribeToAllProactiveOffers(
     onUpdate([]);
     return () => {};
   }
+}
+
+/**
+ * One-shot cursor-paginated RFQ fetch using `orderBy("createdAt", "desc")`,
+ * optional `clientUid` scope, and `startAfter(cursor)`.
+ * In Demo Mode (`!auth.currentUser`), slices in-memory `demoStore.getRfqs()`.
+ */
+export async function fetchRfqsCursorPage(options: {
+  pageSize?: number;
+  cursor?: QueryDocumentSnapshot<DocumentData> | null;
+  clientUid?: string;
+}): Promise<CursorPageResult<RfqRecord>> {
+  const safePageSize = Math.max(1, Math.min(100, Math.floor(options.pageSize ?? 20)));
+
+  if (!auth.currentUser) {
+    const all = demoStore.getRfqs();
+    const filtered = options.clientUid
+      ? all.filter((r) => r.client === options.clientUid)
+      : all;
+    return {
+      items: filtered.slice(0, safePageSize),
+      nextCursor: null,
+      hasMore: false,
+    };
+  }
+
+  const constraints: QueryConstraint[] = [];
+  if (options.clientUid) {
+    constraints.push(where("client", "==", options.clientUid));
+  }
+  constraints.push(orderBy("createdAt", "desc"));
+  if (options.cursor) {
+    constraints.push(startAfter(options.cursor));
+  }
+  constraints.push(limit(safePageSize + 1));
+
+  const snap = await getDocs(query(collection(db, "rfqs"), ...constraints));
+  const hasMore = snap.docs.length > safePageSize;
+  const pageDocs = hasMore ? snap.docs.slice(0, safePageSize) : snap.docs;
+  const items = pageDocs
+    .map((d) => normalizeRfqDoc(d.id, d.data() as Record<string, unknown>))
+    .filter((r) => (options.clientUid ? true : !LEGACY_SEEDED_RFQ_IDS.has(r.id)));
+  const nextCursor =
+    hasMore && pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null;
+
+  return { items, nextCursor, hasMore };
 }

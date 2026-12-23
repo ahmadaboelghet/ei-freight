@@ -13,6 +13,8 @@ import { useLanguage } from "../../../contexts/LanguageContext";
 import { ProactiveOfferRecord } from "../../../types/domain";
 import { ProviderMatchedRfq } from "./types";
 import { ProviderLiveUpdatesPanel } from "./ProviderGlassShell";
+import { PaginationBar } from "../../../components/ui/PaginationBar";
+import { usePagination } from "../../../hooks/usePagination";
 
 interface ProviderQuotationsTabProps {
   rfqs: ProviderMatchedRfq[];
@@ -133,6 +135,14 @@ export function ProviderQuotationsTab({
   const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
 
   const quotedRfqs = rfqs.filter((r) => r.hasSubmitted);
+  const rfqPagination = usePagination(quotedRfqs, {
+    initialPageSize: 10,
+    resetKey: activeSubTab,
+  });
+  const proactivePagination = usePagination(proactiveOffers, {
+    initialPageSize: 10,
+    resetKey: activeSubTab,
+  });
 
   const handleWithdrawProactive = async (offerId: string) => {
     if (!onWithdrawProactiveOffer) return;
@@ -242,7 +252,7 @@ export function ProviderQuotationsTab({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#d0d9e6]">
-                      {proactiveOffers.map((po) => {
+                      {proactivePagination.pageItems.map((po) => {
                         const st = getProactiveStatusMeta(po.status, t);
                         const routeText =
                           po.offerType === "price_list"
@@ -302,7 +312,7 @@ export function ProviderQuotationsTab({
 
                 {/* Mobile cards */}
                 <div className="md:hidden divide-y divide-[#d0d9e6]">
-                  {proactiveOffers.map((po) => {
+                  {proactivePagination.pageItems.map((po) => {
                     const st = getProactiveStatusMeta(po.status, t);
                     const routeText =
                       po.offerType === "price_list"
@@ -340,6 +350,21 @@ export function ProviderQuotationsTab({
                       </div>
                     );
                   })}
+                </div>
+                <div className="px-4 pb-3 border-t border-[#d0d9e6]">
+                  <PaginationBar
+                    page={proactivePagination.page}
+                    totalPages={proactivePagination.totalPages}
+                    totalItems={proactivePagination.totalItems}
+                    pageSize={proactivePagination.pageSize}
+                    startIndex={proactivePagination.startIndex}
+                    endIndex={proactivePagination.endIndex}
+                    onPageChange={proactivePagination.setPage}
+                    onPageSizeChange={proactivePagination.setPageSize}
+                    pageSizeOptions={[10, 20, 50]}
+                    itemLabelEn="offers"
+                    itemLabelAr="عرض"
+                  />
                 </div>
               </div>
             ) : (
@@ -397,7 +422,7 @@ export function ProviderQuotationsTab({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#d0d9e6]">
-                    {quotedRfqs.map((rfq) => {
+                    {rfqPagination.pageItems.map((rfq) => {
                       const outcome = getOutcomeMeta(rfq.quote?.status, t);
                       const revisionCount = rfq.myQuotes?.length || 1;
                       const priceCurr = rfq.quote?.currency || "USD";
@@ -498,7 +523,7 @@ export function ProviderQuotationsTab({
 
               {/* Mobile Stacked Cards (< md) */}
               <div className="md:hidden divide-y divide-[#d0d9e6]">
-                {quotedRfqs.map((rfq) => {
+                {rfqPagination.pageItems.map((rfq) => {
                   const outcome = getOutcomeMeta(rfq.quote?.status, t);
                   const priceCurr = rfq.quote?.currency || "USD";
                   const priceVal =
@@ -544,6 +569,21 @@ export function ProviderQuotationsTab({
                     </div>
                   );
                 })}
+              </div>
+              <div className="px-4 pb-3 border-t border-[#d0d9e6]">
+                <PaginationBar
+                  page={rfqPagination.page}
+                  totalPages={rfqPagination.totalPages}
+                  totalItems={rfqPagination.totalItems}
+                  pageSize={rfqPagination.pageSize}
+                  startIndex={rfqPagination.startIndex}
+                  endIndex={rfqPagination.endIndex}
+                  onPageChange={rfqPagination.setPage}
+                  onPageSizeChange={rfqPagination.setPageSize}
+                  pageSizeOptions={[10, 20, 50]}
+                  itemLabelEn="quotations"
+                  itemLabelAr="عرض سعر"
+                />
               </div>
             </div>
           ) : (

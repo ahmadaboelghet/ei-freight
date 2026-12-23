@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { RfqQuote, RfqRecord } from "../../../types/domain";
 import { useLanguage } from "../../../contexts/LanguageContext";
+import { PaginationBar } from "../../../components/ui/PaginationBar";
 
 export interface FinancialOrderRow {
   rfq: RfqRecord;
@@ -1463,45 +1464,18 @@ export function AdminFinancialAnalyticsView({
         </div>
 
         {/* Footer Pagination */}
-        <div className="flex items-center justify-between text-[12px] text-[#4e5e75] pt-1">
-          <span>
-            {tableRows.length === 0
-              ? t("Showing 0 orders", "عرض 0 طلبات")
-              : t(
-                  `Showing ${(safePage - 1) * pageSize + 1}–${Math.min(
-                    safePage * pageSize,
-                    tableRows.length
-                  )} of ${tableRows.length}`,
-                  `عرض ${(safePage - 1) * pageSize + 1}–${Math.min(
-                    safePage * pageSize,
-                    tableRows.length
-                  )} من ${tableRows.length}`
-                )}
-          </span>
-          {totalPages > 1 && (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={safePage <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="px-3 py-1 rounded-[6px] border border-[#dce4ef] bg-white text-[#061426] font-semibold disabled:opacity-40 cursor-pointer"
-              >
-                {t("Previous", "السابق")}
-              </button>
-              <span className="font-mono font-semibold">
-                {safePage} / {totalPages}
-              </span>
-              <button
-                type="button"
-                disabled={safePage >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                className="px-3 py-1 rounded-[6px] border border-[#dce4ef] bg-white text-[#061426] font-semibold disabled:opacity-40 cursor-pointer"
-              >
-                {t("Next", "التالي")}
-              </button>
-            </div>
-          )}
-        </div>
+        <PaginationBar
+          page={safePage}
+          totalPages={totalPages}
+          totalItems={tableRows.length}
+          pageSize={pageSize}
+          startIndex={tableRows.length === 0 ? 0 : (safePage - 1) * pageSize + 1}
+          endIndex={Math.min(safePage * pageSize, tableRows.length)}
+          onPageChange={setPage}
+          itemLabelEn="orders"
+          itemLabelAr="طلب"
+          className="pt-1"
+        />
       </div>
     </div>
   );

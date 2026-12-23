@@ -37,6 +37,9 @@ export function OperationsDashboard() {
   const [clients, setClients] = useState<ClientProfile[]>([]);
   const [providers, setProviders] = useState<ProviderProfile[]>([]);
   const [loadingRfqs, setLoadingRfqs] = useState(true);
+  const [rfqLimit, setRfqLimit] = useState(100);
+  const [hasMoreRfqs, setHasMoreRfqs] = useState(false);
+  const [loadingMoreRfqs, setLoadingMoreRfqs] = useState(false);
 
   const [createFlowOpen, setCreateFlowOpen] = useState(false);
   const [createInitialClientId, setCreateInitialClientId] = useState<
@@ -44,14 +47,24 @@ export function OperationsDashboard() {
   >(null);
 
   useEffect(() => {
-    const unsubRfqs = subscribeToRfqs((list) => {
-      setRfqs(list);
-      setLoadingRfqs(false);
-    });
+    const unsubRfqs = subscribeToRfqs(
+      (list) => {
+        setRfqs(list);
+        setLoadingRfqs(false);
+        setLoadingMoreRfqs(false);
+      },
+      undefined,
+      undefined,
+      rfqLimit,
+      (meta) => setHasMoreRfqs(meta.hasMore)
+    );
+    return () => unsubRfqs();
+  }, [rfqLimit]);
+
+  useEffect(() => {
     const unsubClients = subscribeToClients((list) => setClients(list));
     const unsubProviders = subscribeToProviders((list) => setProviders(list));
     return () => {
-      unsubRfqs();
       unsubClients();
       unsubProviders();
     };
@@ -93,6 +106,12 @@ export function OperationsDashboard() {
           loading={loadingRfqs}
           onOpenRfq={openRfqWorkspace}
           onOpenCreateRfq={() => openCreateFlow()}
+          hasMore={hasMoreRfqs}
+          loadingMore={loadingMoreRfqs}
+          onLoadMore={() => {
+            setLoadingMoreRfqs(true);
+            setRfqLimit((n) => n + 100);
+          }}
         />
       );
     }

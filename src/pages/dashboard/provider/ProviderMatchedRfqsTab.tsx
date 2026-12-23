@@ -15,15 +15,23 @@ import { ProviderMatchedRfq } from "./types";
 import { clientHomeAsset } from "../client/home/clientHome.types";
 import { ProviderLiveUpdatesPanel } from "./ProviderGlassShell";
 import { IconSearch } from "../../../components/ui/Icons";
+import { PaginationBar } from "../../../components/ui/PaginationBar";
+import { usePagination } from "../../../hooks/usePagination";
 
 interface ProviderMatchedRfqsTabProps {
   rfqs: ProviderMatchedRfq[];
   onOpenQuote: (rfq: ProviderMatchedRfq) => void;
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
 }
 
 export function ProviderMatchedRfqsTab({
   rfqs,
   onOpenQuote,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
 }: ProviderMatchedRfqsTabProps) {
   const { t, isArabic } = useLanguage();
   const [modeFilter, setModeFilter] = useState<string>("all");
@@ -55,6 +63,11 @@ export function ProviderMatchedRfqsTab({
 
   const activeFiltersCount =
     (searchTerm.trim() ? 1 : 0) + (modeFilter !== "all" ? 1 : 0);
+
+  const pagination = usePagination(filteredRfqs, {
+    initialPageSize: 10,
+    resetKey: `${modeFilter}|${searchTerm}`,
+  });
 
   const clearAllFilters = () => {
     setSearchTerm("");
@@ -274,7 +287,7 @@ export function ProviderMatchedRfqsTab({
           {/* Cards List or Empty/No-Results */}
           {filteredRfqs.length > 0 ? (
             <div className="flex flex-col gap-[10px]">
-              {filteredRfqs.map((rfq) => {
+              {pagination.pageItems.map((rfq) => {
                 const isSubmitted = rfq.hasSubmitted;
                 const transportImg =
                   rfq.mode === "air"
@@ -459,6 +472,22 @@ export function ProviderMatchedRfqsTab({
                   </div>
                 );
               })}
+              <PaginationBar
+                page={pagination.page}
+                totalPages={pagination.totalPages}
+                totalItems={pagination.totalItems}
+                pageSize={pagination.pageSize}
+                startIndex={pagination.startIndex}
+                endIndex={pagination.endIndex}
+                onPageChange={pagination.setPage}
+                onPageSizeChange={pagination.setPageSize}
+                pageSizeOptions={[10, 20, 50]}
+                itemLabelEn="RFQs"
+                itemLabelAr="طلب"
+                hasMore={hasMore}
+                loadingMore={loadingMore}
+                onLoadMore={onLoadMore}
+              />
             </div>
           ) : rfqs.length === 0 ? (
             <div className="bg-white/85 backdrop-blur-[10px] rounded-[18px] border border-white/95 shadow-[2px_8px_22px_rgba(10,31,61,0.08)] py-16 px-6 flex flex-col items-center justify-center text-center gap-2.5">

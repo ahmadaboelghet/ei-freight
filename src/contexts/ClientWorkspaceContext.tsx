@@ -42,6 +42,9 @@ interface ClientWorkspaceContextValue {
   allRfqs: RfqRecord[];
   clientRfqs: RfqRecord[];
   loadingRfqs: boolean;
+  hasMoreRfqs: boolean;
+  loadingMoreRfqs: boolean;
+  loadMoreRfqs: () => void;
   notifications: ClientLiveNotification[];
   unreadCount: number;
   markNotificationRead: (id: string) => void;
@@ -61,29 +64,53 @@ export function ClientWorkspaceProvider({ children }: { children: ReactNode }) {
 
   const [allRfqs, setAllRfqs] = useState<RfqRecord[]>([]);
   const [loadingRfqs, setLoadingRfqs] = useState(() => Boolean(firebaseUser));
+  const [rfqLimit, setRfqLimit] = useState(50);
+  const [hasMoreRfqs, setHasMoreRfqs] = useState(false);
+  const [loadingMoreRfqs, setLoadingMoreRfqs] = useState(false);
   const [savedDrafts, setSavedDrafts] = useState<SavedClientDraft[]>(() =>
     loadClientDrafts(user?.uid)
   );
+
+  // Reset server page window when active user changes
+  useEffect(() => {
+    setRfqLimit(50);
+    setHasMoreRfqs(false);
+    setLoadingMoreRfqs(false);
+  }, [user?.uid]);
 
   // Single shared RFQs subscription (routes !auth.currentUser to in-memory demoStore)
   useEffect(() => {
     if (!user?.uid) {
       setAllRfqs([]);
       setLoadingRfqs(false);
+      setHasMoreRfqs(false);
+      setLoadingMoreRfqs(false);
       return;
     }
 
-    setLoadingRfqs(Boolean(firebaseUser));
+    if (rfqLimit === 50) {
+      setLoadingRfqs(Boolean(firebaseUser));
+    }
     const unsub = subscribeToRfqs(
       (data) => {
         setAllRfqs(data);
         setLoadingRfqs(false);
+        setLoadingMoreRfqs(false);
       },
       undefined,
-      user.uid
+      user.uid,
+      rfqLimit,
+      (meta) => {
+        setHasMoreRfqs(meta.hasMore);
+      }
     );
     return unsub;
-  }, [firebaseUser, user?.uid]);
+  }, [firebaseUser, user?.uid, rfqLimit]);
+
+  const loadMoreRfqs = useCallback(() => {
+    setLoadingMoreRfqs(true);
+    setRfqLimit((prev) => prev + 50);
+  }, []);
 
   // Single shared Master Locations subscription
   useEffect(() => {
@@ -138,6 +165,9 @@ export function ClientWorkspaceProvider({ children }: { children: ReactNode }) {
       allRfqs,
       clientRfqs,
       loadingRfqs,
+      hasMoreRfqs,
+      loadingMoreRfqs,
+      loadMoreRfqs,
       notifications,
       unreadCount,
       markNotificationRead,
@@ -152,6 +182,9 @@ export function ClientWorkspaceProvider({ children }: { children: ReactNode }) {
       allRfqs,
       clientRfqs,
       loadingRfqs,
+      hasMoreRfqs,
+      loadingMoreRfqs,
+      loadMoreRfqs,
       notifications,
       unreadCount,
       markNotificationRead,

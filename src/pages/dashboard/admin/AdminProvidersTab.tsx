@@ -5,6 +5,8 @@ import { ProviderProfile } from "../../../services/rfqService";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { AdminSubHeaderBar } from "../../../components/layout/AdminGlassShell";
 import { VerificationDocumentsCard } from "./VerificationDocumentsCard";
+import { PaginationBar } from "../../../components/ui/PaginationBar";
+import { usePagination } from "../../../hooks/usePagination";
 
 interface AdminProvidersTabProps {
   providers: ProviderProfile[];
@@ -18,6 +20,9 @@ interface AdminProvidersTabProps {
     providerId: string,
     limitedCountries: string[]
   ) => Promise<void>;
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
 }
 
 const CLASSIFICATION_FILTERS = [
@@ -35,6 +40,9 @@ export function AdminProvidersTab({
   onUpdateStatus,
   onReviewCapabilityChange,
   onUpdateGeographicLimits,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
 }: AdminProvidersTabProps) {
   const [, setSearchParams] = useSearchParams();
   const { lang, t } = useLanguage();
@@ -55,6 +63,11 @@ export function AdminProvidersTab({
     if (classFilter === "all") return providers;
     return providers.filter((p) => p.classification === classFilter);
   }, [providers, classFilter]);
+
+  const pagination = usePagination(filteredProviders, {
+    initialPageSize: 12,
+    resetKey: classFilter,
+  });
 
   const providerBusiness = useMemo(() => {
     if (!selectedProvider) {
@@ -526,7 +539,7 @@ export function AdminProvidersTab({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#eef2f7]">
-                {filteredProviders.map((p) => {
+                {pagination.pageItems.map((p) => {
                   const isLimited =
                     (p.adminLimitedCountries || []).length > 0;
                   return (
@@ -597,6 +610,24 @@ export function AdminProvidersTab({
                 })}
               </tbody>
             </table>
+          </div>
+          <div className="px-6 pb-4">
+            <PaginationBar
+              page={pagination.page}
+              totalPages={pagination.totalPages}
+              totalItems={pagination.totalItems}
+              pageSize={pagination.pageSize}
+              startIndex={pagination.startIndex}
+              endIndex={pagination.endIndex}
+              onPageChange={pagination.setPage}
+              onPageSizeChange={pagination.setPageSize}
+              pageSizeOptions={[12, 25, 50]}
+              itemLabelEn="providers"
+              itemLabelAr="مزود"
+              hasMore={hasMore}
+              loadingMore={loadingMore}
+              onLoadMore={onLoadMore}
+            />
           </div>
         </div>
       </div>
