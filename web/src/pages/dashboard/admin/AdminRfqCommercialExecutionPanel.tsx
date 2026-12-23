@@ -64,7 +64,7 @@ export function AdminRfqCommercialExecutionPanel({
 }: AdminRfqCommercialExecutionPanelProps) {
   const { lang, t } = useLanguage();
   const stageRef = formatAdminStageReference(rfq);
-  const quotes = rfq.quotes || [];
+  const quotes = useMemo(() => rfq.quotes || [], [rfq.quotes]);
   const editLocked = isRequestEditLocked(rfq.stage);
   const [showEditRequestModal, setShowEditRequestModal] = useState(false);
   const [versionToast, setVersionToast] = useState<string | null>(null);

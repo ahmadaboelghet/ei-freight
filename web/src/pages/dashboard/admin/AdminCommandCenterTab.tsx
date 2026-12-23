@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { RfqRecord, ShipmentMode } from "../../../types/domain";
 import { ClientProfile, ProviderProfile } from "../../../services/rfqService";
 import { useLanguage } from "../../../contexts/LanguageContext";
@@ -314,11 +314,14 @@ export function AdminCommandCenterTab({
     return { request, rfq, offer, quotation, active, history };
   }, [filteredRfqs]);
 
-  const sortFn = (a: RfqRecord, b: RfqRecord) => {
-    const ta = new Date(a.createdAt).getTime() || 0;
-    const tb = new Date(b.createdAt).getTime() || 0;
-    return sortOrder === "oldest" ? ta - tb : tb - ta;
-  };
+  const sortFn = useCallback(
+    (a: RfqRecord, b: RfqRecord) => {
+      const ta = new Date(a.createdAt).getTime() || 0;
+      const tb = new Date(b.createdAt).getTime() || 0;
+      return sortOrder === "oldest" ? ta - tb : tb - ta;
+    },
+    [sortOrder]
+  );
 
   const requestsCol = useMemo(
     () =>
@@ -326,7 +329,7 @@ export function AdminCommandCenterTab({
         .filter((r) => r.stage === "request")
         .sort(sortFn)
         .slice(0, 4),
-    [filteredRfqs, sortOrder]
+    [filteredRfqs, sortFn]
   );
 
   const offersCol = useMemo(
@@ -335,7 +338,7 @@ export function AdminCommandCenterTab({
         .filter((r) => r.stage === "offer")
         .sort(sortFn)
         .slice(0, 4),
-    [filteredRfqs, sortOrder]
+    [filteredRfqs, sortFn]
   );
 
   const quotationsCol = useMemo(
@@ -344,7 +347,7 @@ export function AdminCommandCenterTab({
         .filter((r) => r.stage === "quotation")
         .sort(sortFn)
         .slice(0, 4),
-    [filteredRfqs, sortOrder]
+    [filteredRfqs, sortFn]
   );
 
   const openRfqs = useMemo(

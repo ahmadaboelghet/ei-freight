@@ -457,35 +457,16 @@ export async function createAssistedRfq(rfq: Partial<RfqRecord>): Promise<string
       return id;
     }
 
-    await setDoc(doc(db, "rfqs", id), {
-      ...stripUndefinedDeep(newRecord),
-      updatedAt: serverTimestamp(),
-    });
-
-    if (isRegisteredClient && rfq.client) {
-      await Promise.allSettled([
-        setDoc(
-          doc(db, "users", rfq.client),
-          {
-            used: increment(1),
-            monthlyShipmentUsed: increment(1),
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        ),
-        setDoc(
-          doc(db, "clients", rfq.client),
-          {
-            used: increment(1),
-            monthlyShipmentUsed: increment(1),
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        ),
-      ]);
-    }
-
-    return id;
+    const res = await callCloudFunction<Record<string, unknown>, { id: string }>(
+      "createRfqRequest",
+      {
+        id,
+        rfq: newRecord,
+        targetClientUid: rfq.client,
+        isExternalClient: !isRegisteredClient,
+      }
+    );
+    return res.id;
   } catch (err) {
     console.error("[createAssistedRfq error]", err);
     throw err;
@@ -646,41 +627,14 @@ export async function createClientRfq(
       return newId;
     }
 
-    const ref = doc(db, "rfqs", newId);
-    await setDoc(ref, {
-      ...stripUndefinedDeep(rfqRecord),
-      createdAtServer: serverTimestamp(),
-      updatedAtServer: serverTimestamp(),
-    });
-
-    // Mirror monthly usage increment on both /users/{uid} (real Firebase accounts) and /clients/{uid} (legacy/demo)
-    try {
-      const userDocRef = doc(db, "users", clientId);
-      const userSnap = await getDoc(userDocRef);
-      if (userSnap.exists()) {
-        await updateDoc(userDocRef, {
-          monthlyShipmentUsed: increment(1),
-          "meta.updatedAt": serverTimestamp(),
-        });
+    const res = await callCloudFunction<Record<string, unknown>, { id: string }>(
+      "createRfqRequest",
+      {
+        id: newId,
+        rfq: rfqRecord,
       }
-    } catch {
-      // Ignore if rules/demo prevent updating user doc directly
-    }
-
-    try {
-      const clientDocRef = doc(db, "clients", clientId);
-      const snap = await getDoc(clientDocRef);
-      if (snap.exists()) {
-        await updateDoc(clientDocRef, {
-          used: increment(1),
-          updatedAt: serverTimestamp(),
-        });
-      }
-    } catch {
-      // Ignore if clients collection is not configured for this client
-    }
-
-    return newId;
+    );
+    return res.id;
   } catch (err) {
     console.error("[createClientRfq error]", err);
     throw err;

@@ -249,17 +249,25 @@ export function ProviderRfqDetailOfferComposer({
     changes: Array<{ field: string; previous: string; updated: string }>;
   } | null>(null);
 
+  const initRfqRef = useRef({ rfq, isArabic, isPricingLocked });
+  initRfqRef.current = { rfq, isArabic, isPricingLocked };
+
   // Re-sync when switching RFQs
   useEffect(() => {
+    const {
+      rfq: currRfq,
+      isArabic: currArabic,
+      isPricingLocked: currLocked,
+    } = initRfqRef.current;
     const initialOffers =
-      rfq.myQuotes && rfq.myQuotes.length > 0
-        ? rfq.myQuotes
-        : rfq.quote
-        ? [rfq.quote]
+      currRfq.myQuotes && currRfq.myQuotes.length > 0
+        ? currRfq.myQuotes
+        : currRfq.quote
+        ? [currRfq.quote]
         : [];
     setLocalOffers(initialOffers);
     setViewMode(
-      initialOffers.length > 0 || isPricingLocked ? "offers" : "composer"
+      initialOffers.length > 0 || currLocked ? "offers" : "composer"
     );
     setExpandedOfferId(initialOffers[0]?.id || null);
     setWasWithdrawnBanner(false);
@@ -268,60 +276,66 @@ export function ProviderRfqDetailOfferComposer({
     setShowRequestVersionHistory(false);
     setPendingAmendedSubmit(null);
 
-    setEditingOfferId(rfq.quote?.id || null);
-    setRoutingType(rfq.quote?.routingType || "direct");
-    setServiceType(rfq.quote?.serviceType || "liner");
+    setEditingOfferId(currRfq.quote?.id || null);
+    setRoutingType(currRfq.quote?.routingType || "direct");
+    setServiceType(currRfq.quote?.serviceType || "liner");
     setShippingLine(
-      rfq.quote?.shippingLine ||
-        (rfq.mode === "air" ? "Airline A" : "Shipping Line A")
+      currRfq.quote?.shippingLine ||
+        (currRfq.mode === "air" ? "Airline A" : "Shipping Line A")
     );
     setDeparturePort(
-      rfq.quote?.departurePort ||
-        (rfq.originCountry ? `${rfq.origin}, ${rfq.originCountry}` : rfq.origin)
+      currRfq.quote?.departurePort ||
+        (currRfq.originCountry
+          ? `${currRfq.origin}, ${currRfq.originCountry}`
+          : currRfq.origin)
     );
     setArrivalPort(
-      rfq.quote?.arrivalPort ||
-        (rfq.destinationCountry
-          ? `${rfq.destination}, ${rfq.destinationCountry}`
-          : rfq.destination)
+      currRfq.quote?.arrivalPort ||
+        (currRfq.destinationCountry
+          ? `${currRfq.destination}, ${currRfq.destinationCountry}`
+          : currRfq.destination)
     );
     setVesselName(
-      rfq.quote?.vesselName ||
-        (isRealAccount ? "" : rfq.mode === "air" ? "Direct flight" : "MSC Aurora")
+      currRfq.quote?.vesselName ||
+        (isRealAccount
+          ? ""
+          : currRfq.mode === "air"
+          ? "Direct flight"
+          : "MSC Aurora")
     );
-    setEtd(rfq.quote?.etd || (isRealAccount ? "" : "2026-11-01"));
+    setEtd(currRfq.quote?.etd || (isRealAccount ? "" : "2026-11-01"));
     setTransitDays(
-      rfq.quote?.transitDays !== undefined
-        ? String(rfq.quote.transitDays)
+      currRfq.quote?.transitDays !== undefined
+        ? String(currRfq.quote.transitDays)
         : isRealAccount
         ? ""
-        : String(rfq.mode === "air" ? 1 : 21)
+        : String(currRfq.mode === "air" ? 1 : 21)
     );
     setFreeTimeDays(
-      rfq.quote?.freeTimeDays !== undefined
-        ? String(rfq.quote.freeTimeDays)
+      currRfq.quote?.freeTimeDays !== undefined
+        ? String(currRfq.quote.freeTimeDays)
         : isRealAccount
         ? "14"
-        : String(rfq.mode === "air" ? 3 : 14)
+        : String(currRfq.mode === "air" ? 3 : 14)
     );
-    setValidUntil(rfq.quote?.validUntil || (isRealAccount ? "" : "2026-11-04"));
-    setContainerRows(getDefaultContainers(rfq, isRealAccount));
-    setSingleCurrency(rfq.quote?.currency || "USD");
+    setValidUntil(currRfq.quote?.validUntil || (isRealAccount ? "" : "2026-11-04"));
+    setContainerRows(getDefaultContainers(currRfq, isRealAccount));
+    setSingleCurrency(currRfq.quote?.currency || "USD");
     setSingleFreightPrice(
-      rfq.quote?.freightRate !== undefined && rfq.quote.freightRate > 0
-        ? String(rfq.quote.freightRate)
+      currRfq.quote?.freightRate !== undefined && currRfq.quote.freightRate > 0
+        ? String(currRfq.quote.freightRate)
         : isRealAccount
         ? ""
-        : rfq.mode === "air"
+        : currRfq.mode === "air"
         ? "1240.00"
         : "1650.00"
     );
     setOtherCharges([]);
     setProviderNotes(
-      rfq.quote?.carrierNotes ||
+      currRfq.quote?.carrierNotes ||
         (isRealAccount
           ? ""
-          : isArabic
+          : currArabic
           ? "إبحار أسبوعي؛ تم تأكيد المساحة لـ 3 حاويات."
           : "Weekly sailing; space confirmed for 3 containers.")
     );

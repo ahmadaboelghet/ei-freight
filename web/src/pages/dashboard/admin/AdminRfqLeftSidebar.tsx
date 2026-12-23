@@ -22,30 +22,33 @@ export function AdminRfqLeftSidebar({
       ? clientHomeAsset("transport-image-road-png-locked-asset.webp")
       : clientHomeAsset("transport-image-sea-png-locked-asset.webp");
 
-  const common = rfq.shipment?.common as Record<string, any> | undefined;
-  const specific = rfq.shipment?.specific as Record<string, any> | undefined;
+  const common = rfq.shipment?.common as Record<string, unknown> | undefined;
+  const specific = rfq.shipment?.specific as Record<string, unknown> | undefined;
   const attachments = rfq.shipment?.attachments || [];
 
-  const hsCode = common?.hsCode || "—";
+  const hsCode = String(common?.hsCode || "—");
   const isOverweight = Boolean(specific?.overweight);
   const isDangerous = Boolean(common?.isDangerousGoods || specific?.dangerousGoods);
   const tempControl =
     common?.temperatureControl || specific?.temperatureControl
       ? t("Required", "مطلوب")
       : t("Not required", "غير مطلوب");
-  const routingPref =
+  const routingPref = String(
     common?.routingPreference ||
-    specific?.routingPreference ||
-    t("Direct or transit", "مباشر أو ترانزيت");
-  const fclService =
+      specific?.routingPreference ||
+      t("Direct or transit", "مباشر أو ترانزيت")
+  );
+  const fclService = String(
     specific?.fclServiceType ||
-    specific?.serviceType ||
-    (rfq.mode === "sea" ? t("Liner or NVOCC", "خط ملاحي أو NVOCC") : "—");
-  const equipmentLabel =
+      specific?.serviceType ||
+      (rfq.mode === "sea" ? t("Liner or NVOCC", "خط ملاحي أو NVOCC") : "—")
+  );
+  const equipmentLabel = String(
     rfq.containerType ||
-    specific?.equipmentSummary ||
-    (rfq.shipmentType ? `${rfq.shipmentType}` : "—");
-  const readyDate = rfq.ready || common?.readyDate || "—";
+      specific?.equipmentSummary ||
+      (rfq.shipmentType ? `${rfq.shipmentType}` : "—")
+  );
+  const readyDate = String(rfq.ready || common?.readyDate || "—");
   const modePill = `${rfq.mode === "air" ? t("Air", "جوي") : rfq.mode === "road" ? t("Road", "بري") : t("Sea", "بحري")}${
     rfq.shipmentType ? ` · ${rfq.shipmentType}` : ""
   }`;

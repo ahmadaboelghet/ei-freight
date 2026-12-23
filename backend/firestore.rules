@@ -193,11 +193,9 @@ service cloud.firestore {
 
       allow read: if isAdminOrStaff() || isRfqClient();
 
-      allow create: if isAdminOrStaff() || (
-        isApprovedAccount() &&
-        request.auth.token.role == 'client' &&
-        request.resource.data.client == request.auth.uid
-      );
+      // All Client & Operations RFQ creations execute server-side via `createRfqRequest`
+      // Cloud Function so monthly quota enforcement and initial stage/status cannot be forged.
+      allow create: if isAdmin();
 
       allow update: if isAdmin() || (
         // Operations: shipment tracking & Sea B/L status updates

@@ -174,6 +174,8 @@ test("rfqs enforce strict ownership, Double-Blind provider isolation, and server
 
   await assertSucceeds(getDoc(doc(client1, "rfqs/rfq1")));
   await assertFails(getDoc(doc(client2, "rfqs/rfq1")));
+  await assertFails(setDoc(doc(client1, "rfqs/rfq-forged"), { client: "client1" }));
+  await assertFails(setDoc(doc(ops1, "rfqs/rfq-ops-forged"), { client: "client1" }));
   await assertFails(updateDoc(doc(client1, "rfqs/rfq1"), { stage: "approved" }));
 
   await assertFails(getDoc(doc(provider1, "rfqs/rfq1")));

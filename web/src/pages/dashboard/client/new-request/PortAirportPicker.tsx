@@ -72,7 +72,7 @@ export function PortAirportPicker({
 
   const typesKey = Array.isArray(locationTypes) ? locationTypes.join(",") : locationTypes;
   const typesList = useMemo<TradeLocationType[]>(
-    () => (Array.isArray(locationTypes) ? locationTypes : [locationTypes]),
+    () => typesKey.split(",").filter(Boolean) as TradeLocationType[],
     [typesKey]
   );
 
@@ -119,7 +119,7 @@ export function PortAirportPicker({
     return () => {
       cancelled = true;
     };
-  }, [countryCode, countryEnName, typesKey]);
+  }, [countryCode, countryEnName, typesList]);
 
   // Close dropdown on outside click
   useEffect(() => {

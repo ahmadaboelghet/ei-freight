@@ -173,7 +173,9 @@ export function dimensionSetComplete(d?: DimensionSet): boolean {
 
 export function dimensionSetActive(d?: DimensionSet): boolean {
   if (!d) return false;
-  return ["length", "width", "height"].some((key) => String((d as any)[key] || "").trim() !== "");
+  return (["length", "width", "height"] as const).some(
+    (key) => String(d[key] || "").trim() !== ""
+  );
 }
 
 /**

@@ -246,6 +246,7 @@ describe("Firestore & Storage Security Rules Policy Invariants", () => {
     // Providers must NOT have direct read or update access to /rfqs/{rfqId}
     expect(rfqBlock).not.toContain("isDispatchedProvider");
     expect(rfqBlock).toContain("allow read: if isAdminOrStaff() || isRfqClient();");
+    expect(rfqBlock).toContain("allow create: if isAdmin();");
     expect(rfqUpdateBlock).toContain("isAdmin()");
     expect(rfqUpdateBlock).toContain("isOperations()");
     expect(rfqUpdateBlock).toContain("'tracking'");

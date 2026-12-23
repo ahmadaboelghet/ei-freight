@@ -110,7 +110,9 @@ export function RfqPreviousShipmentModal({
       };
 
       clonedData.specific = {
-        shipmentType: (target.shipmentType as any) || "fcl",
+        shipmentType:
+          (target.shipmentType as "fcl" | "lcl" | "ftl" | "ltl" | undefined) ||
+          "fcl",
         cargoWeight: target.weightKg ? String(target.weightKg) : "",
         dangerousGoods: "no",
         refrigeratedCargo: "no",

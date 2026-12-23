@@ -165,7 +165,8 @@ function mergeAdminQuotes(
 export function subscribeToRfqs(
   onUpdate: (rfqs: RfqRecord[]) => void,
   onError?: (err: Error) => void,
-  clientUid?: string
+  clientUid?: string,
+  maxLimit = 200
 ): () => void {
   // Unauthenticated Demo Persona session: use isolated in-memory demoStore (zero Firestore reads)
   if (!auth.currentUser) {
@@ -262,7 +263,7 @@ export function subscribeToRfqs(
   };
 
   const unsubRfqs = onSnapshot(
-    collection(db, "rfqs"),
+    query(collection(db, "rfqs"), limit(maxLimit)),
     (snapshot) => {
       baseRfqs = snapshot.docs
         .map((d) => normalizeRfqDoc(d.id, d.data() as Record<string, unknown>))
@@ -452,39 +453,44 @@ export function subscribeToClients(
     query(collection(db, "users"), where("role", "==", "client"), limit(100)),
     (snapshot) => {
       userClients = snapshot.docs.map((d) => {
-        const raw = d.data() as Record<string, any>;
+        const raw = d.data() as Record<string, unknown>;
+        const meta = raw.meta as { createdAt?: { toDate?: () => Date } } | undefined;
+        const rawStatus = typeof raw.status === "string" ? (raw.status as ClientProfile["status"]) : "approved";
         return {
           id: d.id,
-          name: raw.displayName || raw.name || raw.email || "Client",
-          company: raw.companyName || raw.company || raw.displayName || "Client",
-          email: raw.email || "",
-          phone: raw.phone || "",
-          whatsapp: raw.whatsapp || undefined,
-          jobTitle: raw.jobTitle || undefined,
+          name: String(raw.displayName || raw.name || raw.email || "Client"),
+          company: String(raw.companyName || raw.company || raw.displayName || "Client"),
+          email: String(raw.email || ""),
+          phone: String(raw.phone || ""),
+          whatsapp: typeof raw.whatsapp === "string" && raw.whatsapp ? raw.whatsapp : undefined,
+          jobTitle: typeof raw.jobTitle === "string" && raw.jobTitle ? raw.jobTitle : undefined,
           clientType:
             raw.clientType === "business"
               ? "business"
               : raw.clientType === "freelancer"
               ? "freelancer"
               : "personal",
-          industry: raw.industry || "commercial",
-          status: raw.status || "approved",
+          industry: String(raw.industry || "commercial"),
+          status: rawStatus,
           used: Number(raw.monthlyShipmentUsed ?? raw.used ?? 0),
           limit: Number(raw.monthlyShipmentLimit ?? raw.limit ?? 2),
           limitEnabled: raw.limitEnabled !== false,
-          country: raw.country || "",
+          country: String(raw.country || ""),
           createdAt:
             typeof raw.createdAt === "string"
               ? raw.createdAt
-              : raw.meta?.createdAt?.toDate?.()?.toISOString?.() || "",
-          reviewedBy: raw.reviewedBy || undefined,
+              : meta?.createdAt?.toDate?.()?.toISOString?.() || "",
+          reviewedBy: typeof raw.reviewedBy === "string" && raw.reviewedBy ? raw.reviewedBy : undefined,
           reviewedAt: toIsoTimestamp(raw.reviewedAt) || undefined,
-          rejectionReason: raw.rejectionReason || undefined,
+          rejectionReason:
+            typeof raw.rejectionReason === "string" && raw.rejectionReason
+              ? raw.rejectionReason
+              : undefined,
           assistedUsed: Number(raw.assistedUsed ?? 0),
           assistedLimit: Number(raw.assistedLimit ?? 3),
-          documents: raw.documents || undefined,
+          documents: (raw.documents as Record<string, unknown> | undefined) || undefined,
           verificationDocs: Array.isArray(raw.verificationDocs)
-            ? raw.verificationDocs
+            ? (raw.verificationDocs as ClientProfile["verificationDocs"])
             : undefined,
         };
       });
@@ -548,13 +554,19 @@ export function subscribeToProviders(
     query(collection(db, "users"), where("role", "==", "provider"), limit(100)),
     (snapshot) => {
       userProviders = snapshot.docs.map((d) => {
-        const raw = d.data() as Record<string, any>;
+        const raw = d.data() as Record<string, unknown>;
+        const meta = raw.meta as { createdAt?: { toDate?: () => Date } } | undefined;
+        const capabilities = raw.capabilities as Record<string, unknown> | undefined;
+        const rawStatus =
+          typeof raw.status === "string"
+            ? (raw.status as ProviderProfile["status"])
+            : "pending_approval";
         const rawModes: string[] =
           Array.isArray(raw.shippingModes) && raw.shippingModes.length > 0
-            ? raw.shippingModes
+            ? (raw.shippingModes as string[])
             : Array.isArray(raw.supportedServices) && raw.supportedServices.length > 0
-            ? raw.supportedServices
-            : raw.providerType
+            ? (raw.supportedServices as string[])
+            : typeof raw.providerType === "string" && raw.providerType
             ? [raw.providerType]
             : ["sea", "air", "road"];
         const normalizedModes = rawModes
@@ -576,48 +588,51 @@ export function subscribeToProviders(
             : "freight_forwarder";
         return {
           id: d.id,
-          name: raw.displayName || raw.name || raw.email || "Provider",
-          company: raw.companyName || raw.company || raw.displayName || "Service Provider",
-          email: raw.email || "",
-          phone: raw.phone || "",
-          whatsapp: raw.whatsapp || undefined,
-          jobTitle: raw.jobTitle || undefined,
+          name: String(raw.displayName || raw.name || raw.email || "Provider"),
+          company: String(raw.companyName || raw.company || raw.displayName || "Service Provider"),
+          email: String(raw.email || ""),
+          phone: String(raw.phone || ""),
+          whatsapp: typeof raw.whatsapp === "string" && raw.whatsapp ? raw.whatsapp : undefined,
+          jobTitle: typeof raw.jobTitle === "string" && raw.jobTitle ? raw.jobTitle : undefined,
           classification: normalizedClassification,
           operationScopes: Array.isArray(raw.operationScopes)
-            ? raw.operationScopes
+            ? (raw.operationScopes as string[])
             : undefined,
           modes: normalizedModes.length > 0 ? normalizedModes : ["sea", "air", "road"],
           countries:
-            Array.isArray(raw.capabilities?.countries) &&
-            raw.capabilities.countries.length > 0
-              ? raw.capabilities.countries
+            Array.isArray(capabilities?.countries) &&
+            capabilities.countries.length > 0
+              ? (capabilities.countries as string[])
               : Array.isArray(raw.operatingCountries) &&
                 raw.operatingCountries.length > 0
-              ? raw.operatingCountries
-              : raw.country
+              ? (raw.operatingCountries as string[])
+              : typeof raw.country === "string" && raw.country
               ? [raw.country]
               : ["EG"],
           docs: raw.commercialRegistrationNo
-            ? `CR: ${raw.commercialRegistrationNo}`
+            ? `CR: ${String(raw.commercialRegistrationNo)}`
             : "",
-          status: raw.status || "pending_approval",
+          status: rawStatus,
           rating: Number(raw.rating ?? 4.8),
-          country: raw.country || "",
+          country: String(raw.country || ""),
           createdAt:
             typeof raw.createdAt === "string"
               ? raw.createdAt
-              : raw.meta?.createdAt?.toDate?.()?.toISOString?.() || "",
-          reviewedBy: raw.reviewedBy || undefined,
+              : meta?.createdAt?.toDate?.()?.toISOString?.() || "",
+          reviewedBy: typeof raw.reviewedBy === "string" && raw.reviewedBy ? raw.reviewedBy : undefined,
           reviewedAt: toIsoTimestamp(raw.reviewedAt) || undefined,
-          rejectionReason: raw.rejectionReason || undefined,
-          capabilities: raw.capabilities || undefined,
+          rejectionReason:
+            typeof raw.rejectionReason === "string" && raw.rejectionReason
+              ? raw.rejectionReason
+              : undefined,
+          capabilities: capabilities || undefined,
           capabilitiesPendingApproval: Boolean(raw.capabilitiesPendingApproval),
           adminLimitedCountries: Array.isArray(raw.adminLimitedCountries)
-            ? raw.adminLimitedCountries
+            ? (raw.adminLimitedCountries as string[])
             : undefined,
-          documents: raw.documents || undefined,
+          documents: (raw.documents as Record<string, unknown> | undefined) || undefined,
           verificationDocs: Array.isArray(raw.verificationDocs)
-            ? raw.verificationDocs
+            ? (raw.verificationDocs as ProviderProfile["verificationDocs"])
             : undefined,
         };
       });

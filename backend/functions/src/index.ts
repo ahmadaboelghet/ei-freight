@@ -25,6 +25,7 @@ export {
 // SHIPMENT FUNCTIONS
 // ─────────────────────────────────────────────────────────────
 export { createShipmentCallable as createShipment } from "./controllers/shipment.controller";
+export { createRfqRequestCallable as createRfqRequest } from "./controllers/rfqCreation.controller";
 
 // ─────────────────────────────────────────────────────────────
 // CLIENT LIFECYCLE FUNCTIONS (Offers, Clarifications, Account Docs, Notifications)

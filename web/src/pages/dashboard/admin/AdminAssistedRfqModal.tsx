@@ -31,10 +31,15 @@ export function AdminAssistedRfqModal({
   const [assistedDestination, setAssistedDestination] = useState("ميناء جبل علي، الإمارات");
   const [assistedCargo, setAssistedCargo] = useState("Commercial assisted cargo consignment");
   const [assistedWeight, setAssistedWeight] = useState("10,000 kg");
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open && initialClientId) {
       setAssistedClient(initialClientId);
+    }
+    if (open) {
+      setSubmitError(null);
     }
   }, [open, initialClientId]);
 
@@ -42,6 +47,9 @@ export function AdminAssistedRfqModal({
 
   async function handleAssistedSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
+    setSubmitError(null);
     const targetClient = clients.find((c) => c.id === assistedClient);
     try {
       const newId = `RFQ-${Math.floor(1051 + Math.random() * 40)}`;
@@ -60,8 +68,14 @@ export function AdminAssistedRfqModal({
       });
       onClose();
       onSuccessToast(t("Assisted RFQ created successfully!", "تم إنشاء طلب الشحن المدعوم بنجاح!"));
-    } catch {
-      alert("Error creating assisted RFQ");
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : t("Error creating assisted RFQ. Please try again.", "تعذر إنشاء طلب الشحن المدعوم. يرجى المحاولة مجدداً.")
+      );
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -173,20 +187,32 @@ export function AdminAssistedRfqModal({
             />
           </div>
 
+          {submitError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+              {submitError}
+            </div>
+          )}
+
           <div className="flex items-center justify-end gap-3 pt-3">
             <button
               type="button"
+              disabled={submitting}
               onClick={onClose}
-              className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+              className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer disabled:opacity-60"
             >
               {t("Cancel", "إلغاء")}
             </button>
             <button
               type="submit"
-              className="btn-shine px-6 py-2.5 text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 rounded-xl transition shadow-md shadow-blue-500/25 flex items-center gap-2 cursor-pointer active:scale-95"
+              disabled={submitting}
+              className="btn-shine px-6 py-2.5 text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 rounded-xl transition shadow-md shadow-blue-500/25 flex items-center gap-2 cursor-pointer active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed"
             >
               <IconSparkles size={15} />
-              <span>{t("Submit Assisted Request", "إنشاء وتأكيد الطلب")}</span>
+              <span>
+                {submitting
+                  ? t("Submitting…", "جارٍ الإرسال…")
+                  : t("Submit Assisted Request", "إنشاء وتأكيد الطلب")}
+              </span>
             </button>
           </div>
         </form>

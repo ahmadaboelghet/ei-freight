@@ -70,7 +70,14 @@ export function RfqIncotermSection({
       incoterm: term,
       incotermPointType: pointType,
       ...(isExport
-        ? { exportDepartureType: departureControlledValue as any }
+        ? {
+            exportDepartureType: departureControlledValue as
+              | "port"
+              | "airport"
+              | "terminal"
+              | "address"
+              | "",
+          }
         : { incotermCountryId: common.incotermCountryId || (pointType === "destination_port" ? common.destinationCountryId : "") }),
     });
   }
@@ -195,7 +202,16 @@ export function RfqIncotermSection({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-md">
                 <button
                   type="button"
-                  onClick={() => onChangeCommon({ exportDepartureType: departureControlledValue as any })}
+                  onClick={() =>
+                    onChangeCommon({
+                      exportDepartureType: departureControlledValue as
+                        | "port"
+                        | "airport"
+                        | "terminal"
+                        | "address"
+                        | "",
+                    })
+                  }
                   className={`p-3 rounded-xl border text-xs font-bold transition flex items-center justify-between cursor-pointer ${
                     common.exportDepartureType === departureControlledValue
                       ? "border-blue-600 bg-white text-blue-900 shadow-2xs font-extrabold"

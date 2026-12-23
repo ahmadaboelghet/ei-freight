@@ -129,19 +129,27 @@ export function SpiderNewRequestPopup({
     };
   }, [cleanupBlobUrls]);
 
+  const initSyncRef = useRef({ initialDraft, buildFresh, defaultCompanyCountry });
+  initSyncRef.current = { initialDraft, buildFresh, defaultCompanyCountry };
+
   // Sync when opening with a saved draft to resume
   useEffect(() => {
     if (!open) return;
     cleanupBlobUrls();
-    if (initialDraft) {
+    const {
+      initialDraft: draftToLoad,
+      buildFresh: createFresh,
+      defaultCompanyCountry: companyCountry,
+    } = initSyncRef.current;
+    if (draftToLoad) {
       setDraft(
         normalizeLoadedDraft(
-          initialDraft.draft as unknown as Record<string, unknown>,
-          defaultCompanyCountry.en,
-          defaultCompanyCountry.code
+          draftToLoad.draft as unknown as Record<string, unknown>,
+          companyCountry.en,
+          companyCountry.code
         )
       );
-      setActiveDraftId(initialDraft.id);
+      setActiveDraftId(draftToLoad.id);
       setReturnMode("manual");
       setView("manual");
       setIsDirty(true);
@@ -149,7 +157,7 @@ export function SpiderNewRequestPopup({
       setSubmitError(null);
       setFocusSection(null);
     } else {
-      setDraft(buildFresh());
+      setDraft(createFresh());
       setActiveDraftId(undefined);
       setReturnMode("manual");
       setView("choose_start");
@@ -159,7 +167,7 @@ export function SpiderNewRequestPopup({
       setFocusSection(null);
       setClonedFromId(undefined);
     }
-  }, [open, initialDraft?.id]);
+  }, [open, initialDraft?.id, cleanupBlobUrls]);
 
   const validation = useMemo(() => validateDraftForReview(draft), [draft]);
   const completeness = useMemo(() => computeRequestCompleteness(draft), [draft]);

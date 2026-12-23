@@ -19,8 +19,8 @@ module.exports = {
     "no-unreachable": "error",
     "no-constant-condition": ["error", { checkLoops: false }],
     "react-hooks/rules-of-hooks": "error",
-    "react-hooks/exhaustive-deps": "off",
-    "@typescript-eslint/no-explicit-any": "off",
+    "react-hooks/exhaustive-deps": "error",
+    "@typescript-eslint/no-explicit-any": "error",
     "@typescript-eslint/no-unused-vars": "off",
   },
 };
