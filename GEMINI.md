@@ -9,14 +9,42 @@ In the UI and Figma handoff, the brand name is always **`Spider`** (in both Engl
 
 ```text
 ei-freight/
-├── web/        # React 18 + Vite 5 + TypeScript + Tailwind CSS v3 + Firebase JS SDK
-├── backend/    # Firebase Cloud Functions v2 (Node 22, TS), Firestore & Storage rules
-└── mobile/     # Flutter (Dart 3.3+, BLoC, GoRouter, GetIt, Firebase)
+├── .github/workflows/ci.yml  # CI/CD: Web, Playwright E2E, Backend, Rules, Auto Deploy gh-pages
+├── web/                      # React 18 + Vite 5 + TypeScript + Tailwind CSS v3 + Firebase + Sentry
+├── backend/                  # Firebase Cloud Functions v2 (firebase-functions v7, Node 22, TS),
+│                             # Firestore/Storage rules, composite indexes & rules unit tests
+└── mobile/                   # Flutter (Dart 3.3+, BLoC, GoRouter, GetIt, Firebase)
 ```
 
 - **Firebase Project ID**: `ei-freight` (region: `europe-west1`)
+- **Sentry Projects** (org: `elnazer`): `spider-web` (`javascript-react`), `spider-backend` (`node`)
 - **Live Web App (GitHub Pages)**: `https://ahmadaboelghet.github.io/ei-freight/`
 - **Repository**: `https://github.com/ahmadaboelghet/ei-freight.git`
+
+---
+
+## New Machine / Laptop Quickstart
+
+1. **Prerequisites**: Node.js 22, Git (optional: Flutter for `mobile/`; Java 21+ only needed to run the local Firestore Rules emulator).
+2. **Clone & Install Dependencies**:
+   ```bash
+   git clone https://github.com/ahmadaboelghet/ei-freight.git
+   cd ei-freight
+   cd web && npm install
+   cd ../backend/functions && npm install
+   ```
+   For local Playwright E2E tests:
+   ```bash
+   cd web && npx playwright install chromium
+   ```
+3. **Environment Templates** (never commit real keys, DSNs, or tokens — all `.env.local` / `.env.*` except `.env.example` and `.sentryclirc` are gitignored):
+   - **Web**: copy `web/.env.example` → `web/.env.local` and fill `VITE_FIREBASE_*` + `VITE_SENTRY_DSN` (leave `SENTRY_AUTH_TOKEN` unset locally unless testing source map uploads).
+   - **Backend (Emulator)**: copy `backend/functions/.env.example` → `backend/functions/.env.local` and fill `SENTRY_DSN`.
+   - **Backend (Production Deploy)**: copy `backend/functions/.env.example` → `backend/functions/.env.ei-freight` and fill `SENTRY_DSN`, `SENTRY_ENVIRONMENT=production`, and `SENTRY_RELEASE=spider@<short-sha>`.
+4. **Optional CLI Auth** (only needed on a new laptop if deploying manually or managing GitHub/Sentry):
+   - `gh auth login`
+   - `firebase login`
+   - `sentry auth login`
 
 ---
 
@@ -24,9 +52,21 @@ ei-freight/
 
 ### 1. Web (`web/`)
 - **Entry & Performance**:
-  - Keep the landing page entry bundle (`index-*.js`) lightweight (~15–17 kB gzip).
-  - Never add static runtime imports of `firebase/firestore`, `firebase/functions`, or `firebase/storage` to the landing page path. Use lazy loaders from `src/config/firebaseApp.ts` (lightweight Auth) and `src/config/firebase.ts` (full SDK).
+  - Keep the landing page entry bundle (`index-*.js`) lightweight (~18–20 kB gzip; currently ~19.2 kB gzip).
+  - Never add static runtime imports of `firebase/firestore`, `firebase/functions`, `firebase/storage`, or `@sentry/react` to the landing page path. Use lazy loaders from `src/config/firebaseApp.ts` (lightweight Auth), `src/config/firebase.ts` (full SDK), and `src/config/sentry.ts` (async Sentry loader).
   - `DashboardPage.tsx` and `ClientDashboard.tsx` lazy-load role dashboards (`Client`, `Provider`, `Operations`, `Admin`) and client tabs (`MyRequests`, `OffersForYou`, `RequestDetail`, `Account`, `NewRequestPopup`) with `ClientHomeLoadingSkeleton` / `ClientRequestDetailSkeleton` (`spider-shimmer` GPU sweep).
+- **Sentry Observability (`src/config/sentry.ts`)**:
+  - Dynamically imports `@sentry/react` v11 into a dedicated `sentry` chunk (`vite.config.ts` `manualChunks`) and initializes once from `src/main.tsx`.
+  - Complete no-op when `VITE_SENTRY_DSN` is unset (keeps CI Playwright E2E isolated and silent).
+  - Privacy-first double-blind settings: `dataCollection` disables `userInfo`, `cookies`, `httpHeaders`, and `httpBodies`; Session Replay uses `maskAllText: true` and `blockAllMedia: true` (`0.1` session / `1.0` on-error); `tracesSampleRate` is `1.0` in dev / `0.1` in prod; structured logging available via `logSentry` / `Sentry.logger`.
+  - `src/components/ui/ErrorBoundary.tsx` forwards caught render crashes via `captureSentryException`.
+  - `vite.config.ts` sets `build.sourcemap: "hidden"` and conditionally enables `@sentry/vite-plugin` only when `SENTRY_AUTH_TOKEN` is set (associates `release.name` with `VITE_SENTRY_RELEASE` and deletes `./dist/**/*.map` after upload).
+- **Pagination (End-to-End)**:
+  - Shared helpers/UI: `src/utils/pagination.ts`, `src/hooks/usePagination.ts`, and `src/components/ui/PaginationBar.tsx` wired across all 4 workspaces (`Client`, `Admin`, `Operations`, `Provider`).
+  - Progressive live Firestore window (`maxLimit` / `onMeta`) plus cursor pagination (`fetchRfqsCursorPage`) in `src/services/rfq/subscriptions.ts`, backed by composite indexes in `backend/firestore.indexes.json`.
+- **Testing**:
+  - Unit tests (`npm test`): Node test runner over `src/__tests__/*.test.ts` (25 tests).
+  - E2E tests (`npm run test:e2e`): Playwright (`web/playwright.config.ts`, `web/e2e/full-freight-lifecycle.spec.ts`) covering Landing EN/AR RTL, blocked account error, and full 6-stage double-blind lifecycle (`Client → Admin Dispatch → Provider Quote → Admin 10% Freight-Only Markup & Shortlist → Client Select → Execution, Departed Tracking & Sea B/L Release`).
 - **Client Shell (`AppLayout.tsx` & `src/pages/dashboard/client/`)**:
   - `home/` — Hero with 4 stage folders, request cards, sidebar, top header & footer.
   - `my-requests/` — Summary banner, stage tabs, filters, view switcher.
@@ -52,24 +92,28 @@ ei-freight/
   - Always import from `src/features/auth/domain/countries.ts` (`ALL_WORLD_COUNTRIES`, 195+ ISO-3166-1 countries with `Intl.DisplayNames` EN/AR names and E.164 calling codes). Do not hardcode short country arrays.
 - **Backend Adapter**:
   - Client-side Cloud Function and Storage calls go through `src/services/clientBackendService.ts`.
-  - Scoped Firestore RFQ listener in `src/services/rfq/subscriptions.ts` accepts `clientUid` to query `where("client", "==", clientUid)` with `limit(50)` and skip seeding.
+  - Scoped Firestore RFQ listener in `src/services/rfq/subscriptions.ts` accepts `clientUid` to query `where("client", "==", clientUid)` with `limit(50)` (progressive window) and skip seeding.
 
 ### 2. Backend (`backend/`)
+- **Runtime & SDK**: Node.js 22, TypeScript (`sourceMap: true` in `tsconfig.json`), `firebase-functions@^7.4.1`, `firebase-admin@^12.0.0`, `@sentry/node@^11.29.0`.
 - **Clean Architecture** inside `backend/functions/src/`:
+  - `instrument.ts` — Sentry Node.js init (imported **first** in `src/index.ts`); guarded by `SENTRY_DSN` so Jest tests and unconfigured CI stay clean/offline; `dataCollection` disables PII/cookies/headers/bodies; `tracesSampleRate`: `1.0` in emulator/dev, `0.1` in prod. (Native `@sentry/profiling-node` intentionally omitted for clean Cloud Functions/CI portability.)
+  - `utils/callable.ts` — Shared `DEFAULT_CALLABLE_OPTIONS` (`region: "europe-west1"`, `maxInstances: 10`, `enforceAppCheck: false` until Firebase App Check is enabled) and auth/RBAC guards (`requireUid`, `requireActiveCaller`, `requireRole`, `requireAdminOrStaff`).
   - `controllers/` — Thin `onCall` (`europe-west1`) handlers: auth, role check, validation, delegate to service.
-  - `services/` — Business logic, Firestore transactions, notifications, immutable `auditLog` writes.
+  - `services/` — Business logic, Firestore transactions, notifications, immutable `auditLog` writes; includes `email.adapter.ts` (ready to connect Resend/SendGrid API key).
   - `validators/` — Strict input sanitization and typed validation outcomes.
   - `repositories/` — Firestore persistence helpers (e.g., `user.repository.ts`).
   - `models/firestore.types.ts` — Canonical schema interfaces.
-- **Exported Cloud Functions v2 (23 total in `src/index.ts`)**:
+- **Exported Cloud Functions v2 (24 total in `src/index.ts`)**:
   - Auth & Profile (5): `registerAccount`, `reviewAccount`, `updateShippingPreferences`, `getMyProfile`, `listPendingProviders`
-  - Shipments (1): `createShipment`
+  - Shipments & RFQs (2): `createShipment`, `createRfqRequest`
   - Client Lifecycle (7): `selectClientOffer`, `requestOfferClarification`, `declineAllOffers`, `cancelClientRequest`, `respondToCuratedOffer`, `attachCompanyDocument`, `markNotificationsRead`
   - Provider & Double-Blind Lifecycle (7): `dispatchRfqToProviders`, `submitProviderQuote`, `withdrawProviderQuote`, `sendShortlistedOffersToClient`, `startProviderFinalCall`, `updateProviderShipmentTracking` (staff-only, Sea-only B/L), `submitProactiveProviderOffer`
   - Client Amendments (3): `requestClientAmendment`, `submitClientAmendment`, `reviewClientAmendment`
-- **Security Rules**:
+- **Security Rules, Indexes & Tests**:
   - `backend/firestore.rules`: Deny-by-default; splits RBAC into `isAdmin()`, `isOperations()`, and `isAdminOrStaff()`; `/users` creation is server-only via `registerAccount`; users cannot mutate `role`, `status`, or review metadata; `/rfqs/{rfqId}` allows clients to update only shortlisted offer decisions and `amendmentRequest`/`amendmentAuditTrail`, and limits Operations to tracking, amendment reviews, and usage counters; `/notifications` is server-only create/delete; includes rules for `providerRfqs`, `curatedOffers`, `users/{uid}/curatedOfferResponses`, `clarifications`, `notifications`, and `auditLog`.
-  - Deploy backend updates via `cd backend && firebase deploy --only firestore:rules,functions`.
+  - `backend/firestore.indexes.json`: 4 composite indexes supporting paginated RFQ queries.
+  - `backend/rules-tests/firestore.rules.test.mjs`: Emulator unit tests for Firestore Security Rules (executed in CI).
   - `backend/storage.rules`: Document uploads restricted to `users/{userId}/documents/{fileName}` (PDF/PNG/JPG/WEBP, max 10 MB).
 
 ### 3. Mobile (`mobile/`)
@@ -85,17 +129,21 @@ ei-freight/
 npm install
 npm run dev          # Local Vite dev server
 npm run type-check   # tsc --noEmit
-npm run build        # tsc && vite build -> dist/
-npm run preview      # Preview production build
 npm run lint         # ESLint (--max-warnings 0)
+npm test             # Unit tests (25 tests via node --test)
+npm run build        # tsc && vite build -> dist/ (hidden sourcemaps)
+npm run test:e2e     # Playwright E2E suite (2 full-lifecycle tests)
+npm run preview      # Preview production build
 ```
 
 ### Backend (`cd backend`)
 ```bash
-cd functions && npm install && npm run build   # Compile Cloud Functions TS
+cd functions && npm install && npm run build   # Compile Cloud Functions TS (+ .js.map)
 cd functions && npm run lint                   # ESLint
-cd functions && npm test                       # Jest unit tests
-cd .. && firebase deploy --only firestore:rules,storage,functions
+cd functions && npm test                       # Jest unit tests (40 tests / 6 suites)
+cd .. && firebase deploy --only firestore:rules,firestore:indexes,storage,functions
+# Firestore Rules emulator tests (requires Java 21+):
+firebase emulators:exec --project demo-ei-freight --only firestore "node rules-tests/firestore.rules.test.mjs"
 ```
 Local emulator ports (`backend/firebase.json`): Auth `9099`, Functions `5001`, Firestore `8080`, Storage `9199`, UI `4000`.
 
@@ -108,27 +156,45 @@ flutter test
 
 ---
 
-## Git & Deployment Workflow
+## Git, CI/CD & Deployment Workflow
 
-- **`main`**: Full monorepo (`web/`, `backend/`, `mobile/`).
-- **`web`**: Subtree branch containing only `web/` contents.
-- **`gh-pages`**: Compiled `web/dist/` static output (with `404.html` copied from `index.html`).
-- **Never commit** `web/.env.local` or secrets.
+- **`main`**: Full monorepo (`web/`, `backend/`, `mobile/`, `.github/workflows/ci.yml`).
+- **`web`**: Optional subtree branch containing only `web/` contents.
+- **`gh-pages`**: Compiled `web/dist/` static output (with `404.html` copied from `index.html`, **zero `.map` files**).
+- **Never commit** `web/.env.local`, `backend/functions/.env`, `backend/functions/.env.*` (except `.env.example`), `web/.env.sentry-build-plugin`, or `.sentryclirc`.
 
-To sync `web` and deploy `gh-pages` after committing to `main`:
+### Automated CI/CD (`.github/workflows/ci.yml`)
+Runs on every push / PR to `main` (and manual `workflow_dispatch`):
+1. **`web`**: `type-check` → `lint` → `test` (25 unit tests) → `build`
+2. **`web-e2e`**: Builds with isolated dummy `VITE_FIREBASE_*` config (Sentry disabled) and runs Playwright E2E suite
+3. **`backend`**: `build` → `lint` → `test` (40 Jest tests)
+4. **`firestore-rules`**: Runs `backend/rules-tests/firestore.rules.test.mjs` against the Firestore emulator
+5. **`deploy-web`** (only on push to `main` or `workflow_dispatch`, gated on `web` + `web-e2e`):
+   - Computes `SENTRY_RELEASE=spider@<short-sha>`
+   - Builds production web bundle and uploads hidden source maps to `elnazer/spider-web` via `@sentry/vite-plugin`
+   - Strips any residual `*.map` files (fails if any remain) and copies `index.html` → `404.html`
+   - Publishes `web/dist` to `gh-pages` as `github-actions[bot]`
+
+**Configured GitHub Actions Secrets** (names only; never store values in the repo):
+`VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`, `VITE_FIREBASE_MEASUREMENT_ID`, `VITE_SENTRY_DSN`, `SENTRY_AUTH_TOKEN` (`org:ci` scoped).
+
+### Manual Backend Deploy & Sentry Source Maps
+Backend functions and rules are tested automatically in CI, and deployed intentionally when ready:
+```bash
+cd backend && firebase deploy --only functions
+# Upload matching backend source maps to Sentry (replace <sha> with current commit):
+sentry sourcemap upload elnazer/spider-backend backend/functions/lib --no-rewrite --release spider@<sha> --wait
+```
+(Optional) Sync `web` subtree branch if needed:
 ```bash
 SPLIT_WEB=$(git subtree split --prefix=web)
 git branch -f web "$SPLIT_WEB"
-
-git worktree add /tmp/gh-pages-sync gh-pages
-find /tmp/gh-pages-sync -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
-cp -R web/dist/. /tmp/gh-pages-sync/
-cp /tmp/gh-pages-sync/index.html /tmp/gh-pages-sync/404.html
-cd /tmp/gh-pages-sync && git add -A && git commit -m "deploy(gh-pages): <summary>"
-cd - && git worktree remove /tmp/gh-pages-sync
-
-git push origin main web gh-pages
+git push origin web
 ```
+
+### Pending Optional Production Toggles
+1. **Firebase App Check**: Configure reCAPTCHA Enterprise / App Attest on Web & Mobile, then flip `enforceAppCheck: true` in `backend/functions/src/utils/callable.ts`.
+2. **Transactional Email Provider**: Wire a Resend or SendGrid API key into `backend/functions/src/services/email.adapter.ts`.
 
 ---
 
