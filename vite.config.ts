@@ -1,21 +1,42 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { sentryVitePlugin } from "@sentry/vite-plugin";
 import path from "path";
+
+const sentryAuthToken = process.env.SENTRY_AUTH_TOKEN?.trim();
 
 export default defineConfig({
   base: "./",
-  plugins: [react()],
+  plugins: [
+    react(),
+    ...(sentryAuthToken
+      ? [
+          sentryVitePlugin({
+            org: process.env.SENTRY_ORG?.trim() || "elnazer",
+            project: process.env.SENTRY_PROJECT?.trim() || "spider-web",
+            authToken: sentryAuthToken,
+            sourcemaps: {
+              filesToDeleteAfterUpload: ["./dist/**/*.map"],
+            },
+          }),
+        ]
+      : []),
+  ],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
     },
   },
   build: {
+    sourcemap: "hidden",
     rollupOptions: {
       output: {
         manualChunks(id) {
           if (id.includes("node_modules/react") || id.includes("node_modules/react-dom") || id.includes("node_modules/react-router")) {
             return "react-vendor";
+          }
+          if (id.includes("node_modules/@sentry") || id.includes("node_modules/@sentry-internal")) {
+            return "sentry";
           }
           if (id.includes("firebase/firestore") || id.includes("@firebase/firestore")) {
             return "firebase-firestore";

@@ -6,7 +6,11 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { initSentry } from "./config/sentry";
 import "./index.css";
+
+// Initialize Sentry asynchronously so the initial landing bundle stays lightweight
+void initSentry();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
