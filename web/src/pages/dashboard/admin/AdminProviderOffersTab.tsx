@@ -5,6 +5,8 @@ import { ClientProfile, ProviderProfile } from "../../../services/rfqService";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { AdminSubHeaderBar } from "../../../components/layout/AdminGlassShell";
 import { IconClose, IconFileText, IconSearch } from "../../../components/ui/Icons";
+import { PaginationBar } from "../../../components/ui/PaginationBar";
+import { usePagination } from "../../../hooks/usePagination";
 
 interface AdminProviderOffersTabProps {
   offers: ProactiveOfferRecord[];
@@ -278,6 +280,16 @@ export function AdminProviderOffersTab({
           : a.currency.localeCompare(b.currency)
       );
   }, [priceListOffers, plOrigin, plDest, plMode, plUnit, plCurrency, plProvider]);
+
+  const queuePagination = usePagination(filteredQueueOffers, {
+    initialPageSize: 12,
+    resetKey: `${typeFilter}|${statusFilter}|${modeFilter}`,
+  });
+
+  const priceListPagination = usePagination(flattenedPriceListRates, {
+    initialPageSize: 15,
+    resetKey: `${plOrigin}|${plDest}|${plMode}|${plUnit}|${plCurrency}|${plProvider}`,
+  });
 
   // ── DETAIL VIEW: Review / Client Matching / Distributed Responses ─────────
   if (selectedOffer) {
@@ -1320,7 +1332,7 @@ export function AdminProviderOffersTab({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#eef2f7]">
-                      {flattenedPriceListRates.map((row) => (
+                      {priceListPagination.pageItems.map((row) => (
                         <tr key={row.id} className="hover:bg-[#f8fafc]">
                           <td className="py-3.5 px-4 font-bold text-[#061426]">
                             {row.offer.providerCompany}
@@ -1367,6 +1379,21 @@ export function AdminProviderOffersTab({
                       ))}
                     </tbody>
                   </table>
+                  <div className="px-4 pb-3 border-t border-[#eef2f7]">
+                    <PaginationBar
+                      page={priceListPagination.page}
+                      totalPages={priceListPagination.totalPages}
+                      totalItems={priceListPagination.totalItems}
+                      pageSize={priceListPagination.pageSize}
+                      startIndex={priceListPagination.startIndex}
+                      endIndex={priceListPagination.endIndex}
+                      onPageChange={priceListPagination.setPage}
+                      onPageSizeChange={priceListPagination.setPageSize}
+                      pageSizeOptions={[15, 30, 60]}
+                      itemLabelEn="rates"
+                      itemLabelAr="سعر"
+                    />
+                  </div>
                 </div>
               )}
             </div>
@@ -1567,7 +1594,7 @@ export function AdminProviderOffersTab({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#eef2f7]">
-                    {filteredQueueOffers.map((o) => {
+                    {queuePagination.pageItems.map((o) => {
                       const isAwaiting = o.status === "pending_admin_review";
                       return (
                         <tr
@@ -1653,6 +1680,21 @@ export function AdminProviderOffersTab({
                     })}
                   </tbody>
                 </table>
+              </div>
+              <div className="px-4 pb-3 border-t border-[#eef2f7]">
+                <PaginationBar
+                  page={queuePagination.page}
+                  totalPages={queuePagination.totalPages}
+                  totalItems={queuePagination.totalItems}
+                  pageSize={queuePagination.pageSize}
+                  startIndex={queuePagination.startIndex}
+                  endIndex={queuePagination.endIndex}
+                  onPageChange={queuePagination.setPage}
+                  onPageSizeChange={queuePagination.setPageSize}
+                  pageSizeOptions={[12, 25, 50]}
+                  itemLabelEn="offers"
+                  itemLabelAr="عرض"
+                />
               </div>
             </div>
           )}

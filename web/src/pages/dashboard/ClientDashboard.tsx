@@ -61,6 +61,9 @@ export function ClientDashboard() {
     allRfqs,
     clientRfqs,
     loadingRfqs,
+    hasMoreRfqs,
+    loadingMoreRfqs,
+    loadMoreRfqs,
     notifications,
     markNotificationRead,
     markAllNotificationsRead,
@@ -240,6 +243,9 @@ export function ClientDashboard() {
                   onMarkAllNotificationsRead={markAllNotificationsRead}
                   onNewRequest={handleOpenNewRequest}
                   initialSearchQuery={initialSearchQuery}
+                  hasMoreRfqs={hasMoreRfqs}
+                  loadingMoreRfqs={loadingMoreRfqs}
+                  onLoadMoreRfqs={loadMoreRfqs}
                 />
               </Suspense>
             ))}

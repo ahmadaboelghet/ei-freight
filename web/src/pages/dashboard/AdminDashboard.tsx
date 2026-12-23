@@ -72,6 +72,17 @@ export function AdminDashboard() {
   const [locations, setLocations] = useState<MasterLocation[]>(DEFAULT_LOCATIONS);
   const [loading, setLoading] = useState(true);
 
+  // ── Firestore Pagination Windows ──
+  const [rfqLimit, setRfqLimit] = useState(100);
+  const [hasMoreRfqs, setHasMoreRfqs] = useState(false);
+  const [loadingMoreRfqs, setLoadingMoreRfqs] = useState(false);
+  const [clientLimit, setClientLimit] = useState(100);
+  const [hasMoreClients, setHasMoreClients] = useState(false);
+  const [loadingMoreClients, setLoadingMoreClients] = useState(false);
+  const [providerLimit, setProviderLimit] = useState(100);
+  const [hasMoreProviders, setHasMoreProviders] = useState(false);
+  const [loadingMoreProviders, setLoadingMoreProviders] = useState(false);
+
   // ── Workspace & Feedback State ──
   const [selectedRfq, setSelectedRfq] = useState<RfqRecord | null>(null);
   const [showAssistedModal, setShowAssistedModal] = useState(false);
@@ -104,25 +115,55 @@ export function AdminDashboard() {
   }
 
   useEffect(() => {
-    setLoading(true);
-    const unsubRfqs = subscribeToRfqs((data) => {
-      setRfqs(data);
-      setLoading(false);
-      // Keep open RFQ workspace synchronized with live snapshots
-      setSelectedRfq((prev) =>
-        prev ? data.find((r) => r.id === prev.id) || null : null
-      );
-    });
-    const unsubClients = subscribeToClients(setClients);
-    const unsubProviders = subscribeToProviders(setProviders);
+    if (rfqLimit === 100) setLoading(true);
+    const unsubRfqs = subscribeToRfqs(
+      (data) => {
+        setRfqs(data);
+        setLoading(false);
+        setLoadingMoreRfqs(false);
+        // Keep open RFQ workspace synchronized with live snapshots
+        setSelectedRfq((prev) =>
+          prev ? data.find((r) => r.id === prev.id) || null : null
+        );
+      },
+      undefined,
+      undefined,
+      rfqLimit,
+      (meta) => setHasMoreRfqs(meta.hasMore)
+    );
+    return () => unsubRfqs();
+  }, [rfqLimit]);
+
+  useEffect(() => {
+    const unsubClients = subscribeToClients(
+      (list) => {
+        setClients(list);
+        setLoadingMoreClients(false);
+      },
+      clientLimit,
+      (meta) => setHasMoreClients(meta.hasMore)
+    );
+    return () => unsubClients();
+  }, [clientLimit]);
+
+  useEffect(() => {
+    const unsubProviders = subscribeToProviders(
+      (list) => {
+        setProviders(list);
+        setLoadingMoreProviders(false);
+      },
+      providerLimit,
+      (meta) => setHasMoreProviders(meta.hasMore)
+    );
+    return () => unsubProviders();
+  }, [providerLimit]);
+
+  useEffect(() => {
     const unsubCountries = subscribeToCountries(setCountries);
     const unsubLocations = subscribeToLocations(setLocations);
     const unsubProactive = subscribeToAllProactiveOffers(setProactiveOffers);
 
     return () => {
-      unsubRfqs();
-      unsubClients();
-      unsubProviders();
       unsubCountries();
       unsubLocations();
       unsubProactive();
@@ -289,10 +330,17 @@ export function AdminDashboard() {
         <AdminRfqPipelineTab
           rfqs={rfqs}
           providers={providers}
+          loading={loading}
           onOpenRfq={setSelectedRfq}
           onOpenCreateRfq={() => {
             setAssistedInitialClientId(undefined);
             setShowAssistedModal(true);
+          }}
+          hasMore={hasMoreRfqs}
+          loadingMore={loadingMoreRfqs}
+          onLoadMore={() => {
+            setLoadingMoreRfqs(true);
+            setRfqLimit((n) => n + 100);
           }}
         />
       )}
@@ -324,6 +372,12 @@ export function AdminDashboard() {
           }
           onReviewCapabilityChange={reviewProviderCapabilityChange}
           onUpdateGeographicLimits={updateProviderGeographicLimits}
+          hasMore={hasMoreProviders}
+          loadingMore={loadingMoreProviders}
+          onLoadMore={() => {
+            setLoadingMoreProviders(true);
+            setProviderLimit((n) => n + 100);
+          }}
         />
       )}
 
@@ -339,6 +393,12 @@ export function AdminDashboard() {
           onCreateRfqForClient={(clientId) => {
             setAssistedInitialClientId(clientId);
             setShowAssistedModal(true);
+          }}
+          hasMore={hasMoreClients}
+          loadingMore={loadingMoreClients}
+          onLoadMore={() => {
+            setLoadingMoreClients(true);
+            setClientLimit((n) => n + 100);
           }}
         />
       )}

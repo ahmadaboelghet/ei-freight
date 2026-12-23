@@ -28,6 +28,8 @@ import {
 import { ClientRequestTicketCard } from "../home/ClientRequestTicketCard";
 import { LiveUpdatesPanel } from "../home/ClientHomeSidebar";
 import { mapSavedDraftToCard, SavedClientDraft } from "../shared/clientLogic";
+import { PaginationBar } from "../../../../components/ui/PaginationBar";
+import { usePagination } from "../../../../hooks/usePagination";
 
 const myRequestsAsset = (name: string) =>
   `${import.meta.env.BASE_URL}spider/my-requests/${name}`;
@@ -44,6 +46,9 @@ export interface SpiderMyRequestsViewProps {
   onNewRequest: () => void;
   initialStage?: ClientStage | "all";
   initialSearchQuery?: string;
+  hasMoreRfqs?: boolean;
+  loadingMoreRfqs?: boolean;
+  onLoadMoreRfqs?: () => void;
 }
 
 type StageFilter = "all" | ClientStage;
@@ -68,6 +73,9 @@ export function SpiderMyRequestsView({
   onNewRequest,
   initialStage = "all",
   initialSearchQuery = "",
+  hasMoreRfqs = false,
+  loadingMoreRfqs = false,
+  onLoadMoreRfqs,
 }: SpiderMyRequestsViewProps) {
   const { isArabic, t } = useLanguage();
 
@@ -218,6 +226,11 @@ export function SpiderMyRequestsView({
     needsActionOnly,
     searchQuery,
   ]);
+
+  const pagination = usePagination(filteredRequests, {
+    initialPageSize: 10,
+    resetKey: `${activeStage}|${modeFilter}|${statusFilter}|${needsActionOnly}|${searchQuery}`,
+  });
 
   const hasActiveFilters =
     searchQuery.trim().length > 0 ||
@@ -1005,7 +1018,7 @@ export function SpiderMyRequestsView({
                     : "flex flex-col gap-[12px] w-full"
                 }
               >
-                {filteredRequests.map((item) => (
+                {pagination.pageItems.map((item) => (
                   <ClientRequestTicketCard
                     key={item.id}
                     item={item}
@@ -1014,6 +1027,22 @@ export function SpiderMyRequestsView({
                   />
                 ))}
               </div>
+              <PaginationBar
+                page={pagination.page}
+                totalPages={pagination.totalPages}
+                totalItems={pagination.totalItems}
+                pageSize={pagination.pageSize}
+                startIndex={pagination.startIndex}
+                endIndex={pagination.endIndex}
+                onPageChange={pagination.setPage}
+                onPageSizeChange={pagination.setPageSize}
+                pageSizeOptions={[10, 20, 50]}
+                itemLabelEn="requests"
+                itemLabelAr="طلب"
+                hasMore={hasMoreRfqs}
+                loadingMore={loadingMoreRfqs}
+                onLoadMore={onLoadMoreRfqs}
+              />
             </div>
           )}
         </div>

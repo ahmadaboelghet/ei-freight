@@ -5,6 +5,8 @@ import { ClientProfile } from "../../../services/rfqService";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { AdminSubHeaderBar } from "../../../components/layout/AdminGlassShell";
 import { formatAdminStageReference } from "./AdminCommandCenterTab";
+import { PaginationBar } from "../../../components/ui/PaginationBar";
+import { usePagination } from "../../../hooks/usePagination";
 
 interface AdminClientsTabProps {
   clients: ClientProfile[];
@@ -16,6 +18,9 @@ interface AdminClientsTabProps {
   ) => Promise<void>;
   onOpenRfq: (rfq: RfqRecord) => void;
   onCreateRfqForClient: (clientId?: string) => void;
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
 }
 
 export function AdminClientsTab({
@@ -25,11 +30,15 @@ export function AdminClientsTab({
   onUpdateAllowance,
   onOpenRfq,
   onCreateRfqForClient,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
 }: AdminClientsTabProps) {
   const [, setSearchParams] = useSearchParams();
   const { lang, t } = useLanguage();
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const pagination = usePagination(clients, { initialPageSize: 12 });
 
   // Override modal state (Figma 1410:27593)
   const [showOverrideModal, setShowOverrideModal] = useState(false);
@@ -645,7 +654,7 @@ export function AdminClientsTab({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#eef2f7]">
-                {clients.map((c) => (
+                {pagination.pageItems.map((c) => (
                   <tr
                     key={c.id}
                     onClick={() => setSelectedClientId(c.id)}
@@ -692,6 +701,24 @@ export function AdminClientsTab({
                 ))}
               </tbody>
             </table>
+          </div>
+          <div className="px-6 pb-4">
+            <PaginationBar
+              page={pagination.page}
+              totalPages={pagination.totalPages}
+              totalItems={pagination.totalItems}
+              pageSize={pagination.pageSize}
+              startIndex={pagination.startIndex}
+              endIndex={pagination.endIndex}
+              onPageChange={pagination.setPage}
+              onPageSizeChange={pagination.setPageSize}
+              pageSizeOptions={[12, 25, 50]}
+              itemLabelEn="clients"
+              itemLabelAr="عميل"
+              hasMore={hasMore}
+              loadingMore={loadingMore}
+              onLoadMore={onLoadMore}
+            />
           </div>
         </div>
       </div>
