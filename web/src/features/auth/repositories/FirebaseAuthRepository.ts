@@ -41,6 +41,15 @@ function sanitizeFileName(name: string): string {
   return name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120);
 }
 
+function toDemoUid(email: string): string {
+  const slug = email
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  return slug ? `demo-${slug}` : `demo-${Date.now()}`;
+}
+
 function isUnconfiguredOrOfflineError(err: unknown): boolean {
   const code = (err as { code?: string })?.code || "";
   return (
@@ -127,7 +136,7 @@ export class FirebaseAuthRepository implements IAuthRepository {
       if (isUnconfiguredOrOfflineError(err)) {
         const emailLower = credentials.email.trim().toLowerCase();
         return {
-          uid: `demo-${Date.now()}`,
+          uid: toDemoUid(emailLower),
           email: emailLower,
           role: emailLower.includes("provider") ? "provider" : "client",
           displayName: emailLower.split("@")[0].replace(/[._-]/g, " "),
@@ -315,7 +324,7 @@ export class FirebaseAuthRepository implements IAuthRepository {
     } catch (err: unknown) {
       if (isUnconfiguredOrOfflineError(err)) {
         return {
-          uid: `demo-${Date.now()}`,
+          uid: toDemoUid(email),
           email,
           role: payload.role,
           displayName,

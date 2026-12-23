@@ -11,7 +11,13 @@ module.exports = {
     ecmaFeatures: { jsx: true },
   },
   plugins: ["@typescript-eslint", "react-hooks", "react-refresh"],
-  ignorePatterns: ["dist/**", "node_modules/**"],
+  ignorePatterns: ["dist/**", "node_modules/**", "playwright-report/**", "test-results/**"],
+  overrides: [
+    {
+      files: ["playwright.config.ts", "e2e/**/*.ts"],
+      env: { node: true, browser: true },
+    },
+  ],
   rules: {
     "no-debugger": "error",
     "no-dupe-keys": "error",

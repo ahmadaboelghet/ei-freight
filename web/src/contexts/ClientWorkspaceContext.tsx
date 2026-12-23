@@ -65,15 +65,15 @@ export function ClientWorkspaceProvider({ children }: { children: ReactNode }) {
     loadClientDrafts(user?.uid)
   );
 
-  // Single shared RFQs subscription
+  // Single shared RFQs subscription (routes !auth.currentUser to in-memory demoStore)
   useEffect(() => {
-    if (!firebaseUser || !user?.uid) {
+    if (!user?.uid) {
       setAllRfqs([]);
       setLoadingRfqs(false);
       return;
     }
 
-    setLoadingRfqs(true);
+    setLoadingRfqs(Boolean(firebaseUser));
     const unsub = subscribeToRfqs(
       (data) => {
         setAllRfqs(data);

@@ -282,11 +282,12 @@ export function SpiderRequestDetailView({
     setSubmittingOffer(true);
     try {
       const targetRfqId = liveRfq?.id || rfqId;
-      await selectClientOfferApi(targetRfqId, offer.id).catch(async () => {
-        if (onAwardQuote && liveRfq) {
-          await onAwardQuote(liveRfq.id, offer.id);
-        }
-      });
+      const res = await selectClientOfferApi(targetRfqId, offer.id).catch(
+        () => ({ persistedToCloud: false })
+      );
+      if (!res.persistedToCloud && onAwardQuote && liveRfq) {
+        await onAwardQuote(liveRfq.id, offer.id);
+      }
       setSelectedOfferId(offer.id);
       setLifecycle("approved");
       setConfirmOffer(null);
