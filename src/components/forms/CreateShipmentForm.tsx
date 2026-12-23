@@ -509,9 +509,9 @@ export function CreateShipmentForm({ isModal, onClose, onSuccess }: CreateShipme
           <RfqModeSection
             mode={activeMode}
             onSelectMode={handleSelectMode}
-            seaSubtype={specific.shipmentType as any}
+            seaSubtype={specific.shipmentType as "fcl" | "lcl" | undefined}
             onSelectSeaSubtype={handleSelectSeaSubtype}
-            roadSubtype={specific.shipmentType as any}
+            roadSubtype={specific.shipmentType as "ftl" | "ltl" | undefined}
             onSelectRoadSubtype={handleSelectRoadSubtype}
           />
 

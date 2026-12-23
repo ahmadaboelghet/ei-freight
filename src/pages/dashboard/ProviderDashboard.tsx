@@ -405,7 +405,7 @@ export function ProviderDashboard() {
           myQuotes: providerQuotes.map(mapQuote),
         };
       });
-  }, [rawRfqs, providerCompany, currentProviderId, isSilkRoute, isBlueWave, t]);
+  }, [rawRfqs, providerCompany, currentProviderId, isRealAccount, isSilkRoute, isBlueWave, t]);
 
   // Showcase fallback items ONLY for Demo Mode (!firebaseUser) when no RFQs exist
   const displayRfqs: ProviderMatchedRfq[] = useMemo(() => {

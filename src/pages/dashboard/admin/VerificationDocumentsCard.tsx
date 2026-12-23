@@ -16,7 +16,7 @@ import {
 interface VerificationDocumentsCardProps {
   role: "client" | "provider";
   accountId: string;
-  documents?: Record<string, any>;
+  documents?: Record<string, unknown>;
   verificationDocs?: VerificationDocRecord[];
   titleEn?: string;
   titleAr?: string;

@@ -58,7 +58,7 @@ export function RfqModeSection({
             <button
               key={m.id}
               type="button"
-              onClick={() => onSelectMode(m.id as any)}
+              onClick={() => onSelectMode(m.id as "sea" | "air" | "road" | "multimodal")}
               className={`p-3.5 rounded-2xl border-2 text-start transition flex flex-col justify-between h-24 cursor-pointer ${
                 isSelected
                   ? "border-blue-600 bg-blue-50/50 text-blue-900 shadow-sm"

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { MasterCountry, MasterLocation } from "../../../services/rfqService";
 import { useLanguage } from "../../../contexts/LanguageContext";
@@ -65,10 +65,13 @@ export function AdminLocationsTab({
     [locations]
   );
 
-  const countryLabel = (countryId: string) => {
-    const c = countries.find((x) => x.id === countryId);
-    return c ? (lang === "ar" ? c.nameAr : c.nameEn) : countryId || "—";
-  };
+  const countryLabel = useCallback(
+    (countryId: string) => {
+      const c = countries.find((x) => x.id === countryId);
+      return c ? (lang === "ar" ? c.nameAr : c.nameEn) : countryId || "—";
+    },
+    [countries, lang]
+  );
 
   const filteredLocations = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -93,8 +96,7 @@ export function AdminLocationsTab({
     countryFilter,
     typeFilter,
     statusFilter,
-    countries,
-    lang,
+    countryLabel,
   ]);
 
   const openAddLocation = () => {

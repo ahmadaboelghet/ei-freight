@@ -165,18 +165,22 @@ export function AdminRegistrationsTab({
       } else {
         await onApproveProvider(activeReview.data.id);
       }
-      setSelectedRef((prev) =>
-        prev
-          ? {
-              ...prev,
-              fallback: {
-                ...activeReview.data,
-                status: "approved",
-                reviewedAt: nowIso,
-              } as any,
-            }
-          : null
-      );
+      setSelectedRef((prev) => {
+        if (!prev) return null;
+        if (prev.kind === "client" && activeReview.kind === "client") {
+          return {
+            ...prev,
+            fallback: { ...activeReview.data, status: "approved", reviewedAt: nowIso },
+          };
+        }
+        if (prev.kind === "provider" && activeReview.kind === "provider") {
+          return {
+            ...prev,
+            fallback: { ...activeReview.data, status: "approved", reviewedAt: nowIso },
+          };
+        }
+        return prev;
+      });
       setJustApprovedInfo({ id: activeReview.data.id, atIso: nowIso });
       showToast(t("Account approved.", "تم اعتماد الحساب."));
     } finally {

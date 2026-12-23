@@ -315,7 +315,7 @@ export function AppLayout({ children }: AppLayoutProps) {
                 ? currentTab === item.id || isOpportunityTab
                 : location.pathname === item.path;
 
-            const IconComp = item.icon as any;
+            const IconComp = item.icon as React.ComponentType<{ size?: number; className?: string }>;
 
             return (
               <Link

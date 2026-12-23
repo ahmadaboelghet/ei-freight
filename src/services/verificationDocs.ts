@@ -124,7 +124,7 @@ function isHttpUrl(url?: string): url is string {
  */
 export function extractAccountVerificationDocs(
   account: {
-    documents?: Record<string, any>;
+    documents?: Record<string, unknown>;
     verificationDocs?: VerificationDocRecord[];
   },
   role: "client" | "provider"
@@ -157,7 +157,7 @@ export function extractAccountVerificationDocs(
 
     for (const [rawKey, rawVal] of entries) {
       if (!rawVal || typeof rawVal !== "object") continue;
-      const entry = rawVal as Record<string, any>;
+      const entry = rawVal as Record<string, unknown>;
       const fileName =
         typeof entry.fileName === "string" ? entry.fileName.trim() : "";
       const storagePath =

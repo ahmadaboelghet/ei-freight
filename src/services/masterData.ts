@@ -46,7 +46,7 @@ export interface ClientProfile {
   rejectionReason?: string;
   assistedUsed?: number;
   assistedLimit?: number;
-  documents?: Record<string, any>;
+  documents?: Record<string, unknown>;
   verificationDocs?: VerificationDocRecord[];
 }
 
@@ -70,10 +70,10 @@ export interface ProviderProfile {
   reviewedBy?: string;
   reviewedAt?: string;
   rejectionReason?: string;
-  capabilities?: Record<string, any>;
+  capabilities?: Record<string, unknown>;
   capabilitiesPendingApproval?: boolean;
   adminLimitedCountries?: string[];
-  documents?: Record<string, any>;
+  documents?: Record<string, unknown>;
   verificationDocs?: VerificationDocRecord[];
 }
 

@@ -104,13 +104,13 @@ export function ProviderCapabilitiesTab({
         if (!active) return;
 
         const userData = userSnap?.exists()
-          ? (userSnap.data() as Record<string, any>)
+          ? (userSnap.data() as Record<string, unknown>)
           : {};
         const provData = provSnap?.exists()
-          ? (provSnap.data() as Record<string, any>)
+          ? (provSnap.data() as Record<string, unknown>)
           : {};
-        const data = { ...userData, ...provData };
-        const caps = (data.capabilities as Record<string, any>) || data;
+        const data: Record<string, unknown> = { ...userData, ...provData };
+        const caps = (data.capabilities as Record<string, unknown>) || data;
 
         if (typeof caps.scopeImport === "boolean") {
           setScopeImport(caps.scopeImport);
@@ -182,7 +182,7 @@ export function ProviderCapabilitiesTab({
             company_profile: { en: "Company profile", ar: "ملف الشركة" },
           };
           const mappedDocs: VerificationDoc[] = Object.entries(
-            data.documents as Record<string, any>
+            data.documents as Record<string, Record<string, unknown>>
           )
             .filter(([, v]) => v && typeof v === "object" && v.fileName)
             .map(([k, v]) => {

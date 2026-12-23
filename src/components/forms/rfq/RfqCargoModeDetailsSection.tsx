@@ -544,7 +544,11 @@ export function RfqCargoModeDetailsSection({
                 <button
                   key={p.id}
                   type="button"
-                  onClick={() => onChangeSpecific({ fclServicePreference: p.id as any })}
+                  onClick={() =>
+                    onChangeSpecific({
+                      fclServicePreference: p.id as "both" | "liner" | "nvocc",
+                    })
+                  }
                   className={`px-3 py-2 rounded-xl border text-xs font-bold transition ${
                     specific.fclServicePreference === p.id
                       ? "border-blue-600 bg-blue-50 text-blue-900"
@@ -955,7 +959,11 @@ export function RfqCargoModeDetailsSection({
               <button
                 key={opt.id}
                 type="button"
-                onClick={() => onChangeCommon({ routingPreference: opt.id as any })}
+                onClick={() =>
+                  onChangeCommon({
+                    routingPreference: opt.id as "both" | "direct" | "transit",
+                  })
+                }
                 className={`px-3 py-2 rounded-xl border text-xs font-bold transition ${
                   (common.routingPreference || "both") === opt.id
                     ? "border-blue-600 bg-white text-blue-900 shadow-2xs font-extrabold"
