@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
   web:
@@ -102,3 +103,74 @@ jobs:
         run: |
           firebase emulators:exec --project demo-ei-freight --only firestore \
             "node rules-tests/firestore.rules.test.mjs"
+
+  deploy-web:
+    name: Deploy Web (Sentry Source Maps + GitHub Pages)
+    needs: [web, web-e2e]
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: deploy-gh-pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+      - name: Compute release tag
+        run: |
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          echo "SENTRY_RELEASE=spider@${SHORT_SHA}" >> "$GITHUB_ENV"
+      - name: Build production web bundle & upload Sentry source maps
+        working-directory: web
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_MEASUREMENT_ID: ${{ secrets.VITE_FIREBASE_MEASUREMENT_ID }}
+          VITE_USE_EMULATORS: "false"
+          VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
+          VITE_SENTRY_ENVIRONMENT: "production"
+          VITE_SENTRY_RELEASE: ${{ env.SENTRY_RELEASE }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: "elnazer"
+          SENTRY_PROJECT: "spider-web"
+        run: npm run build
+      - name: Strip residual source maps & create SPA 404 fallback
+        run: |
+          find web/dist -name '*.map' -delete
+          if [ -n "$(find web/dist -name '*.map')" ]; then
+            echo "ERROR: Source maps still present in web/dist!"
+            exit 1
+          fi
+          cp web/dist/index.html web/dist/404.html
+      - name: Publish web/dist to gh-pages branch
+        run: |
+          git fetch origin gh-pages:gh-pages
+          git worktree add /tmp/gh-pages-deploy gh-pages
+          find /tmp/gh-pages-deploy -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
+          cp -R web/dist/. /tmp/gh-pages-deploy/
+          cd /tmp/gh-pages-deploy
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to publish to gh-pages."
+          else
+            git commit -m "deploy(gh-pages): auto-deploy ${SENTRY_RELEASE}"
+            git push origin gh-pages
+          fi
+          cd "$GITHUB_WORKSPACE"
+          git worktree remove /tmp/gh-pages-deploy

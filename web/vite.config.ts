@@ -15,6 +15,9 @@ export default defineConfig({
             org: process.env.SENTRY_ORG?.trim() || "elnazer",
             project: process.env.SENTRY_PROJECT?.trim() || "spider-web",
             authToken: sentryAuthToken,
+            release: {
+              name: process.env.VITE_SENTRY_RELEASE?.trim() || undefined,
+            },
             sourcemaps: {
               filesToDeleteAfterUpload: ["./dist/**/*.map"],
             },
