@@ -15,6 +15,8 @@ import {
 } from "../../types/domain";
 import {
   ClientProfile,
+  INITIAL_CLIENTS,
+  INITIAL_PROVIDERS,
   ProviderProfile,
 } from "../masterData";
 import type { PlatformNotification } from "../notificationService";
@@ -23,8 +25,8 @@ type Listener = () => void;
 
 class InMemoryDemoStore {
   private rfqs: RfqRecord[] = [];
-  private clients: ClientProfile[] = [];
-  private providers: ProviderProfile[] = [];
+  private clients: ClientProfile[] = INITIAL_CLIENTS.map((c) => ({ ...c }));
+  private providers: ProviderProfile[] = INITIAL_PROVIDERS.map((p) => ({ ...p }));
   private proactiveOffers: ProactiveOfferRecord[] = [];
   private notifications: PlatformNotification[] = [];
 

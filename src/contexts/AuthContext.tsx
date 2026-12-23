@@ -268,9 +268,25 @@ export function AuthProvider({ children }: AuthProviderProps) {
         }
       })
       .catch(() => {});
+    const email = demo.email || "demo@eifreight.demo";
+    const emailSlug = email
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+    const hasExplicitDemoId =
+      typeof demo.uid === "string" &&
+      demo.uid.startsWith("demo-") &&
+      !/^demo-\d+$/.test(demo.uid);
+    const resolvedUid = hasExplicitDemoId
+      ? (demo.uid as string)
+      : emailSlug
+      ? `demo-${emailSlug}`
+      : demo.uid?.startsWith("demo-")
+      ? demo.uid
+      : `demo-${demo.uid || Date.now()}`;
     const mock: AppUser = {
-      uid: demo.uid?.startsWith("demo-") ? demo.uid : `demo-${demo.uid || Date.now()}`,
-      email: demo.email || "demo@eifreight.demo",
+      uid: resolvedUid,
+      email,
       displayName: demo.displayName || "Demo User",
       role: demo.role || "client",
       status: demo.status || "approved",

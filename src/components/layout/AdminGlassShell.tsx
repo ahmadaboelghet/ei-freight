@@ -364,6 +364,7 @@ export function AdminGlassTopHeader() {
             <button
               type="button"
               onClick={() => setShowAccount((v) => !v)}
+              aria-label={t("Account menu", "قائمة الحساب")}
               className="w-9 h-9 rounded-full bg-[#3f9beb] text-[#061426] text-[12px] font-extrabold flex items-center justify-center shadow-sm hover:opacity-95 transition-opacity cursor-pointer"
             >
               {initials}
@@ -385,7 +386,7 @@ export function AdminGlassTopHeader() {
                     <p className="px-4 py-1 text-[10px] font-bold uppercase tracking-wider text-[#94a3b8]">
                       {t("Switch workspace", "تبديل الحساب")}
                     </p>
-                    {DEMO_ACCOUNTS.slice(0, 4).map((acc) => (
+                    {DEMO_ACCOUNTS.map((acc) => (
                       <button
                         key={acc.email}
                         type="button"
