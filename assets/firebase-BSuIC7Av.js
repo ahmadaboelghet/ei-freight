@@ -1,1 +1,4 @@
+;!function(){try{var e="undefined"!=typeof window?window:"undefined"!=typeof global?global:"undefined"!=typeof globalThis?globalThis:"undefined"!=typeof self?self:{},n=(new e.Error).stack;n&&(e._sentryDebugIds=e._sentryDebugIds||{},e._sentryDebugIds[n]="0d0b82f0-054a-489d-8d49-322b4fd5d4ac",e._sentryDebugIdIdentifier="sentry-dbid-0d0b82f0-054a-489d-8d49-322b4fd5d4ac")}catch(e){}}();
 import{g as e,a as r}from"./firebase-extras-DqW9LDNs.js";import{initializeFirestore as o,persistentLocalCache as a,persistentMultipleTabManager as i,getFirestore as s}from"./firebase-firestore-Cl5PBd98.js";import{app as t}from"./firebaseApp-Z2KzNkfF.js";import{auth as b}from"./firebaseApp-Z2KzNkfF.js";import"./firebase-core-DPRC9GJ9.js";function n(){try{return o(t,{localCache:a({tabManager:i()})})}catch{return s(t)}}const m=e(t,"europe-west1"),f=n(),l=r(t);export{t as app,b as auth,f as db,t as default,m as functions,l as storage};
+
+//# debugId=0d0b82f0-054a-489d-8d49-322b4fd5d4ac
