@@ -10,6 +10,8 @@ web/node_modules/
 web/dist/
 web/.env.local
 web/.env.*.local
+web/.env.sentry-build-plugin
+.sentryclirc
 web/npm-debug.log*
 web/playwright-report/
 web/test-results/
@@ -21,6 +23,9 @@ backend/functions/lib/
 backend/*.log
 backend/node_modules/
 backend/.env.local
+backend/functions/.env
+backend/functions/.env.*
+!backend/functions/.env.example
 
 # Mobile (Flutter)
 mobile/.dart_tool/

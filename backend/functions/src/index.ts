@@ -5,6 +5,7 @@
  *              Import only from controllers — never import services directly.
  */
 
+import "./instrument";
 import { initializeApp } from "firebase-admin/app";
 
 // Initialize Firebase Admin SDK once at cold start
