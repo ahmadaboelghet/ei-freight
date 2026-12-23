@@ -1,4 +1,0 @@
-;!function(){try{var e="undefined"!=typeof window?window:"undefined"!=typeof global?global:"undefined"!=typeof globalThis?globalThis:"undefined"!=typeof self?self:{},n=(new e.Error).stack;n&&(e._sentryDebugIds=e._sentryDebugIds||{},e._sentryDebugIds[n]="c6bf13fb-4511-45b9-8e75-a059e6daaa82",e._sentryDebugIdIdentifier="sentry-dbid-c6bf13fb-4511-45b9-8e75-a059e6daaa82")}catch(e){}}();
-import{l as s,m as a,n as i,o as r,p as n,q as t,s as o}from"./firebase-core-DPRC9GJ9.js";const c={apiKey:"AIzaSyB8duZvj8v-4hK2dj4bh9Q50wm0OV-tMRA",authDomain:"ei-freight.firebaseapp.com",projectId:"ei-freight",storageBucket:"ei-freight.firebasestorage.app",messagingSenderId:"870302331129",appId:"1:870302331129:web:f0d451e67438bdf0397228"},p=t().length===0?o(c):t()[0];function h(e){try{return s(e,{persistence:[a,i,r]})}catch{return n(e)}}const f=h(p);export{p as app,f as auth,p as default};
-
-//# debugId=c6bf13fb-4511-45b9-8e75-a059e6daaa82
