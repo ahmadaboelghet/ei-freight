@@ -18,6 +18,8 @@ web/test-results/
 web/blob-report/
 
 # Backend (Firebase)
+backend/.firebase/
+.firebase/
 backend/functions/node_modules/
 backend/functions/lib/
 backend/*.log

@@ -105,7 +105,7 @@ jobs:
             "node rules-tests/firestore.rules.test.mjs"
 
   deploy-web:
-    name: Deploy Web (Sentry Source Maps + GitHub Pages)
+    name: Deploy Web (Sentry Source Maps + GitHub Pages + Firebase Hosting)
     needs: [web, web-e2e]
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -174,3 +174,22 @@ jobs:
           fi
           cd "$GITHUB_WORKSPACE"
           git worktree remove /tmp/gh-pages-deploy
+      - name: Check Firebase Hosting service account secret
+        id: firebase-sa
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_EI_FREIGHT }}
+        run: |
+          if [ -n "$FIREBASE_SA" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::FIREBASE_SERVICE_ACCOUNT_EI_FREIGHT secret is not set; skipping Firebase Hosting deploy."
+          fi
+      - name: Deploy web/dist to Firebase Hosting
+        if: steps.firebase-sa.outputs.configured == 'true'
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_EI_FREIGHT }}
+          channelId: live
+          projectId: ei-freight
