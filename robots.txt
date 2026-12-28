@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /dashboard
+Disallow: /shipments/
+
+Sitemap: https://spidership.net/sitemap.xml
