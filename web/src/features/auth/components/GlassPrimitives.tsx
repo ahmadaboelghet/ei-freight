@@ -9,7 +9,7 @@
  *              - GlassDocumentRow (1211:2963 / 1212:3039)
  */
 
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useId } from "react";
 import { UploadedDocumentMeta } from "../domain/auth.types";
 
 /* ── Glass Modal Surface (Exact Figma 1096:1834 Clear Glass) ── */
@@ -96,6 +96,7 @@ export function GlassField({
   autoComplete,
   dir,
 }: GlassFieldProps) {
+  const fieldId = useId();
   const [focused, setFocused] = useState(false);
   const [showPwd, setShowPwd] = useState(false);
 
@@ -110,7 +111,10 @@ export function GlassField({
 
   return (
     <div className="flex flex-col gap-[6px] w-full">
-      <label className="text-[13px] font-semibold text-white/[0.92] leading-snug">
+      <label
+        htmlFor={fieldId}
+        className="text-[13px] font-semibold text-white/[0.92] leading-snug"
+      >
         {label}
         {required && <span className="text-[#9cc2ff] ms-0.5">*</span>}
       </label>
@@ -124,6 +128,7 @@ export function GlassField({
         }}
       >
         <input
+          id={fieldId}
           type={resolvedType}
           value={value}
           onChange={(e) => onChange(e.target.value)}

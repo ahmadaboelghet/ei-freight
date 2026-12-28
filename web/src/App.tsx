@@ -4,8 +4,8 @@
  *              so the public Landing Page loads fast without downloading Dashboard or RFQ chunks.
  */
 
-import React, { Suspense, lazy } from "react";
-import { HashRouter, Routes, Route, Navigate } from "react-router-dom";
+import React, { Suspense, lazy, useEffect } from "react";
+import { HashRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { AuthProvider } from "./contexts/AuthContext";
 import { LanguageProvider } from "./contexts/LanguageContext";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
@@ -27,6 +27,14 @@ const NewShipmentPage = lazy(() =>
   }))
 );
 
+function ScrollToTop() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+  return null;
+}
+
 function RouteLoader() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#061429]">
@@ -41,6 +49,7 @@ export default function App() {
       <LanguageProvider>
         <AuthProvider>
           <HashRouter>
+            <ScrollToTop />
             <Suspense fallback={<RouteLoader />}>
               <Routes>
               {/* Public routes */}
