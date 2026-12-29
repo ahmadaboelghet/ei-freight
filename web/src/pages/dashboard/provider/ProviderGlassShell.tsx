@@ -12,6 +12,7 @@ import { useAuth } from "../../../contexts/AuthContext";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { DEMO_ACCOUNTS } from "../../auth/LoginPage";
 import { providerRfqAsset, providerDeskAsset } from "./providerRfqAssets";
+import { SpiderBrandLogo } from "../../../components/ui/SpiderBrandLogo";
 import {
   useRoleNotifications,
   formatNotificationRelativeTime,
@@ -161,19 +162,11 @@ export function ProviderGlassTopHeader({
         {/* Brand / Logo — always "Spider" */}
         <button
           type="button"
+          aria-label={t("Spider home", "الصفحة الرئيسية لـ Spider")}
           onClick={() => handleNav("opportunities")}
-          className="flex items-center gap-[10px] shrink-0 cursor-pointer focus:outline-none"
+          className="flex items-center shrink-0 cursor-pointer focus:outline-none"
         >
-          <img
-            src={providerRfqAsset("logo-mark.svg")}
-            alt="Spider"
-            width={28}
-            height={28}
-            className="w-[28px] h-[28px] shrink-0"
-          />
-          <span className="font-['Inter',system-ui,sans-serif] font-semibold text-[16px] text-white leading-none">
-            Spider
-          </span>
+          <SpiderBrandLogo variant="reverse" height={28} responsiveIcon />
         </button>
 
         {/* Main Navigation (Desktop >= lg) */}
@@ -474,17 +467,8 @@ export function ProviderGlassFooter() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 lg:gap-10">
           {/* Column 1: About Spider */}
           <div className="flex flex-col gap-[16px] items-start">
-            <div className="flex items-center gap-[10px]">
-              <img
-                src={providerRfqAsset("logo-mark.svg")}
-                alt="Spider"
-                width={28}
-                height={28}
-                className="w-[28px] h-[28px]"
-              />
-              <span className="font-['Inter',system-ui,sans-serif] font-semibold text-[16px] text-white">
-                Spider
-              </span>
+            <div className="flex items-center">
+              <SpiderBrandLogo variant="reverse" height={30} />
             </div>
             <p className="text-[14px] font-medium leading-[22px] text-[#a9bad2] max-w-[360px]">
               {t(

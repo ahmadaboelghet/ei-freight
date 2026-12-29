@@ -788,13 +788,11 @@ export function ProviderRfqDetailOfferComposer({
       : providerRfqAsset("photo-sea.jpg");
 
   const modeShort =
-    rfq.mode === "sea"
-      ? t("Sea", "بحري")
-      : rfq.mode === "air"
+    rfq.mode === "air"
       ? t("Air", "جوي")
       : rfq.mode === "road"
       ? t("Road", "بري")
-      : t("Multimodal", "متعدد الوسائط");
+      : t("Sea", "بحري");
 
   const subtypeLabel =
     rfq.shipmentType ||

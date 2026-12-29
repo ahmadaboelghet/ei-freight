@@ -331,8 +331,8 @@ export function ClientDashboard() {
                   </div>
                   <span className="text-[11px] text-slate-400 mt-1 block">
                     {t(
-                      "Executed outside platform via EI Freight",
-                      "تُستكمل خارج المنصة عبر EI Freight"
+                      "Executed outside platform via Spider",
+                      "تُستكمل خارج المنصة عبر Spider"
                     )}
                   </span>
                 </div>
@@ -380,12 +380,12 @@ export function ClientDashboard() {
                 )}
               </div>
 
-              {/* Saved with EI Freight */}
+              {/* Saved with Spider */}
               <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-4">
                 <div className="flex items-center justify-between flex-wrap gap-3">
                   <div>
                     <h3 className="text-base font-extrabold text-slate-900">
-                      {t("Saved with EI Freight", "وفرت مع EI Freight")}
+                      {t("Saved with Spider", "وفرت مع Spider")}
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5">
                       {t(

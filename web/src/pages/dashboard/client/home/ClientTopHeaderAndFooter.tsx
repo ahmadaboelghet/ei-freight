@@ -10,6 +10,7 @@ import { useAuth } from "../../../../contexts/AuthContext";
 import { useLanguage } from "../../../../contexts/LanguageContext";
 import { DEMO_ACCOUNTS } from "../../../auth/LoginPage";
 import { clientHomeAsset, ClientLiveNotification } from "./clientHome.types";
+import { SpiderBrandLogo } from "../../../../components/ui/SpiderBrandLogo";
 import { prefetchClientTab } from "../../../../utils/prefetch";
 
 interface SpiderClientTopHeaderProps {
@@ -125,22 +126,14 @@ export function SpiderClientTopHeader({
         {/* Brand Logo — always "Spider" per Figma Brand/Logo spec */}
         <button
           type="button"
+          aria-label={t("Spider home", "الصفحة الرئيسية لـ Spider")}
           onClick={() => {
             setMobileNavOpen(false);
             navigate("/dashboard?tab=dashboard");
           }}
-          className="flex items-center gap-[10px] shrink-0 cursor-pointer focus:outline-none"
+          className="flex items-center shrink-0 cursor-pointer focus:outline-none"
         >
-          <img
-            src={clientHomeAsset("logo-mark-slot-temporary-placeholder.svg")}
-            alt="Spider"
-            width={28}
-            height={28}
-            className="w-[28px] h-[28px] shrink-0"
-          />
-          <span className="font-['Plus_Jakarta_Sans',system-ui,sans-serif] font-semibold text-[16px] text-white leading-none">
-            Spider
-          </span>
+          <SpiderBrandLogo variant="reverse" height={28} responsiveIcon />
         </button>
 
         {/* Main Navigation (Desktop & Tablet >= md) */}
@@ -443,17 +436,8 @@ export function SpiderClientFooter() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-10 items-start">
           {/* Column 1: Brand + About */}
           <div className="lg:col-span-5 flex flex-col gap-[16px] items-start">
-            <div className="flex items-center gap-[10px]">
-              <img
-                src={clientHomeAsset("logo-mark-slot-temporary-placeholder.svg")}
-                alt="Spider"
-                width={28}
-                height={28}
-                className="w-[28px] h-[28px]"
-              />
-              <span className="font-['Plus_Jakarta_Sans',system-ui,sans-serif] font-semibold text-[16px] text-white">
-                Spider
-              </span>
+            <div className="flex items-center">
+              <SpiderBrandLogo variant="reverse" height={30} />
             </div>
             <p className="text-[14px] font-medium leading-[22px] text-[#a9bad2] max-w-[380px]">
               {t(
@@ -479,6 +463,7 @@ export function SpiderClientFooter() {
             {[
               { tab: "dashboard", en: "Home", ar: "الرئيسية" },
               { tab: "requests", en: "My orders", ar: "طلباتي" },
+              { tab: "offers", en: "Offers for you", ar: "عروض لك" },
               { tab: "analytics", en: "Insights", ar: "الإحصائيات" },
               { tab: "account", en: "Account", ar: "الحساب" },
             ].map((lnk) => (

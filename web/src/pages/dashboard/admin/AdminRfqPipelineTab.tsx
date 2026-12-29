@@ -255,10 +255,9 @@ export function AdminRfqPipelineTab({
   };
 
   const formatMode = (mode: ShipmentMode) => {
-    if (mode === "sea") return t("Sea", "بحري");
     if (mode === "air") return t("Air", "جوي");
     if (mode === "road") return t("Road", "بري");
-    return t("Multimodal", "متعدد الوسائط");
+    return t("Sea", "بحري");
   };
 
   const formatDate = (iso?: string) => {

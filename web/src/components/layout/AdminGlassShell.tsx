@@ -14,8 +14,7 @@ import {
 } from "../../services/rfqService";
 import { DEMO_ACCOUNTS } from "../../pages/auth/LoginPage";
 import { IconBell, IconLogout } from "../ui/Icons";
-
-const LOGO_URL = `${import.meta.env.BASE_URL}spider/logo-mark.svg`;
+import { SpiderBrandLogo } from "../ui/SpiderBrandLogo";
 
 export interface BreadcrumbSegment {
   label: string;
@@ -240,19 +239,11 @@ export function AdminGlassTopHeader() {
         <div className="flex items-center gap-7 min-w-0">
           <button
             type="button"
+            aria-label={t("Spider home", "الصفحة الرئيسية لـ Spider")}
             onClick={() => handleTabSelect("dashboard")}
-            className="flex items-center gap-2.5 shrink-0 cursor-pointer"
+            className="flex items-center shrink-0 cursor-pointer"
           >
-            <span className="w-8 h-8 rounded-[8px] bg-[#1a3353] border border-white/10 flex items-center justify-center">
-              <img
-                src={LOGO_URL}
-                alt="Spider"
-                className="w-4 h-4 brightness-0 invert opacity-90"
-              />
-            </span>
-            <span className="text-[16px] font-bold tracking-tight text-white">
-              Spider
-            </span>
+            <SpiderBrandLogo variant="reverse" height={28} responsiveIcon />
           </button>
 
           <nav className="hidden xl:flex items-center gap-1 overflow-x-auto no-scrollbar">
@@ -486,6 +477,11 @@ export function AdminGlassFooter() {
     ? [
         { id: "dashboard", labelEn: "Operations desk", labelAr: "مكتب العمليات" },
         { id: "requests", labelEn: "RFQ pipeline", labelAr: "مسار الطلبات" },
+        {
+          id: "amendments",
+          labelEn: "Amendment requests",
+          labelAr: "طلبات التعديل",
+        },
         { id: "providers", labelEn: "Providers", labelAr: "مزودو الخدمة" },
         { id: "clients", labelEn: "Clients", labelAr: "العملاء" },
         { id: "account", labelEn: "Account", labelAr: "الحساب" },
@@ -494,6 +490,11 @@ export function AdminGlassFooter() {
         { id: "dashboard", labelEn: "Command center", labelAr: "مركز القيادة" },
         { id: "analytics", labelEn: "Analytics", labelAr: "التحليلات" },
         { id: "requests", labelEn: "RFQ pipeline", labelAr: "مسار الطلبات" },
+        {
+          id: "provider-offers",
+          labelEn: "Provider offers",
+          labelAr: "عروض المزودين",
+        },
         {
           id: "registrations",
           labelEn: "Registration requests",
@@ -513,14 +514,7 @@ export function AdminGlassFooter() {
       <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-7 flex flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <span className="w-7 h-7 rounded-[7px] bg-[#1a3353] flex items-center justify-center">
-              <img
-                src={LOGO_URL}
-                alt="Spider"
-                className="w-3.5 h-3.5 brightness-0 invert opacity-90"
-              />
-            </span>
-            <span className="text-[15px] font-bold text-white">Spider</span>
+            <SpiderBrandLogo variant="reverse" height={28} />
             <span className="px-3.5 py-1 rounded-full bg-[#0f243e] border border-white/10 text-[11px] font-medium text-[#c5d4e6]">
               {t(
                 "Sea · Air · Road — Import and export",

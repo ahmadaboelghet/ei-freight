@@ -82,8 +82,6 @@ export function ProviderMatchedRfqsTab({
         return t("Air", "جوي");
       case "road":
         return t("Road", "بري");
-      case "multimodal":
-        return t("Multimodal", "متعدد الوسائط");
       default:
         return t("All modes", "كل الوسائل");
     }
