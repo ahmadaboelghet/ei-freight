@@ -30,8 +30,20 @@ const INCOTERMS = [
   "CIP",
 ];
 
-export function isRequestEditLocked(stage: RfqRecord["stage"]): boolean {
-  return ["approved", "in_progress", "history"].includes(stage);
+export function isRequestEditLocked(
+  stage: RfqRecord["stage"],
+  status?: RfqRecord["status"]
+): boolean {
+  if (["approved", "in_progress", "history"].includes(stage)) return true;
+  if (
+    status &&
+    ["in_progress", "completed", "cancelled", "expired", "selected", "awarded"].includes(
+      status
+    )
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export function formatVersionCode(v: number): string {

@@ -103,6 +103,7 @@ export function OperationsDashboard() {
         <AdminRfqPipelineTab
           rfqs={rfqs}
           providers={providers}
+          isOperationsView
           loading={loadingRfqs}
           onOpenRfq={openRfqWorkspace}
           onOpenCreateRfq={() => openCreateFlow()}

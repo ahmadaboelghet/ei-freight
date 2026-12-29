@@ -14,6 +14,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { useLanguage } from "../../../../contexts/LanguageContext";
+import { useAuth } from "../../../../contexts/AuthContext";
 import {
   cancelClientRequestApi,
   declineAllOffersApi,
@@ -139,6 +140,7 @@ export function SpiderRequestDetailView({
   onAwardQuote,
 }: SpiderRequestDetailViewProps) {
   const { isArabic, t } = useLanguage();
+  const { user: authUser } = useAuth();
 
   const initialData = useMemo(
     () => buildRequestDetailData(rfqId, liveRfq, isDemoMode),
@@ -158,8 +160,35 @@ export function SpiderRequestDetailView({
     setSelectedOfferId(initialData.selectedOfferId);
   }, [initialData.id, initialData.lifecycle, initialData.selectedOfferId]);
 
+  const isBusinessDocsIncomplete = useMemo(() => {
+    if (isDemoMode || !authUser) return false;
+    const isBusiness =
+      authUser.clientType === "business" ||
+      (authUser as unknown as { accountType?: string }).accountType === "business";
+    if (!isBusiness) return false;
+    const docs = (
+      authUser as unknown as {
+        documents?: Record<string, unknown>;
+        documentsComplete?: boolean;
+      }
+    ).documents;
+    const flagged = (
+      authUser as unknown as { documentsComplete?: boolean }
+    ).documentsComplete;
+    if (flagged === false) return true;
+    if (docs && Object.keys(docs).length > 0) {
+      return !(
+        docs.commercial_registration &&
+        docs.tax_card &&
+        docs.signed_agreement
+      );
+    }
+    return false;
+  }, [isDemoMode, authUser]);
+
   const isVerificationLocked =
-    Boolean(accountStatus) && accountStatus !== "approved";
+    (Boolean(accountStatus) && accountStatus !== "approved") ||
+    isBusinessDocsIncomplete;
   const selectionDisabledReason = isVerificationLocked
     ? t(
         "Complete your company verification documents in Account before selecting an offer.",
@@ -289,13 +318,13 @@ export function SpiderRequestDetailView({
         await onAwardQuote(liveRfq.id, offer.id);
       }
       setSelectedOfferId(offer.id);
-      setLifecycle("approved");
+      setLifecycle("in_progress");
       setConfirmOffer(null);
       triggerToast(
-        t("Offer selected", "تم اختيار العرض بنجاح"),
+        t("Offer selected. Execution has started.", "تم اختيار العرض. بدأ التنفيذ تلقائياً."),
         t(
-          `${offer.labelEn} has been confirmed for ${initialData.code}. Execution will proceed offline via EI Freight.`,
-          `تم تأكيد ${offer.labelAr} للطلب ${initialData.code}. سيتم استكمال التنفيذ عبر فريق EI Freight.`
+          `${offer.labelEn} has been confirmed for ${initialData.code}. Our Spider team will update tracking dates as the shipment progresses.`,
+          `تم تأكيد ${offer.labelAr} للطلب ${initialData.code}. سيقوم فريق Spider بتحديث مواعيد التتبع فور تقدم الشحنة.`
         )
       );
     } finally {
@@ -613,13 +642,18 @@ export function SpiderRequestDetailView({
                   {t("Shipment execution & tracking", "تتبع وتنفيذ الشحنة")}
                 </h2>
                 <p className="text-[13px] font-medium text-[#4e5e75]">
-                  {t(
-                    `${initialData.shippingLine} · Vessel ${initialData.vesselName} · B/L ${initialData.blNumber}`,
-                    `${initialData.shippingLine} · السفينة ${initialData.vesselName} · بوليصة ${initialData.blNumber}`
-                  )}
+                  {initialData.mode === "sea" && initialData.blNumber
+                    ? t(
+                        `${initialData.shippingLine} · Vessel ${initialData.vesselName} · B/L ${initialData.blNumber}`,
+                        `${initialData.shippingLine} · السفينة ${initialData.vesselName} · بوليصة ${initialData.blNumber}`
+                      )
+                    : t(
+                        `${initialData.shippingLine}`,
+                        `${initialData.shippingLine}`
+                      )}
                 </p>
               </div>
-              {initialData.blReleased && (
+              {initialData.mode === "sea" && initialData.blReleased && (
                 <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#e6f5ee] text-[#13734d] text-[12px] font-bold w-fit">
                   <span className="w-2 h-2 rounded-full bg-[#13734d]" />
                   <span>{t("B/L Released", "تم إصدار بوليصة الشحن")}</span>
@@ -957,7 +991,10 @@ export function SpiderRequestDetailView({
         onClose={() => setClarificationOpen(false)}
         onSubmit={(reason, comment) => {
           setClarificationOpen(false);
-          setLifecycle("clarification_required");
+          // Spec Section 22: Keep offers visible and stay in Quotation when requesting clarification on sent offers.
+          if (lifecycle !== "offers_ready" || initialData.offers.length === 0) {
+            setLifecycle("clarification_required");
+          }
           const fullMessage = comment
             ? `[${reason}] ${comment}`
             : `[${reason}] Client requested clarification`;

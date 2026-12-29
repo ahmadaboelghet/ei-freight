@@ -859,7 +859,7 @@ export function SpiderOffersForYouView({
                     </span>
                     <p className="text-[12px] font-bold leading-[18px] text-[#1f7a4a]">
                       {t(
-                        "Your interest has been sent. Our team will contact you to confirm details.",
+                        "Interest sent. Our team will contact you to confirm details.",
                         "تم إرسال اهتمامك. سيتواصل معك فريقنا لتأكيد التفاصيل."
                       )}
                     </p>

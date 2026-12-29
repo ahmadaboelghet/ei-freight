@@ -101,12 +101,18 @@ export function ProviderRfqDetailOfferComposer({
       rfq.deadlineDays <= 0
   );
   const isSelectedExecution = rfq.quote?.status === "selected";
-  const isPricingLocked = isAccountLocked || isFinalCallClosed || isSelectedExecution;
+  const isCommercialReviewOrSent = Boolean(
+    rfq.stage === "quotation" ||
+      rfq.stage === "approved" ||
+      rfq.stage === "in_progress" ||
+      rfq.stage === "history" ||
+      rfq.status === "commercial_review" ||
+      rfq.status === "offers_sent"
+  );
+  const isPricingLocked =
+    isAccountLocked || isFinalCallClosed || isSelectedExecution || isCommercialReviewOrSent;
 
-  const isSinglePriceMode =
-    rfq.mode === "air" ||
-    rfq.mode === "road" ||
-    rfq.shipmentType?.toUpperCase() === "LCL";
+  const isSinglePriceMode = rfq.mode === "air" || rfq.mode === "road";
 
   // ── Offers & View Mode State ──
   const draftKey = `spider_provider_offer_draft_${
@@ -203,14 +209,23 @@ export function ProviderRfqDetailOfferComposer({
       : "1650.00"
   );
 
+  const isRefrigerated = Boolean(
+    rfq.temperatureControl &&
+      !/^not required$|^غير مطلوب$|^no$|^لا$/i.test(rfq.temperatureControl.trim())
+  );
+
   // Additional charges
   const [fixedCharges, setFixedCharges] = useState<
-    Record<"BL" | "EUR.1" | "Courier" | "VGM", { currency: string; amount: string }>
+    Record<
+      "BL" | "EUR.1" | "Courier" | "VGM" | "Cooling / hr",
+      { currency: string; amount: string }
+    >
   >({
     BL: { currency: "USD", amount: "0.00" },
     "EUR.1": { currency: "USD", amount: "0.00" },
     Courier: { currency: "USD", amount: "0.00" },
     VGM: { currency: "USD", amount: "0.00" },
+    "Cooling / hr": { currency: "USD", amount: "0.00" },
   });
   const [otherCharges, setOtherCharges] = useState<
     Array<{ id: string; label: string; currency: string; amount: string }>
@@ -628,6 +643,24 @@ export function ProviderRfqDetailOfferComposer({
         )
       );
       return;
+    }
+
+    // Spec Section 19: Sea discharge cost is mandatory (0 is valid; empty is NOT).
+    if (rfq.mode === "sea") {
+      const hasEmptyDischarge = isSinglePriceMode
+        ? false
+        : containerRows.some(
+            (row) => String(row.dischargePrimaryRate ?? "").trim() === ""
+          );
+      if (hasEmptyDischarge) {
+        showToast(
+          t(
+            "Discharge cost is required for sea freight offers (enter 0 if none).",
+            "تكلفة التفريغ مطلوبة لعروض الشحن البحري (أدخل 0 إن لم توجد)."
+          )
+        );
+        return;
+      }
     }
 
     const usdDischarge = dischargeTotalsByCurrency["USD"] || 0;
@@ -1692,7 +1725,10 @@ export function ProviderRfqDetailOfferComposer({
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-[12px]">
-                      {(["BL", "EUR.1", "Courier", "VGM"] as const).map((key) => {
+                      {(isRefrigerated
+                        ? (["Cooling / hr", "BL", "EUR.1", "Courier", "VGM"] as const)
+                        : (["BL", "EUR.1", "Courier", "VGM"] as const)
+                      ).map((key) => {
                         const entry = fixedCharges[key];
                         return (
                           <div key={key} className="flex flex-col gap-[6px]">
@@ -1753,6 +1789,23 @@ export function ProviderRfqDetailOfferComposer({
                               placeholder={t("Charge name", "اسم البند")}
                               className="flex-1 h-[38px] bg-white border-[1.5px] border-[#aabacf] rounded-[8px] px-3 text-[13px] font-semibold focus:outline-none"
                             />
+                            <select
+                              value={oc.currency || "USD"}
+                              onChange={(e) =>
+                                setOtherCharges((prev) =>
+                                  prev.map((x) =>
+                                    x.id === oc.id ? { ...x, currency: e.target.value } : x
+                                  )
+                                )
+                              }
+                              className="h-[38px] bg-[#f2f5fa] border border-[#d0d9e6] rounded-[8px] px-2 font-mono text-[12px] font-semibold focus:outline-none cursor-pointer"
+                            >
+                              {CURRENCIES.map((c) => (
+                                <option key={c} value={c}>
+                                  {c}
+                                </option>
+                              ))}
+                            </select>
                             <input
                               type="number"
                               step="any"

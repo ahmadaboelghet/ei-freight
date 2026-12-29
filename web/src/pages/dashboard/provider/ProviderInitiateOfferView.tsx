@@ -957,7 +957,13 @@ export function ProviderInitiateOfferView({
             </button>
             <button
               type="button"
-              disabled={submitting || isAccountLocked}
+              disabled={
+                submitting ||
+                isAccountLocked ||
+                ((offerType === "space_on_hand" ||
+                  offerType === "cancelled_booking") &&
+                  !soNumber.trim())
+              }
               onClick={handleSubmit}
               className="h-[40px] px-[24px] rounded-[8px] bg-[#f59e0b] hover:bg-[#d97706] disabled:opacity-50 disabled:cursor-not-allowed text-[#061529] font-bold text-[14px] cursor-pointer transition-colors"
             >

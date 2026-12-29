@@ -57,8 +57,8 @@ export function ClientHomeStatusBanner({
                 "لقد وصلت إلى الحد الشهري للطلبات غير المحوّلة. يُعاد ضبطه الشهر القادم أو عند المتابعة بأحد العروض."
               )
             : t(
-                "You can create freight requests now. Quotations become visible after your company details are complete and the account is approved.",
-                "يمكنك إنشاء طلبات الشحن الآن. تصبح عروض الأسعار مرئية بعد استكمال بيانات شركتك والموافقة على الحساب."
+                "You can create freight requests and view received offers now. Selecting an offer unlocks once your company documents are complete.",
+                "يمكنك إنشاء طلبات الشحن واستعراض العروض المستلمة الآن. يتم تفعيل اختيار العرض فور استكمال مستندات الشركة."
               )}
         </p>
       </div>

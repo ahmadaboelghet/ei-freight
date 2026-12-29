@@ -220,9 +220,15 @@ export function validateRespondToCuratedOffer(
 
 // ── 6. Attach Company Document ───────────────────────────────────────────────
 
-export type ClientCompanyDocKey = "signed_agreement" | "other_document";
+export type ClientCompanyDocKey =
+  | "commercial_registration"
+  | "tax_card"
+  | "signed_agreement"
+  | "other_document";
 
 const ALLOWED_DOC_KEYS = new Set<string>([
+  "commercial_registration",
+  "tax_card",
   "signed_agreement",
   "other_document",
 ]);
@@ -246,7 +252,8 @@ export function validateAttachCompanyDocument(
 
   const key = typeof body.key === "string" ? body.key.trim() : "";
   if (!ALLOWED_DOC_KEYS.has(key)) {
-    errors.key = "Document key must be 'signed_agreement' or 'other_document'.";
+    errors.key =
+      "Document key must be 'commercial_registration', 'tax_card', 'signed_agreement', or 'other_document'.";
   }
 
   const fileName = asNonEmptyString(body.fileName, 255);

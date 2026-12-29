@@ -43,6 +43,8 @@ interface UploadedDocMeta {
 }
 
 interface StoredDocuments {
+  commercialRegistration?: UploadedDocMeta | null;
+  taxCard?: UploadedDocMeta | null;
   signedAgreement: UploadedDocMeta | null;
   supportingDocument: UploadedDocMeta | null;
 }
@@ -599,6 +601,20 @@ export function SpiderClientAccountView({
           | undefined;
         if (docsMap) {
           const nextDocs: StoredDocuments = {
+            commercialRegistration: docsMap.commercial_registration?.fileName
+              ? {
+                  name: docsMap.commercial_registration.fileName,
+                  sizeLabel: formatFileSize(docsMap.commercial_registration.fileSizeBytes || 0),
+                  uploadedAt: docsMap.commercial_registration.uploadedAtIso || "",
+                }
+              : null,
+            taxCard: docsMap.tax_card?.fileName
+              ? {
+                  name: docsMap.tax_card.fileName,
+                  sizeLabel: formatFileSize(docsMap.tax_card.fileSizeBytes || 0),
+                  uploadedAt: docsMap.tax_card.uploadedAtIso || "",
+                }
+              : null,
             signedAgreement: docsMap.signed_agreement?.fileName
               ? {
                   name: docsMap.signed_agreement.fileName,
@@ -629,6 +645,10 @@ export function SpiderClientAccountView({
       cancelled = true;
     };
   }, [isDemoMode, userId, prefsKey, docsKey]);
+  const [pendingCr, setPendingCr] = useState<File | null>(null);
+  const [pendingTaxCard, setPendingTaxCard] = useState<File | null>(null);
+  const [crError, setCrError] = useState<string | null>(null);
+  const [taxCardError, setTaxCardError] = useState<string | null>(null);
   const [pendingSignedAgreement, setPendingSignedAgreement] = useState<File | null>(null);
   const [pendingSupportingDoc, setPendingSupportingDoc] = useState<File | null>(null);
   const [signedAgreementError, setSignedAgreementError] = useState<string | null>(null);
@@ -700,7 +720,9 @@ export function SpiderClientAccountView({
     showToast(t("Changes discarded.", "تم التراجع عن التعديلات."));
   };
 
-  const hasPendingFiles = Boolean(pendingSignedAgreement || pendingSupportingDoc);
+  const hasPendingFiles = Boolean(
+    pendingCr || pendingTaxCard || pendingSignedAgreement || pendingSupportingDoc
+  );
 
   const handleUploadDocuments = async () => {
     if (!hasPendingFiles) {
@@ -714,8 +736,34 @@ export function SpiderClientAccountView({
     }
     setUploadingDocs(true);
     try {
+      let crMeta = uploadedDocs.commercialRegistration ?? null;
+      let taxMeta = uploadedDocs.taxCard ?? null;
       let signedMeta = uploadedDocs.signedAgreement;
       let supportingMeta = uploadedDocs.supportingDocument;
+
+      if (pendingCr) {
+        const res = await uploadAndAttachCompanyDocumentApi(
+          "commercial_registration",
+          pendingCr
+        );
+        crMeta = {
+          name: res.fileName,
+          sizeLabel: formatFileSize(res.fileSizeBytes),
+          uploadedAt: res.uploadedAtIso,
+        };
+      }
+
+      if (pendingTaxCard) {
+        const res = await uploadAndAttachCompanyDocumentApi(
+          "tax_card",
+          pendingTaxCard
+        );
+        taxMeta = {
+          name: res.fileName,
+          sizeLabel: formatFileSize(res.fileSizeBytes),
+          uploadedAt: res.uploadedAtIso,
+        };
+      }
 
       if (pendingSignedAgreement) {
         const res = await uploadAndAttachCompanyDocumentApi(
@@ -742,6 +790,8 @@ export function SpiderClientAccountView({
       }
 
       const nextDocs: StoredDocuments = {
+        commercialRegistration: crMeta,
+        taxCard: taxMeta,
         signedAgreement: signedMeta,
         supportingDocument: supportingMeta,
       };
@@ -751,6 +801,8 @@ export function SpiderClientAccountView({
         // Ignore quota errors
       }
       setUploadedDocs(nextDocs);
+      setPendingCr(null);
+      setPendingTaxCard(null);
       setPendingSignedAgreement(null);
       setPendingSupportingDoc(null);
       onProfileUpdated?.();
@@ -1198,8 +1250,32 @@ export function SpiderClientAccountView({
           </p>
         </div>
 
-        {/* 2-Column File Pickers (Figma 4026:51669) */}
+        {/* 2-Column File Pickers (Spec Section 4: Commercial Registration, Tax Card, Signed Agreement, Other) */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-[16px]">
+          <GlassFileDropZone
+            label={t("Commercial Registration", "السجل التجاري")}
+            pendingFile={pendingCr}
+            uploadedDoc={uploadedDocs.commercialRegistration ?? null}
+            error={crError}
+            onSelectFile={(file, err) => {
+              setPendingCr(file);
+              setCrError(err);
+            }}
+            t={t}
+          />
+
+          <GlassFileDropZone
+            label={t("Tax Card", "البطاقة الضريبية")}
+            pendingFile={pendingTaxCard}
+            uploadedDoc={uploadedDocs.taxCard ?? null}
+            error={taxCardError}
+            onSelectFile={(file, err) => {
+              setPendingTaxCard(file);
+              setTaxCardError(err);
+            }}
+            t={t}
+          />
+
           <GlassFileDropZone
             label={t("Signed Agreement", "الاتفاقية الموقعة")}
             pendingFile={pendingSignedAgreement}

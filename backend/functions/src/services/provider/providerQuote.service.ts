@@ -175,9 +175,34 @@ export async function submitProviderQuote(
       throw new HttpsError("failed-precondition", "Pricing window for this RFQ is closed.");
     }
 
+    const isSeaRfq = String(rfqData.mode || "").toLowerCase() === "sea";
+    const rawDest = (qInput as Record<string, unknown>).destCharges;
+    if (
+      !isStaff &&
+      isSeaRfq &&
+      (rawDest === undefined || rawDest === null || String(rawDest).trim() === "")
+    ) {
+      throw new HttpsError(
+        "invalid-argument",
+        "Discharge cost is required for sea freight offers (enter 0 if none)."
+      );
+    }
+
     const freightRate = Number(qInput.freightRate) || 0;
     const originCharges = Number(qInput.originCharges) || 0;
     const destCharges = Number(qInput.destCharges) || 0;
+    const freightCurrency = String(qInput.currency || "USD").toUpperCase();
+    const dischargeByCur = qInput.dischargeTotalsByCurrency as
+      | Record<string, number>
+      | undefined;
+    const hasCrossCurrencyDischarge =
+      Boolean(dischargeByCur) &&
+      Object.entries(dischargeByCur || {}).some(
+        ([cur, amt]) => cur.toUpperCase() !== freightCurrency && Number(amt) > 0
+      );
+    const sameCurrencyTotal = hasCrossCurrencyDischarge
+      ? freightRate + originCharges
+      : freightRate + originCharges + destCharges;
 
     stampedQuote = stripUndefined({
       id: quoteId,
@@ -187,8 +212,8 @@ export async function submitProviderQuote(
       freightRate,
       originCharges,
       destCharges,
-      totalPrice: Number(qInput.totalPrice) || freightRate + originCharges + destCharges,
-      currency: qInput.currency || "USD",
+      totalPrice: Number(qInput.totalPrice) || sameCurrencyTotal,
+      currency: freightCurrency,
       transitDays: Math.max(1, Number(qInput.transitDays) || 14),
       routingType: qInput.routingType === "transit" ? "transit" : "direct",
       serviceType: qInput.serviceType,
@@ -221,10 +246,22 @@ export async function submitProviderQuote(
     const nextAllQuotes = [...otherQuotes, stampedQuote];
 
     tx.set(quoteRef, stampedQuote);
+    const nextStage =
+      rfqData.stage === "approved" ||
+      rfqData.stage === "in_progress" ||
+      rfqData.stage === "quotation" ||
+      rfqData.status === "offers_sent"
+        ? rfqData.stage === "offer" && rfqData.status === "offers_sent"
+          ? "quotation"
+          : rfqData.stage
+        : "offer";
     tx.update(rfqRef, {
-      stage: rfqData.stage === "approved" || rfqData.stage === "in_progress" ? rfqData.stage : "offer",
+      stage: nextStage,
       status:
-        rfqData.status === "offers_sent" || rfqData.status === "selected" || rfqData.status === "awarded"
+        rfqData.status === "offers_sent" ||
+        rfqData.status === "selected" ||
+        rfqData.status === "awarded" ||
+        rfqData.status === "in_progress"
           ? rfqData.status
           : "quotes_received",
       receivedQuotesCount: nextAllQuotes.filter((q) => q.status !== "withdrawn").length,
@@ -320,7 +357,41 @@ export async function withdrawProviderQuote(
     companyName = existing.providerCompany || companyName;
 
     const rfqData = rfqSnap.data() as Record<string, unknown>;
-    const updatedClientQuotes = Array.isArray(rfqData.quotes)
+    const fc = rfqData.finalCall as Record<string, unknown> | undefined;
+    const fcEnds = (fc?.endsAt || fc?.finalCallEndsAt) as string | undefined;
+    const lockedStages = new Set(["quotation", "approved", "in_progress", "history"]);
+    const lockedStatuses = new Set([
+      "commercial_review",
+      "offers_sent",
+      "selected",
+      "awarded",
+      "in_progress",
+      "completed",
+      "cancelled",
+    ]);
+    if (
+      !isStaff &&
+      (fc?.status === "closed" ||
+        (fcEnds && new Date(fcEnds).getTime() <= Date.now()) ||
+        lockedStages.has(String(rfqData.stage || "")) ||
+        lockedStatuses.has(String(rfqData.status || "")) ||
+        existing.sentToClient === true ||
+        existing.status === "selected")
+    ) {
+      throw new HttpsError(
+        "failed-precondition",
+        "Withdrawal is no longer allowed after commercial review starts or Final Call closes."
+      );
+    }
+
+    // Spec Section 21: Keep client's frozen quotation snapshot untouched when sent.
+    const preserveClientSnapshot =
+      rfqData.status === "offers_sent" || rfqData.offersSentToClient === true;
+    const updatedClientQuotes = preserveClientSnapshot
+      ? Array.isArray(rfqData.quotes)
+        ? rfqData.quotes
+        : []
+      : Array.isArray(rfqData.quotes)
       ? (rfqData.quotes as Array<{ id: string }>).filter((q) => q.id !== quoteId)
       : [];
     const nextAllQuotes = allQuotesSnap.docs.map((d) => {
@@ -334,7 +405,7 @@ export async function withdrawProviderQuote(
       updatedAt: FieldValue.serverTimestamp(),
     });
     tx.update(rfqRef, {
-      quotes: updatedClientQuotes,
+      ...(preserveClientSnapshot ? {} : { quotes: updatedClientQuotes }),
       receivedQuotesCount: nextAllQuotes.filter((q) => q.status !== "withdrawn").length,
       updatedAt: FieldValue.serverTimestamp(),
     });
@@ -375,6 +446,17 @@ export async function submitProactiveProviderOffer(
   payload: Record<string, unknown>
 ): Promise<{ id: string; offerCode: string }> {
   assertApprovedProviderOrStaff(caller);
+  const offerType = String(payload.offerType || "").trim().toLowerCase();
+  const soNumber = String(payload.soNumber || "").trim();
+  if (
+    (offerType === "space_on_hand" || offerType === "cancelled_booking") &&
+    !soNumber
+  ) {
+    throw new HttpsError(
+      "invalid-argument",
+      "S/O number is required for Space on Hand and Cancelled Booking offers."
+    );
+  }
   const offerCode = String(
     payload.offerCode || `OFR-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`
   );

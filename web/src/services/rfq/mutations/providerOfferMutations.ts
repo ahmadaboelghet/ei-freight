@@ -265,14 +265,54 @@ export async function sendOffersToClient(
  */
 export async function awardQuote(rfqId: string, quoteId: string): Promise<void> {
   if (!auth.currentUser) {
+    const nowIso = new Date().toISOString();
+    let clientUid = "";
+    let clientCompanyName = "Client";
+    let offerNum = 1;
     demoStore.updateRfq(rfqId, (r) => {
-      const winning = (r.quotes || []).find((q) => q.id === quoteId);
+      clientUid = r.client;
+      clientCompanyName = r.clientCompany || r.clientName || "Client";
+      const winningIdx = (r.quotes || []).findIndex((q) => q.id === quoteId);
+      const winning = winningIdx >= 0 ? r.quotes[winningIdx] : undefined;
+      offerNum = winningIdx >= 0 ? winningIdx + 1 : 1;
+      const isSea = r.mode === "sea";
+      const tracking = r.tracking || {
+        status: "scheduled" as const,
+        atdOrEtd: winning?.validUntil || "",
+        plannedEtd: winning?.validUntil || "",
+        etaOrAta: "",
+        ...(isSea ? { blStatus: "not_released" as const } : {}),
+        updatedAt: nowIso,
+      };
+      const newEntries = [
+        {
+          id: `act-select-${Date.now()}`,
+          action: "offer_selected",
+          actorUid: clientUid,
+          actorRole: "client",
+          message: `${clientCompanyName} selected Offer ${offerNum}`,
+          timestamp: nowIso,
+        },
+        {
+          id: `act-auto-exec-${Date.now() + 1}`,
+          action: "execution_started_auto",
+          actorUid: "system",
+          actorRole: "system",
+          message: "Execution started automatically after client selection",
+          timestamp: nowIso,
+        },
+      ];
       return {
         ...r,
         selectedQuoteId: quoteId,
         selectedQuote: winning ? { ...winning, status: "selected" } : undefined,
-        stage: "approved",
-        status: "selected",
+        stage: "in_progress",
+        status: "in_progress",
+        selectedAt: nowIso,
+        approvedAt: nowIso,
+        executionStartedAt: nowIso,
+        tracking,
+        activityLog: [...(r.activityLog || []), ...newEntries],
         quotes: (r.quotes || []).map((q) =>
           q.id === quoteId
             ? { ...q, status: "selected" }
@@ -282,6 +322,18 @@ export async function awardQuote(rfqId: string, quoteId: string): Promise<void> 
         ),
       };
     });
+    if (clientUid) {
+      void createNotification({
+        recipientUid: clientUid,
+        recipientRole: "client",
+        type: "offer_selected",
+        entityId: rfqId,
+        title: `Offer confirmed for ${rfqId}`,
+        titleAr: `تم تأكيد العرض للطلب ${rfqId}`,
+        body: "Offer selected. Execution has started.",
+        bodyAr: "تم اختيار العرض. بدأ التنفيذ تلقائياً.",
+      });
+    }
     return;
   }
 
@@ -337,9 +389,13 @@ export async function addInternalOffer(
       doc(db, "rfqs", rfqId, "quotes", newInternalQuote.id),
       stripUndefinedDeep(newInternalQuote)
     );
+    const snap = await getDoc(ref);
+    const currData = snap.exists() ? (snap.data() as Record<string, unknown>) : {};
+    const keepQuotation =
+      currData.status === "offers_sent" || currData.stage === "quotation";
     await updateDoc(ref, {
-      stage: "offer" as LifecycleStage,
-      status: "quotes_received" as ShipmentStatus,
+      stage: (keepQuotation ? "quotation" : "offer") as LifecycleStage,
+      status: (keepQuotation ? "offers_sent" : "quotes_received") as ShipmentStatus,
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
@@ -547,6 +603,12 @@ export async function distributeProactiveOfferToClients(
     source: "suggested" | "manual";
   }>
 ): Promise<void> {
+  // Spec Section 25: Available Price Lists are strictly internal reference only and NEVER reach clients.
+  if (offer.offerType === "price_list") {
+    throw new Error(
+      "Available Price Lists are internal reference only and cannot be distributed to clients."
+    );
+  }
   const nowIso = new Date().toISOString();
   const recipientRecords = recipients.map((r) => ({
     ...r,

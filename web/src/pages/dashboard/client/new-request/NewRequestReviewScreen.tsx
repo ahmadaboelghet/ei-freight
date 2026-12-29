@@ -299,7 +299,7 @@ export function NewRequestReviewScreen({
                 value={
                   importPt === "loading_port" || importPt === "destination_port"
                     ? formatLocs(draft.incotermLocations)
-                    : draft.incotermAddress
+                    : draft.incotermAddress.trim() || draft.incotermLocationUrl.trim()
                 }
               />
               {draft.incotermLocationUrl && (
@@ -361,6 +361,12 @@ export function NewRequestReviewScreen({
                       {c.dimensions.some(isDimensionSetComplete) && (
                         <span className="ms-2 text-[#4e5e75]">
                           · {formatDims(c.dimensions)}
+                        </span>
+                      )}
+                      {c.photos && c.photos.length > 0 && (
+                        <span className="ms-2 text-[#13734d]">
+                          · {c.photos.length} {t("photo(s)", "صورة")}:{" "}
+                          {c.photos.map((p) => p.name).join(", ")}
                         </span>
                       )}
                     </div>

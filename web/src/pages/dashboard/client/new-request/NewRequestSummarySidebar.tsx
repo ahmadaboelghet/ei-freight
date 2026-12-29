@@ -144,7 +144,21 @@ export function NewRequestSummarySidebar({
     );
   }
 
-  const canEnterReviewAttempt = isRouteReadyForCargoDisclosure(draft);
+  const cargoPhotoCount =
+    draft.freightMode === "sea" && draft.shipmentSubtype === "FCL"
+      ? draft.containers.reduce((sum, c) => sum + (c.photos?.length || 0), 0)
+      : 0;
+
+  const fileParts: string[] = [];
+  if (draft.attachments.length > 0) {
+    fileParts.push(`${draft.attachments.length} ${t("doc", "مستند")}`);
+  }
+  if (draft.msdsFiles.length > 0) {
+    fileParts.push(`${draft.msdsFiles.length} MSDS`);
+  }
+  if (cargoPhotoCount > 0) {
+    fileParts.push(`${cargoPhotoCount} ${t("photo", "صورة")}`);
+  }
 
   const rows = [
     { label: t("Shipment", "الشحنة"), value: shipmentLine || "—" },
@@ -169,12 +183,7 @@ export function NewRequestSummarySidebar({
     { label: t("Terms", "الشروط"), value: termsParts.join(" · ") || "—" },
     {
       label: t("Files", "المرفقات"),
-      value:
-        draft.attachments.length > 0 || draft.msdsFiles.length > 0
-          ? `${draft.attachments.length} ${t("doc", "مستند")}${
-              draft.msdsFiles.length > 0 ? ` · ${draft.msdsFiles.length} MSDS` : ""
-            }`
-          : "—",
+      value: fileParts.length > 0 ? fileParts.join(" · ") : "—",
     },
   ];
 
@@ -234,16 +243,25 @@ export function NewRequestSummarySidebar({
 
         {/* Pinned Bottom Actions */}
         <div className="shrink-0 px-[18px] py-[14px] border-t border-[#edf2f7] bg-white flex flex-col gap-[8px]">
+          {!isLimitReached &&
+            isRouteReadyForCargoDisclosure(draft) &&
+            !completeness.isComplete &&
+            completeness.missingFields.length > 0 && (
+              <p className="text-[11px] font-semibold text-[#64748b] text-center">
+                {t(
+                  `${completeness.missingFields.length} required field(s) remaining`,
+                  `متبقي ${completeness.missingFields.length} حقول مطلوبة`
+                )}
+              </p>
+            )}
           <button
             type="button"
-            disabled={isLimitReached || !canEnterReviewAttempt}
+            disabled={isLimitReached || !completeness.isComplete}
             onClick={onReviewAndSubmit}
             className={`w-full h-[40px] rounded-[8px] text-[14px] font-bold transition-all ${
-              isLimitReached || !canEnterReviewAttempt
+              isLimitReached || !completeness.isComplete
                 ? "bg-[#e2e8f0] text-[#64748b] cursor-not-allowed"
-                : completeness.isComplete
-                ? "bg-[#f1a037] hover:bg-[#e19127] text-[#061529] shadow-[0px_4px_12px_rgba(241,160,55,0.28)] active:scale-[0.985] cursor-pointer"
-                : "bg-[#f5d5a7] text-[#6f5023] hover:bg-[#f0c78b] cursor-pointer"
+                : "bg-[#f1a037] hover:bg-[#e19127] text-[#061529] shadow-[0px_4px_12px_rgba(241,160,55,0.28)] active:scale-[0.985] cursor-pointer"
             }`}
           >
             {isLimitReached

@@ -379,15 +379,24 @@ export function InitiatePriceListSection({
           className="hidden"
           onChange={(e) => {
             const f = e.target.files?.[0];
-            if (f) {
-              setUploadedSheet({
-                name: f.name,
-                meta: `${Math.max(1, Math.round(f.size / 1024))} KB · ${t(
-                  "uploaded just now",
-                  "تم الرفع الآن"
-                )}`,
-              });
+            if (!f) return;
+            if (f.size > 10 * 1024 * 1024) {
+              alert(
+                t(
+                  "File exceeds the 10 MB limit. Please select a smaller file.",
+                  "حجم الملف يتجاوز الحد الأقصى 10 ميجابايت. يرجى اختيار ملف أصغر."
+                )
+              );
+              e.target.value = "";
+              return;
             }
+            setUploadedSheet({
+              name: f.name,
+              meta: `${Math.max(1, Math.round(f.size / 1024))} KB · ${t(
+                "uploaded just now",
+                "تم الرفع الآن"
+              )}`,
+            });
           }}
         />
 
@@ -422,8 +431,8 @@ export function InitiatePriceListSection({
           </div>
           <span className="font-semibold text-[12px] text-[#4e5e75]">
             {t(
-              "PDF or images, maximum 10 MB per file.",
-              "PDF أو جداول بيانات، بحد أقصى 10 ميجابايت."
+              ".xlsx, .xls, .csv, or .pdf, maximum 10 MB per file.",
+              ".xlsx أو .xls أو .csv أو .pdf، بحد أقصى 10 ميجابايت لكل ملف."
             )}
           </span>
         </button>

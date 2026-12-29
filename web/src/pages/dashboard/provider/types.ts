@@ -3,7 +3,7 @@
  * @description Types and domain models for the Service Provider (Carrier) workspace.
  */
 
-import { ShipmentMode } from "../../../types/domain";
+import { BestAvailableRateBenchmark, ShipmentMode } from "../../../types/domain";
 
 export interface ProviderAdditionalCharge {
   id: string;
@@ -89,6 +89,8 @@ export interface ProviderMatchedRfq {
   servicePreference?: string;
   documents?: Array<{ name: string; sizeLabel: string; url?: string }>;
   deadlineDays: number;
+  stage?: string;
+  status?: string;
   finalCallClosed?: boolean;
   finalCallLockLabel?: string;
   finalCall?: {
@@ -99,6 +101,7 @@ export interface ProviderMatchedRfq {
     note?: string;
     bestOfferSummary?: string;
   };
+  bestAvailableRate?: BestAvailableRateBenchmark;
   versionNumber?: number;
   amendment?: {
     publishedAtEn: string;
@@ -118,7 +121,7 @@ export interface ProviderMatchedRfq {
     atdOrEtd: string;
     plannedEtd?: string;
     etaOrAta: string;
-    blStatus: "not_released" | "pending" | "released";
+    blStatus?: "not_released" | "pending" | "released";
     blDate?: string;
   };
   hasSubmitted: boolean;

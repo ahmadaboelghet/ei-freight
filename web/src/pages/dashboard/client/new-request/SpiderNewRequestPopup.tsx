@@ -262,6 +262,58 @@ export function SpiderNewRequestPopup({
     setIsDirty(true);
   };
 
+  const handleAddContainerPhoto = (
+    rowId: string,
+    file: File,
+    item: DraftFileItem,
+    replaceId?: string
+  ) => {
+    pendingFilesRef.current.set(item.id, file);
+    if (item.previewUrl) {
+      previewUrlsRef.current.add(item.previewUrl);
+    }
+
+    setDraft((prev) => ({
+      ...prev,
+      containers: prev.containers.map((row) => {
+        if (row.id !== rowId) return row;
+        const existing = row.photos || [];
+        let nextPhotos: DraftFileItem[];
+        if (replaceId) {
+          const prevItem = existing.find((p) => p.id === replaceId);
+          if (prevItem?.previewUrl && prevItem.previewUrl !== item.previewUrl) {
+            URL.revokeObjectURL(prevItem.previewUrl);
+            previewUrlsRef.current.delete(prevItem.previewUrl);
+          }
+          pendingFilesRef.current.delete(replaceId);
+          nextPhotos = existing.map((p) => (p.id === replaceId ? item : p));
+        } else {
+          nextPhotos = [...existing, item];
+        }
+        return { ...row, photos: nextPhotos };
+      }),
+    }));
+    setIsDirty(true);
+  };
+
+  const handleRemoveContainerPhoto = (rowId: string, fileId: string) => {
+    pendingFilesRef.current.delete(fileId);
+    setDraft((prev) => ({
+      ...prev,
+      containers: prev.containers.map((row) => {
+        if (row.id !== rowId) return row;
+        const existing = row.photos || [];
+        const target = existing.find((p) => p.id === fileId);
+        if (target?.previewUrl) {
+          URL.revokeObjectURL(target.previewUrl);
+          previewUrlsRef.current.delete(target.previewUrl);
+        }
+        return { ...row, photos: existing.filter((p) => p.id !== fileId) };
+      }),
+    }));
+    setIsDirty(true);
+  };
+
   const handleUploadPackingList = async (file: File | null) => {
     if (!file) {
       setReturnMode("packing_list");
@@ -305,6 +357,10 @@ export function SpiderNewRequestPopup({
       ...draft,
       attachments: draft.attachments.map((a) => ({ ...a, previewUrl: undefined })),
       msdsFiles: draft.msdsFiles.map((m) => ({ ...m, previewUrl: undefined })),
+      containers: draft.containers.map((c) => ({
+        ...c,
+        photos: (c.photos || []).map((p) => ({ ...p, previewUrl: undefined })),
+      })),
     };
     saveClientDraft(cleanDraft, user?.uid, activeDraftId);
     resetAndClose();
@@ -405,10 +461,44 @@ export function SpiderNewRequestPopup({
           )
         : [];
 
+      // Upload any optional cargo photos on eligible FCL container rows
+      const uploadedCargoPhotosByRowId: Record<string, CanonicalAttachment[]> = {};
+      if (draft.freightMode === "sea" && draft.shipmentSubtype === "FCL") {
+        await Promise.all(
+          draft.containers.map(async (row) => {
+            const rowPhotos = row.photos || [];
+            if (rowPhotos.length === 0) return;
+            uploadedCargoPhotosByRowId[row.id] = await Promise.all(
+              rowPhotos.map(async (item) => {
+                const rawFile = pendingFilesRef.current.get(item.id);
+                let storageRef = item.storageReference;
+                if (rawFile) {
+                  const uploaded = await uploadRfqFileApi("cargo_photo", rawFile);
+                  storageRef = uploaded.storageReference;
+                }
+                return {
+                  id: item.id,
+                  name: item.name,
+                  size: item.size,
+                  type: item.type,
+                  category: "cargo_photo",
+                  uploadedAt: item.uploadedAt,
+                  storageReference: storageRef,
+                  visibility: "internal" as const,
+                  status: "ready",
+                  available: true,
+                };
+              })
+            );
+          })
+        );
+      }
+
       const canonical = buildCanonicalShipmentPayload(
         draft,
         uploadedAttachments,
-        uploadedMsds
+        uploadedMsds,
+        uploadedCargoPhotosByRowId
       );
 
       await createClientRfq(
@@ -493,6 +583,8 @@ export function SpiderNewRequestPopup({
             onPatchDraft={patchDraft}
             onAddFile={handleAddFile}
             onRemoveFile={handleRemoveFile}
+            onAddContainerPhoto={handleAddContainerPhoto}
+            onRemoveContainerPhoto={handleRemoveContainerPhoto}
             onBack={() => setView("choose_start")}
             onSwitchToPackingList={() => {
               setReturnMode("packing_list");

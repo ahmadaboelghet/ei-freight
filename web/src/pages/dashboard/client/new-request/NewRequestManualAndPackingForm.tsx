@@ -48,6 +48,13 @@ interface Props {
     replaceId?: string
   ) => void;
   onRemoveFile: (category: "general" | "msds", fileId: string) => void;
+  onAddContainerPhoto: (
+    rowId: string,
+    file: File,
+    item: DraftFileItem,
+    replaceId?: string
+  ) => void;
+  onRemoveContainerPhoto: (rowId: string, fileId: string) => void;
   onBack: () => void;
   onSwitchToPackingList: () => void;
   onSwitchToManual: () => void;
@@ -81,6 +88,8 @@ export function NewRequestManualAndPackingForm({
   onPatchDraft,
   onAddFile,
   onRemoveFile,
+  onAddContainerPhoto,
+  onRemoveContainerPhoto,
   onBack,
   onSwitchToPackingList,
   onSwitchToManual,
@@ -132,8 +141,6 @@ export function NewRequestManualAndPackingForm({
   const showRouteSection = step1Complete && (!isPackingMode || expandPackingDetails);
   const showCargoAndTerms =
     showRouteSection && isRouteReadyForCargoDisclosure(draft);
-
-  const canEnterReviewAttempt = isRouteReadyForCargoDisclosure(draft);
 
   const errorFieldSet = new Set(validationErrors.map((e) => e.field));
   const hasError = (field: string) =>
@@ -701,6 +708,8 @@ export function NewRequestManualAndPackingForm({
                   onAddFile(cat, file, item, repId)
                 }
                 onRemoveFile={(cat, id) => onRemoveFile(cat, id)}
+                onAddContainerPhoto={onAddContainerPhoto}
+                onRemoveContainerPhoto={onRemoveContainerPhoto}
               />
               <NewRequestTermsAndDocsSection
                 draft={draft}
@@ -758,14 +767,12 @@ export function NewRequestManualAndPackingForm({
           </button>
           <button
             type="button"
-            disabled={isLimitReached || !canEnterReviewAttempt}
+            disabled={isLimitReached || !completeness.isComplete}
             onClick={onReviewAndSubmit}
             className={`flex-1 h-[42px] px-4 rounded-[8px] text-[13.5px] font-bold transition-all ${
-              isLimitReached || !canEnterReviewAttempt
+              isLimitReached || !completeness.isComplete
                 ? "bg-[#e2e8f0] text-[#64748b] cursor-not-allowed"
-                : completeness.isComplete
-                ? "bg-[#f1a037] active:bg-[#e19127] text-[#061529] shadow-[0px_4px_12px_rgba(241,160,55,0.28)] cursor-pointer"
-                : "bg-[#f5d5a7] text-[#6f5023] cursor-pointer"
+                : "bg-[#f1a037] active:bg-[#e19127] text-[#061529] shadow-[0px_4px_12px_rgba(241,160,55,0.28)] cursor-pointer"
             }`}
           >
             {isLimitReached

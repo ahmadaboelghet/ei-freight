@@ -499,35 +499,63 @@ export function buildRequestDetailData(
     isShowcaseId ? "مصر" : "الوجهة"
   );
 
+  const trackingStatus = liveRfq?.tracking?.status;
+  const isDeparted = trackingStatus === "departed" || trackingStatus === "arrived";
+  const isArrived = trackingStatus === "arrived";
+  const isSeaMode = mode === "sea";
+  const blStatus = liveRfq?.tracking?.blStatus || "not_released";
+  const blReleased = isSeaMode && blStatus === "released";
+
   const milestones: TrackingMilestone[] = [
     {
       id: "booked",
       labelEn: "Booking confirmed",
       labelAr: "تأكيد الحجز",
-      dateLabel: liveRfq?.createdAt ? liveRfq.createdAt.slice(0, 10) : "—",
+      dateLabel:
+        liveRfq?.executionStartedAt?.slice(0, 10) ||
+        liveRfq?.selectedAt?.slice(0, 10) ||
+        liveRfq?.createdAt?.slice(0, 10) ||
+        "—",
       done: true,
     },
     {
       id: "atd",
-      labelEn: "Departed (ATD)",
-      labelAr: "غادرت الشحنة (ATD)",
-      dateLabel: lifecycle === "in_progress" || lifecycle === "completed" ? "Confirmed" : "Pending",
-      done: lifecycle === "in_progress" || lifecycle === "completed",
-      current: lifecycle === "in_progress",
+      labelEn: isDeparted ? "Departed (ATD)" : "Scheduled departure (ETD)",
+      labelAr: isDeparted ? "غادرت الشحنة (ATD)" : "المغادرة المجدولة (ETD)",
+      dateLabel:
+        liveRfq?.tracking?.atdOrEtd ||
+        (lifecycle === "completed" ? "Confirmed" : "Pending"),
+      done: isDeparted || lifecycle === "completed",
+      current: !isDeparted && (lifecycle === "in_progress" || lifecycle === "approved"),
     },
-    {
-      id: "bl",
-      labelEn: "B/L released",
-      labelAr: "إصدار بوليصة الشحن",
-      dateLabel: lifecycle === "in_progress" || lifecycle === "completed" ? "Released" : "Pending",
-      done: lifecycle === "in_progress" || lifecycle === "completed",
-    },
+    ...(isSeaMode
+      ? [
+          {
+            id: "bl",
+            labelEn: "B/L release status",
+            labelAr: "حالة إصدار بوليصة الشحن",
+            dateLabel:
+              blStatus === "released"
+                ? liveRfq?.tracking?.blDate
+                  ? `Released · ${liveRfq.tracking.blDate}`
+                  : "Released"
+                : blStatus === "pending"
+                ? "Pending release"
+                : "Not released",
+            done: blStatus === "released",
+            current: blStatus === "pending",
+          },
+        ]
+      : []),
     {
       id: "ata",
-      labelEn: "Arrived (ATA)",
-      labelAr: "وصلت الوجهة (ATA)",
-      dateLabel: lifecycle === "completed" ? "Arrived" : "In transit",
-      done: lifecycle === "completed",
+      labelEn: isArrived ? "Arrived (ATA)" : "Estimated arrival (ETA)",
+      labelAr: isArrived ? "وصلت الوجهة (ATA)" : "الوصول المتوقع (ETA)",
+      dateLabel:
+        liveRfq?.tracking?.etaOrAta ||
+        (lifecycle === "completed" ? "Arrived" : "In transit"),
+      done: isArrived || lifecycle === "completed",
+      current: isDeparted && !isArrived && lifecycle === "in_progress",
     },
     {
       id: "done",
@@ -578,10 +606,14 @@ export function buildRequestDetailData(
       (lifecycle === "approved" || lifecycle === "in_progress" || lifecycle === "completed")
         ? offers[1]?.id || offers[0]?.id
         : undefined),
-    shippingLine: isShowcaseId ? "Maersk Line" : "Handled offline by EI Freight",
+    shippingLine: isShowcaseId ? "Maersk Line" : "Handled offline by Spider",
     vesselName: isShowcaseId ? "Maersk Elba" : "Assigned upon booking",
-    blNumber: isShowcaseId ? "MAEU-269481024" : "Pending issuance",
-    blReleased: lifecycle === "in_progress" || lifecycle === "completed",
+    blNumber: isSeaMode
+      ? isShowcaseId
+        ? "MAEU-269481024"
+        : "Pending issuance"
+      : undefined,
+    blReleased,
     milestones,
   };
 }

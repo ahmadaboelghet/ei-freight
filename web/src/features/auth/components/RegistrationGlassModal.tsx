@@ -162,8 +162,8 @@ export function RegistrationGlassModal({
   }[] = [
     {
       id: "personal",
-      titleEn: "Personal",
-      titleAr: "شخصي",
+      titleEn: "Individual",
+      titleAr: "فردي",
       descEn:
         "Request quotes for your personal shipments and choose the option that suits you best.",
       descAr:

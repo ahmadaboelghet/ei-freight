@@ -6,6 +6,7 @@
 
 import {
   collection,
+  deleteField,
   doc,
   getDoc,
   setDoc,
@@ -181,14 +182,48 @@ export async function reviewProviderCapabilityChange(
   decision: "approve" | "reject"
 ): Promise<void> {
   if (!auth.currentUser) {
-    demoStore.updateProvider(providerId, (p) => ({
-      ...p,
-      capabilitiesPendingApproval: false,
-    }));
+    demoStore.updateProvider(providerId, (p) => {
+      const pending = (p as unknown as { pendingCapabilities?: Record<string, unknown> })
+        .pendingCapabilities;
+      if (decision === "approve" && pending) {
+        return {
+          ...p,
+          ...pending,
+          pendingCapabilities: undefined,
+          capabilitiesPendingApproval: false,
+        };
+      }
+      return {
+        ...p,
+        pendingCapabilities: undefined,
+        capabilitiesPendingApproval: false,
+      };
+    });
     return;
   }
 
+  let approvePatch: Record<string, unknown> = {};
+  if (decision === "approve") {
+    const pSnap = await getDoc(doc(db, "providers", providerId));
+    const uSnap = await getDoc(doc(db, "users", providerId));
+    const pending =
+      ((pSnap.exists() ? pSnap.data()?.pendingCapabilities : undefined) ||
+        (uSnap.exists() ? uSnap.data()?.pendingCapabilities : undefined)) as
+      | Record<string, unknown>
+      | undefined;
+    if (pending) {
+      approvePatch = {
+        capabilities: pending,
+        supportedServices: pending.modes,
+        operatingCountries: pending.countries,
+        classification: pending.classification,
+      };
+    }
+  }
+
   const payload = {
+    ...approvePatch,
+    pendingCapabilities: deleteField(),
     capabilitiesPendingApproval: false,
     updatedAt: serverTimestamp(),
   };

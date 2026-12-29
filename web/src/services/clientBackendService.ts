@@ -14,7 +14,11 @@ import { auth, functions, storage } from "../config/firebase";
 
 export type ShippingDirection = "import" | "export" | "both";
 export type FreightMode = "sea" | "air" | "road";
-export type ClientCompanyDocKey = "signed_agreement" | "other_document";
+export type ClientCompanyDocKey =
+  | "commercial_registration"
+  | "tax_card"
+  | "signed_agreement"
+  | "other_document";
 export type CuratedOfferAction = "interested" | "dismissed" | "restore";
 export type DeclineOfferReason =
   | "price_too_high"
@@ -117,7 +121,7 @@ export async function uploadAndAttachCompanyDocumentApi(
 // ── 2b. RFQ Attachment / MSDS Upload (Firebase Storage) ──────────────────────
 
 export async function uploadRfqFileApi(
-  category: "general" | "msds",
+  category: "general" | "msds" | "cargo_photo",
   file: File
 ): Promise<{ storageReference: string; persistedToCloud: boolean }> {
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");

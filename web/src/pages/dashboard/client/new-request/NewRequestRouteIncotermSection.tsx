@@ -83,10 +83,10 @@ export function NewRequestRouteIncotermSection({
 
   const arrivalTypeLabel =
     draft.freightMode === "air"
-      ? t("Airport(s)", "مطار / مطارات")
+      ? t("Airport", "مطار")
       : draft.freightMode === "road"
-      ? t("City, Port or Airport", "مدينة أو ميناء أو مطار")
-      : t("Seaport(s)", "ميناء / موانئ بحرية");
+      ? t("Delivery point", "نقطة تسليم")
+      : t("Port", "ميناء بحري");
 
   const exportControlledLabel =
     draft.freightMode === "air"
@@ -190,41 +190,46 @@ export function NewRequestRouteIncotermSection({
           </p>
         </div>
 
-        {/* 2. Physical Destination Type (No default!) */}
+        {/* 2. Physical Destination Type (Two clear radio option buttons, no default!) */}
         <div>
           <label className="block text-[12px] font-bold text-[#061426] mb-1">
             {t("Physical destination type", "نوع الوجهة الفعلية")}{" "}
             <span className="text-rose-500">*</span>
           </label>
-          <div
-            className={`grid grid-cols-2 p-1 rounded-[8px] h-[38px] border ${
-              hasError("destinationType")
-                ? "border-rose-500 bg-rose-50/40"
-                : "border-[#dce4ef] bg-[#edf2f8]"
-            }`}
-          >
-            <button
-              type="button"
-              onClick={() => onReplaceDraft(applyDestinationTypeChange(draft, "arrival"))}
-              className={`rounded-[6px] text-[12px] font-bold transition-colors cursor-pointer ${
-                draft.destinationType === "arrival"
-                  ? "bg-white text-[#0050c4] shadow-2xs"
-                  : "text-[#4e5e75] hover:text-[#061426]"
-              }`}
-            >
-              {arrivalTypeLabel}
-            </button>
-            <button
-              type="button"
-              onClick={() => onReplaceDraft(applyDestinationTypeChange(draft, "address"))}
-              className={`rounded-[6px] text-[12px] font-bold transition-colors cursor-pointer ${
-                draft.destinationType === "address"
-                  ? "bg-white text-[#0050c4] shadow-2xs"
-                  : "text-[#4e5e75] hover:text-[#061426]"
-              }`}
-            >
-              {t("Final address", "عنوان نهائي")}
-            </button>
+          <div className="grid grid-cols-2 gap-2.5">
+            {(
+              [
+                { id: "arrival" as const, label: arrivalTypeLabel },
+                { id: "address" as const, label: t("Final address", "عنوان نهائي") },
+              ]
+            ).map((opt) => {
+              const selected = draft.destinationType === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => onReplaceDraft(applyDestinationTypeChange(draft, opt.id))}
+                  className={`h-[40px] px-3 rounded-[9px] border-[1.5px] flex items-center gap-2 text-[12.5px] font-bold transition-all cursor-pointer text-start ${
+                    selected
+                      ? "border-[#0062e6] bg-[#eef4ff] text-[#0050c4] shadow-[0_2px_8px_rgba(0,98,230,0.10)]"
+                      : hasError("destinationType")
+                      ? "border-rose-400 bg-rose-50/40 text-[#061426] hover:border-rose-500"
+                      : "border-[#c9d5e6] bg-white text-[#1e293b] hover:border-[#0062e6] hover:bg-[#f8fbff]"
+                  }`}
+                >
+                  <span
+                    className={`w-[16px] h-[16px] rounded-full border-[1.5px] flex items-center justify-center shrink-0 transition-colors ${
+                      selected ? "border-[#0062e6] bg-white" : "border-[#94a3b8] bg-white"
+                    }`}
+                  >
+                    {selected && <span className="w-[8px] h-[8px] rounded-full bg-[#0062e6]" />}
+                  </span>
+                  <span className="truncate">{opt.label}</span>
+                </button>
+              );
+            })}
           </div>
           {!isExport && draft.operatingCountryCode && (
             <p className="mt-1 text-[11px] font-medium text-[#64748b]">
@@ -527,52 +532,60 @@ export function NewRequestRouteIncotermSection({
                 </div>
               )}
 
-              {/* EXW, FCA, CPT, CIP, DPU, DAP, DDP: written address + optional URL */}
+              {/* EXW, FCA, CPT, CIP, DPU, DAP, DDP: written address OR valid location link */}
               {(importPointType === "supplier_pickup" ||
                 importPointType === "named_place" ||
                 importPointType === "delivery_point") && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[12px] font-bold text-[#061426] mb-1">
-                      {importPointType === "supplier_pickup"
-                        ? t("Pickup address", "عنوان استلام الشحنة")
-                        : t("Named place / address", "المكان / العنوان المسمى")}{" "}
-                      <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={draft.incotermAddress}
-                      onChange={(e) => onPatchDraft({ incotermAddress: e.target.value })}
-                      placeholder={t(
-                        "Factory, warehouse, industrial zone…",
-                        "المصنع، المستودع، المنطقة…"
-                      )}
-                      className={`w-full h-[38px] px-3 rounded-[8px] border text-[13px] font-semibold text-[#061426] bg-white focus:outline-none ${
-                        hasError("incotermAddress")
-                          ? "border-rose-500 bg-rose-50/40"
-                          : "border-[#c9d5e6] focus:border-[#0062e6]"
-                      }`}
-                    />
+                <div className="space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[12px] font-bold text-[#061426] mb-1">
+                        {importPointType === "supplier_pickup"
+                          ? t("Pickup address", "عنوان استلام الشحنة")
+                          : t("Named place / address", "المكان / العنوان المسمى")}{" "}
+                        <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={draft.incotermAddress}
+                        onChange={(e) => onPatchDraft({ incotermAddress: e.target.value })}
+                        placeholder={t(
+                          "Factory, warehouse, industrial zone…",
+                          "المصنع، المستودع، المنطقة…"
+                        )}
+                        className={`w-full h-[38px] px-3 rounded-[8px] border text-[13px] font-semibold text-[#061426] bg-white focus:outline-none ${
+                          hasError("incotermAddress")
+                            ? "border-rose-500 bg-rose-50/40"
+                            : "border-[#c9d5e6] focus:border-[#0062e6]"
+                        }`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[12px] font-bold text-[#061426] mb-1">
+                        {t("Location link (or address)", "رابط الموقع (أو العنوان)")}
+                      </label>
+                      <input
+                        type="url"
+                        dir="ltr"
+                        value={draft.incotermLocationUrl}
+                        onChange={(e) =>
+                          onPatchDraft({ incotermLocationUrl: e.target.value })
+                        }
+                        placeholder="https://maps.google.com/..."
+                        className={`w-full h-[38px] px-3 rounded-[8px] border text-[13px] font-medium text-[#061426] bg-white focus:outline-none ${
+                          hasError("incotermLocationUrl")
+                            ? "border-rose-500 bg-rose-50/40"
+                            : "border-[#c9d5e6] focus:border-[#0062e6]"
+                        }`}
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-[12px] font-bold text-[#061426] mb-1">
-                      {t("Location link (optional)", "رابط الموقع (اختياري)")}
-                    </label>
-                    <input
-                      type="url"
-                      dir="ltr"
-                      value={draft.incotermLocationUrl}
-                      onChange={(e) =>
-                        onPatchDraft({ incotermLocationUrl: e.target.value })
-                      }
-                      placeholder="https://maps.google.com/..."
-                      className={`w-full h-[38px] px-3 rounded-[8px] border text-[13px] font-medium text-[#061426] bg-white focus:outline-none ${
-                        hasError("incotermLocationUrl")
-                          ? "border-rose-500 bg-rose-50/40"
-                          : "border-[#c9d5e6] focus:border-[#0062e6]"
-                      }`}
-                    />
-                  </div>
+                  <p className="text-[11px] font-medium text-[#64748b]">
+                    {t(
+                      "Provide a written address, a valid http(s) location link, or both.",
+                      "أدخل العنوان كتابةً أو رابط موقع http(s) صحيحاً أو كليهما."
+                    )}
+                  </p>
                 </div>
               )}
             </div>

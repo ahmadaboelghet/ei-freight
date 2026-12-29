@@ -28,7 +28,6 @@ import {
   saveQuoteFreightMarkup,
   sendOffersToClient,
   shareBestAvailableRate,
-  startExecution,
   startFinalCall,
   subscribeToAllProactiveOffers,
   subscribeToClients,
@@ -270,11 +269,6 @@ export function AdminDashboard() {
             onPublishVersion={async (input) =>
               publishAdminRequestVersion(selectedRfq.id, input)
             }
-            onStartExecution={async (initTracking) => {
-              await runSafeAdminAction(() =>
-                startExecution(selectedRfq.id, initTracking)
-              );
-            }}
             onUpdateTracking={async (patch) => {
               await runSafeAdminAction(() =>
                 updateAdminShipmentTracking(selectedRfq.id, patch)
@@ -408,6 +402,7 @@ export function AdminDashboard() {
           <AdminLocationsTab
             countries={countries}
             locations={locations}
+            rfqs={rfqs}
             onSaveCountry={addMasterCountry}
             onSaveLocation={(loc, isEdit) =>
               isEdit ? updateMasterLocation(loc) : addMasterLocation(loc)

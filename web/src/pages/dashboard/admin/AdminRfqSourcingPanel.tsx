@@ -547,9 +547,13 @@ export function AdminRfqSourcingPanel({
               <input
                 type="number"
                 min={1}
-                max={168}
+                max={720}
                 value={finalCallHours}
-                onChange={(e) => setFinalCallHours(Number(e.target.value) || 24)}
+                onChange={(e) =>
+                  setFinalCallHours(
+                    Math.min(720, Math.max(1, Number(e.target.value) || 24))
+                  )
+                }
                 className="w-full h-10 px-3 mt-1 rounded-[10px] border border-[#cbd5e1] text-[13px]"
               />
             </div>

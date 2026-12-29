@@ -346,6 +346,26 @@ describe("updateProviderShipmentTracking (Staff-Only & Sea-Only B/L Rule)", () =
     ).rejects.toMatchObject({ code: "permission-denied" } as Partial<HttpsError>);
   });
 
+  it("rejects Sea B/L released without release date", async () => {
+    store.set("rfqs/RFQ-SEA", {
+      id: "RFQ-SEA",
+      client: "uid-client-1",
+      mode: "sea",
+    });
+
+    await expect(
+      updateProviderShipmentTracking(opsUser, {
+        rfqId: "RFQ-SEA",
+        tracking: {
+          status: "departed",
+          atdOrEtd: "2026-12-20",
+          etaOrAta: "2027-01-05",
+          blStatus: "released",
+        },
+      })
+    ).rejects.toMatchObject({ code: "invalid-argument" } as Partial<HttpsError>);
+  });
+
   it("persists B/L release status & emits bl_released notification for Sea shipments", async () => {
     store.set("rfqs/RFQ-SEA", {
       id: "RFQ-SEA",
@@ -360,13 +380,13 @@ describe("updateProviderShipmentTracking (Staff-Only & Sea-Only B/L Rule)", () =
         atdOrEtd: "2026-12-20",
         etaOrAta: "2027-01-05",
         blStatus: "released",
+        blDate: "2026-12-21",
       },
     });
 
     const tracking = store.get("rfqs/RFQ-SEA")?.tracking as Record<string, unknown>;
     expect(tracking.blStatus).toBe("released");
-    expect(typeof tracking.blDate).toBe("string");
-    expect((tracking.blDate as string).length).toBe(10);
+    expect(tracking.blDate).toBe("2026-12-21");
 
     const notifs = findCollectionDocs("notifications");
     expect(notifs.some((n) => n.recipientUid === "uid-client-1" && n.type === "bl_released")).toBe(true);

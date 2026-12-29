@@ -30,8 +30,13 @@ import {
   FCL_PAYLOAD_HINTS,
   getTodayIsoDate,
   hasFreshAvailableMsds,
+  isFclContainerDimensionsRequired,
+  isFclContainerPhotoEligible,
+  isFclContainerWeightRequired,
   NewRequestDraftState,
   PackagingType,
+  updateFclContainerRowSize,
+  validateCargoPhotoFile,
   validateUploadFile,
 } from "./newRequestFormLogic";
 
@@ -42,6 +47,8 @@ interface Props {
   onPatchDraft: (patch: Partial<NewRequestDraftState>) => void;
   onAddFile: (category: "msds", file: File, item: DraftFileItem, replaceId?: string) => void;
   onRemoveFile: (category: "msds", fileId: string) => void;
+  onAddContainerPhoto: (rowId: string, file: File, item: DraftFileItem, replaceId?: string) => void;
+  onRemoveContainerPhoto: (rowId: string, fileId: string) => void;
 }
 
 function SectionBadge({ num }: { num: number }) {
@@ -224,11 +231,16 @@ export function NewRequestCargoSection({
   onPatchDraft,
   onAddFile,
   onRemoveFile,
+  onAddContainerPhoto,
+  onRemoveContainerPhoto,
 }: Props) {
   const { t } = useLanguage();
   const msdsInputRef = useRef<HTMLInputElement>(null);
   const replaceMsdsIdRef = useRef<string | undefined>(undefined);
+  const photoInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const replacePhotoIdRef = useRef<{ rowId: string; photoId: string } | null>(null);
   const [msdsErrors, setMsdsErrors] = useState<string[]>([]);
+  const [photoErrors, setPhotoErrors] = useState<Record<string, string[]>>({});
   const [expandedDimsRows, setExpandedDimsRows] = useState<Record<string, boolean>>({});
 
   const todayIso = useMemo(() => getTodayIsoDate(), []);
@@ -238,8 +250,20 @@ export function NewRequestCargoSection({
   const isRoadFtl = draft.freightMode === "road" && draft.shipmentSubtype === "FTL";
   const isRoadLtl = draft.freightMode === "road" && draft.shipmentSubtype === "LTL";
 
-  const has20Gp = isSeaFcl && draft.containers.some((c) => c.size === "20' GP");
-  const fclWeightRequired = has20Gp || draft.overweight;
+  const weightTriggerSizes = useMemo(
+    () =>
+      isSeaFcl
+        ? Array.from(
+            new Set(
+              draft.containers
+                .map((c) => c.size)
+                .filter((sz) => isFclContainerWeightRequired(sz))
+            )
+          )
+        : [],
+    [isSeaFcl, draft.containers]
+  );
+  const fclWeightRequired = weightTriggerSizes.length > 0 || draft.overweight;
 
   const airEstimates = useMemo(
     () =>
@@ -285,10 +309,60 @@ export function NewRequestCargoSection({
     setMsdsErrors(errors);
   };
 
+  const handleContainerPhotosSelected = (rowId: string, fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    const errors: string[] = [];
+    const target =
+      replacePhotoIdRef.current && replacePhotoIdRef.current.rowId === rowId
+        ? replacePhotoIdRef.current.photoId
+        : undefined;
+    replacePhotoIdRef.current = null;
+
+    Array.from(fileList).forEach((file, idx) => {
+      const check = validateCargoPhotoFile(file);
+      if (!check.ok) {
+        errors.push(t(check.errorEn, check.errorAr));
+        return;
+      }
+      const item: DraftFileItem = {
+        id:
+          target && idx === 0
+            ? target
+            : `photo-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        name: file.name,
+        size: file.size,
+        type: check.mime,
+        category: "cargo_photo",
+        uploadedAt: new Date().toISOString(),
+        status: "ready",
+        available: true,
+        visibility: "internal",
+        previewUrl: URL.createObjectURL(file),
+      };
+      onAddContainerPhoto(rowId, file, item, target && idx === 0 ? target : undefined);
+    });
+    setPhotoErrors((prev) => ({ ...prev, [rowId]: errors }));
+  };
+
   const updateContainerRow = (id: string, patch: Partial<ContainerSpecRow>) => {
     onPatchDraft({
       containers: draft.containers.map((r) => (r.id === id ? { ...r, ...patch } : r)),
     });
+  };
+
+  const handleContainerSizeChange = (id: string, nextSize: ContainerSpecRow["size"]) => {
+    onPatchDraft({
+      containers: draft.containers.map((r) =>
+        r.id === id ? updateFclContainerRowSize(r, nextSize) : r
+      ),
+    });
+    if (!isFclContainerPhotoEligible(nextSize)) {
+      setPhotoErrors((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    }
   };
 
   const needsReuploadMsds =
@@ -411,7 +485,7 @@ export function NewRequestCargoSection({
           {draft.isDangerous && (
             <div className="space-y-2 pt-2 border-t border-slate-200/70">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11.5px] font-bold text-rose-700">
+                <span className="text-[11.5px] font-bold text-[#061426]">
                   {t("MSDS documents (required)", "ملفات MSDS (إلزامية)")}{" "}
                   <span className="text-rose-500">*</span>
                 </span>
@@ -421,7 +495,7 @@ export function NewRequestCargoSection({
                     replaceMsdsIdRef.current = undefined;
                     msdsInputRef.current?.click();
                   }}
-                  className="h-[30px] px-2.5 rounded-[7px] bg-white border border-rose-300 text-rose-700 hover:bg-rose-50 text-[11.5px] font-bold cursor-pointer"
+                  className="h-[30px] px-2.5 rounded-[7px] bg-white border border-[#cbd5e1] text-[#0050c4] hover:bg-[#f4f8ff] text-[11.5px] font-bold cursor-pointer transition-colors"
                 >
                   + {t("Upload MSDS", "رفع MSDS")}
                 </button>
@@ -455,12 +529,22 @@ export function NewRequestCargoSection({
               )}
 
               {msdsErrors.length > 0 && (
-                <div className="space-y-1">
+                <div className="rounded-[8px] bg-rose-50 border border-rose-300 px-2.5 py-2 space-y-1">
                   {msdsErrors.map((err, i) => (
                     <p key={i} className="text-[11px] font-semibold text-rose-700">
                       {err}
                     </p>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      replaceMsdsIdRef.current = undefined;
+                      msdsInputRef.current?.click();
+                    }}
+                    className="text-[11px] font-bold text-rose-800 underline cursor-pointer"
+                  >
+                    {t("Retry upload", "إعادة المحاولة")}
+                  </button>
                 </div>
               )}
 
@@ -469,22 +553,48 @@ export function NewRequestCargoSection({
                   {draft.msdsFiles.map((file) => {
                     const needsReconfirm =
                       !file.available || file.status === "reconfirmation_required";
+                    const isUploading = file.status === "uploading";
                     return (
                       <div
                         key={file.id}
-                        className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[8px] border text-[11.5px] ${
+                        className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-[8px] border text-[11.5px] ${
                           needsReconfirm
                             ? "bg-amber-50 border-amber-300"
-                            : "bg-white border-rose-200"
+                            : isUploading
+                            ? "bg-[#f8fafd] border-[#cbd5e1]"
+                            : "bg-[#ecfdf3] border-[#a6f4c5]"
                         }`}
                       >
-                        <div className="min-w-0">
-                          <p className="font-bold text-[#061426] truncate">{file.name}</p>
-                          <p className="text-[10.5px] text-[#64748b]">
-                            {needsReconfirm
-                              ? t("Re-upload required", "يلزم إعادة الرفع")
-                              : `${(file.size / 1024).toFixed(0)} KB · ${t("Ready", "جاهز")}`}
-                          </p>
+                        <div className="flex items-center gap-2 min-w-0">
+                          {needsReconfirm ? (
+                            <span className="w-[22px] h-[22px] rounded-full bg-amber-500 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                              !
+                            </span>
+                          ) : isUploading ? (
+                            <span className="w-[22px] h-[22px] rounded-full border-2 border-[#cbd5e1] border-t-[#0062e6] animate-spin shrink-0" />
+                          ) : (
+                            <span className="w-[22px] h-[22px] rounded-full bg-[#13734d] text-white text-[12px] font-bold flex items-center justify-center shrink-0">
+                              ✓
+                            </span>
+                          )}
+                          <div className="min-w-0">
+                            <p className="font-bold text-[#061426] truncate">{file.name}</p>
+                            <p
+                              className={`text-[10.5px] font-semibold ${
+                                needsReconfirm
+                                  ? "text-amber-800"
+                                  : isUploading
+                                  ? "text-[#4e5e75]"
+                                  : "text-[#13734d]"
+                              }`}
+                            >
+                              {needsReconfirm
+                                ? t("Re-upload required", "يلزم إعادة الرفع")
+                                : isUploading
+                                ? t("Uploading…", "جارٍ الرفع…")
+                                : `${(file.size / 1024).toFixed(0)} KB · ${t("Uploaded", "تم الرفع")}`}
+                            </p>
+                          </div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           {file.previewUrl && (
@@ -519,6 +629,15 @@ export function NewRequestCargoSection({
                     );
                   })}
                 </div>
+              )}
+
+              {hasError("msdsFiles") && !hasFreshAvailableMsds(draft.msdsFiles) && (
+                <p className="text-[11px] font-semibold text-rose-700">
+                  {t(
+                    "Please upload at least one valid MSDS file to continue.",
+                    "يرجى رفع ملف MSDS واحد صالح على الأقل للمتابعة."
+                  )}
+                </p>
               )}
             </div>
           )}
@@ -606,12 +725,15 @@ export function NewRequestCargoSection({
 
           <div className="space-y-3">
             {draft.containers.map((row, idx) => {
-              const isRoro = row.size === "RORO";
-              const showDims = isRoro || Boolean(expandedDimsRows[row.id]);
+              const dimsRequired = isFclContainerDimensionsRequired(row.size);
+              const photoEligible = isFclContainerPhotoEligible(row.size);
+              const showDims = dimsRequired || Boolean(expandedDimsRows[row.id]);
               const qtyErr = hasError(`container-${idx}-qty`);
               const otherErr = hasError(`container-${idx}-otherType`);
               const dimErr = hasError(`container-${idx}-dimensions`);
               const payloadHint = FCL_PAYLOAD_HINTS[row.size];
+              const rowPhotoErrors = photoErrors[row.id] || [];
+              const rowPhotos = row.photos || [];
 
               return (
                 <div
@@ -626,9 +748,10 @@ export function NewRequestCargoSection({
                       <select
                         value={row.size}
                         onChange={(e) =>
-                          updateContainerRow(row.id, {
-                            size: e.target.value as ContainerSpecRow["size"],
-                          })
+                          handleContainerSizeChange(
+                            row.id,
+                            e.target.value as ContainerSpecRow["size"]
+                          )
                         }
                         className="w-full h-[38px] px-3 rounded-[8px] border border-[#c9d5e6] bg-white text-[13px] font-bold text-[#061426]"
                       >
@@ -669,7 +792,7 @@ export function NewRequestCargoSection({
                     </div>
 
                     <div className="flex items-center gap-2 pb-0.5">
-                      {!isRoro && (
+                      {!dimsRequired && (
                         <button
                           type="button"
                           onClick={() =>
@@ -726,12 +849,124 @@ export function NewRequestCargoSection({
                   {showDims && (
                     <DimensionsRepeater
                       sets={row.dimensions}
-                      required={isRoro}
+                      required={dimsRequired}
                       hasError={dimErr}
                       onChangeSets={(next) =>
                         updateContainerRow(row.id, { dimensions: next })
                       }
                     />
+                  )}
+
+                  {/* Optional Attach Photo (Flat Rack, Open Top, RORO only) */}
+                  {photoEligible && (
+                    <div className="rounded-[10px] border border-[#dce4ef] bg-white p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="text-[12px] font-bold text-[#061426]">
+                            {t("Attach photo", "إرفاق صورة")}{" "}
+                            <span className="text-[11px] font-medium text-[#64748b]">
+                              {t("(optional)", "(اختياري)")}
+                            </span>
+                          </span>
+                          <p className="text-[10.5px] font-medium text-[#64748b]">
+                            {t(
+                              "JPG, JPEG, PNG, or WEBP (max 10 MB each). Internal visibility.",
+                              "الصيغ: JPG, JPEG, PNG, WEBP (حد أقصى 10 ميجابايت). مرئية لفريق Spider فقط."
+                            )}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            replacePhotoIdRef.current = null;
+                            photoInputRefs.current[row.id]?.click();
+                          }}
+                          className="h-[30px] px-2.5 rounded-[7px] bg-white border border-[#cbd5e1] text-[11.5px] font-bold text-[#0050c4] hover:bg-[#f4f8ff] cursor-pointer"
+                        >
+                          + {t("Attach photo", "إرفاق صورة")}
+                        </button>
+                        <input
+                          ref={(el) => {
+                            photoInputRefs.current[row.id] = el;
+                          }}
+                          type="file"
+                          multiple
+                          accept=".jpg,.jpeg,.png,.webp"
+                          className="hidden"
+                          onChange={(e) => {
+                            handleContainerPhotosSelected(row.id, e.target.files);
+                            e.target.value = "";
+                          }}
+                        />
+                      </div>
+
+                      {rowPhotoErrors.length > 0 && (
+                        <div className="rounded-[8px] bg-rose-50 border border-rose-300 px-2.5 py-1.5 space-y-0.5">
+                          {rowPhotoErrors.map((err, i) => (
+                            <p key={i} className="text-[11px] font-semibold text-rose-700">
+                              {err}
+                            </p>
+                          ))}
+                        </div>
+                      )}
+
+                      {rowPhotos.length > 0 && (
+                        <div className="space-y-1.5">
+                          {rowPhotos.map((photo) => (
+                            <div
+                              key={photo.id}
+                              className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[8px] border border-[#a6f4c5] bg-[#ecfdf3] text-[11.5px]"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="w-[20px] h-[20px] rounded-full bg-[#13734d] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                                  ✓
+                                </span>
+                                <div className="min-w-0">
+                                  <p className="font-bold text-[#061426] truncate">
+                                    {photo.name}
+                                  </p>
+                                  <p className="text-[10.5px] font-semibold text-[#13734d]">
+                                    {(photo.size / 1024).toFixed(0)} KB
+                                  </p>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                {photo.previewUrl && (
+                                  <a
+                                    href={photo.previewUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-[#0050c4] font-bold hover:underline"
+                                  >
+                                    {t("Preview", "معاينة")}
+                                  </a>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    replacePhotoIdRef.current = {
+                                      rowId: row.id,
+                                      photoId: photo.id,
+                                    };
+                                    photoInputRefs.current[row.id]?.click();
+                                  }}
+                                  className="text-[#0050c4] font-bold hover:underline cursor-pointer"
+                                >
+                                  {t("Replace", "استبدال")}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onRemoveContainerPhoto(row.id, photo.id)}
+                                  className="text-rose-600 font-bold hover:underline cursor-pointer"
+                                >
+                                  {t("Remove", "حذف")}
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
               );
@@ -815,11 +1050,11 @@ export function NewRequestCargoSection({
             </div>
           </div>
 
-          {has20Gp && !draft.overweight && (
+          {weightTriggerSizes.length > 0 && !draft.overweight && (
             <p className="text-[11.5px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-[8px] px-3 py-1.5">
               {t(
-                "Cargo weight is mandatory whenever a 20' GP container is requested, even if Overweight cargo is unchecked.",
-                "وزن البضاعة إلزامي عند طلب حاوية 20' GP حتى لو لم يتم اختيار حمولة زائدة."
+                `Cargo weight is mandatory for ${weightTriggerSizes.join(", ")}, even if Overweight cargo is unchecked.`,
+                `وزن البضاعة إلزامي عند اختيار ${weightTriggerSizes.join("، ")} حتى لو لم يتم اختيار حمولة زائدة.`
               )}
             </p>
           )}
@@ -1400,6 +1635,11 @@ export function NewRequestCargoSection({
               <input
                 type="date"
                 dir="ltr"
+                min={
+                  draft.cargoReadyDate && draft.cargoReadyDate >= todayIso
+                    ? draft.cargoReadyDate
+                    : todayIso
+                }
                 value={draft.pickupDate}
                 onChange={(e) => onPatchDraft({ pickupDate: e.target.value })}
                 className={`w-full h-[38px] px-2.5 rounded-[8px] border text-[13px] font-semibold bg-white focus:outline-none ${

@@ -77,7 +77,13 @@ export function computeAnonymizedBestOfferSummary(
   quotes: RawCarrierQuote[],
   visibleFields: string[] = ["price", "transit"]
 ): string | undefined {
-  const active = quotes.filter((q) => q.status !== "withdrawn" && q.totalPrice > 0);
+  // Spec Section 20: Exclude internal offers from Final Call / Best Available Rate benchmarks
+  const active = quotes.filter(
+    (q) =>
+      q.status !== "withdrawn" &&
+      q.providerId !== "internal" &&
+      q.totalPrice > 0
+  );
   if (active.length === 0) return undefined;
   const lowest = [...active].sort((a, b) => a.totalPrice - b.totalPrice)[0];
   const parts: string[] = [];
@@ -180,6 +186,15 @@ export function blindQuoteForClient(
       : quote.freightRate;
   const originCharges = Number(quote.originCharges) || 0;
   const destCharges = Number(quote.destCharges) || 0;
+  const freightCurrency = String(quote.currency || "USD").toUpperCase();
+  const dischargeByCur = quote.dischargeTotalsByCurrency as
+    | Record<string, number>
+    | undefined;
+  const hasCrossCurrencyDischarge =
+    Boolean(dischargeByCur) &&
+    Object.entries(dischargeByCur || {}).some(
+      ([cur, amt]) => cur.toUpperCase() !== freightCurrency && Number(amt) > 0
+    );
 
   return stripUndefined({
     id: quote.id,
@@ -188,9 +203,11 @@ export function blindQuoteForClient(
     freightRate: effectiveFreight,
     originCharges,
     destCharges,
-    totalPrice: effectiveFreight + originCharges + destCharges,
+    totalPrice: hasCrossCurrencyDischarge
+      ? effectiveFreight + originCharges
+      : effectiveFreight + originCharges + destCharges,
     sellingPrice: effectiveFreight,
-    currency: quote.currency || "USD",
+    currency: freightCurrency,
     transitDays: Number(quote.transitDays) || 14,
     routingType: quote.routingType === "transit" ? "transit" : "direct",
     serviceType: quote.serviceType,

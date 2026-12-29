@@ -230,26 +230,25 @@ test.describe("Spider Freight Platform — E2E", () => {
     expect(clientBodyText).not.toContain("SilkRoute Forwarding");
     expect(clientBodyText).not.toContain("Tarek Mansour");
 
-    // Select offer and confirm
+    // Select offer and confirm — moves straight to In progress automatically
     await page.getByRole("button", { name: /Select offer/i }).first().click();
     await expect(page.getByText("Confirm offer selection")).toBeVisible();
     await page.getByRole("button", { name: "Confirm selection" }).click();
-    await expect(page.getByRole("heading", { name: "Offer selected" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Shipment in progress" })).toBeVisible();
+    await expect(page.getByText("Offer selected. Execution has started.")).toBeVisible();
 
     // ─────────────────────────────────────────────────────────────────────────
-    // 6. ADMIN EXECUTION, TRACKING UPDATE & SEA B/L RELEASE
+    // 6. ADMIN TRACKING UPDATE & SEA B/L RELEASE (NO MANUAL START EXECUTION)
     // ─────────────────────────────────────────────────────────────────────────
     await page.getByRole("button", { name: "Account menu" }).click();
     await page.getByRole("button", { name: /Ibrahim Al-Iraqi/i }).click();
 
     await page.getByRole("button", { name: "RFQ pipeline" }).first().click();
-    const approvedRow = page.locator("tbody tr", { hasText: "Furniture components" }).first();
-    await expect(approvedRow).toBeVisible();
-    await approvedRow.click();
+    const activeRow = page.locator("tbody tr", { hasText: "Furniture components" }).first();
+    await expect(activeRow).toBeVisible();
+    await activeRow.click();
 
-    // Start execution
-    await page.getByRole("button", { name: "Start execution" }).first().click();
-    await page.locator("div.fixed").getByRole("button", { name: "Start execution" }).click();
+    // Already in_progress automatically — Update shipment is immediately visible
     await expect(page.getByRole("button", { name: "Update shipment" })).toBeVisible();
 
     // Update shipment schedule status -> Departed
@@ -257,10 +256,12 @@ test.describe("Spider Freight Platform — E2E", () => {
     await page.locator("div.fixed select").selectOption("departed");
     await page.locator("div.fixed").getByRole("button", { name: "Save & Notify Client" }).click();
 
-    // Sea-only B/L release status update (pending -> released)
+    // Sea-only B/L release status update (released requires date)
     const blButton = page.getByRole("button", { name: "Update B/L status" });
     await expect(blButton).toBeVisible();
     await blButton.click();
+    await page.locator("div.fixed select").selectOption("released");
+    await page.locator("div.fixed").getByRole("button", { name: "Save B/L status" }).click();
 
     // Switch back to Client and verify In Progress + B/L Released tracking view
     await page.getByRole("button", { name: "Account menu" }).click();
@@ -274,6 +275,6 @@ test.describe("Spider Freight Platform — E2E", () => {
 
     await expect(page.getByRole("heading", { name: "Shipment in progress" })).toBeVisible();
     await expect(page.getByText("B/L Released", { exact: true })).toBeVisible();
-    await expect(page.getByText("B/L released", { exact: true })).toBeVisible();
+    await expect(page.getByText("B/L release status", { exact: true })).toBeVisible();
   });
 });

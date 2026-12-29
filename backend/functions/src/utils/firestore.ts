@@ -39,7 +39,7 @@ export function stripUndefined<T>(val: T): T {
 
 export interface ServerNotificationParams {
   recipientUid: string;
-  recipientRole?: "client" | "provider" | "admin";
+  recipientRole?: "client" | "provider" | "admin" | "staff";
   type: string;
   entityId?: string;
   title: string;

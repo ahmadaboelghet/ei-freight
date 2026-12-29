@@ -47,7 +47,6 @@ export async function sendShortlistedOffersToClient(
   const rfqRef = db().collection("rfqs").doc(rfqId);
   const projRef = db().collection("providerRfqs").doc(rfqId);
   let clientUid = "";
-  let shortlistedProviders: string[] = [];
 
   await db().runTransaction(async (tx) => {
     const [rfqSnap, quotesSnap] = await Promise.all([
@@ -60,6 +59,29 @@ export async function sendShortlistedOffersToClient(
     const rfqData = rfqSnap.data() as Record<string, unknown>;
     clientUid = String(rfqData.client || rfqData.clientId || "");
 
+    // Spec Section 21: Block sending the exact same set of offer IDs twice
+    const prevSentIds = Array.isArray(rfqData.lastSentQuoteIds)
+      ? (rfqData.lastSentQuoteIds as string[]).filter(Boolean).sort()
+      : Array.isArray(rfqData.quotes)
+      ? (rfqData.quotes as Array<Record<string, unknown>>)
+          .filter((q) => q.sentToClient === true)
+          .map((q) => String(q.id || ""))
+          .filter(Boolean)
+          .sort()
+      : [];
+    const nextSentIds = [...selectedIds].sort();
+    if (
+      rfqData.status === "offers_sent" &&
+      prevSentIds.length > 0 &&
+      prevSentIds.length === nextSentIds.length &&
+      prevSentIds.every((id, i) => id === nextSentIds[i])
+    ) {
+      throw new HttpsError(
+        "failed-precondition",
+        "This exact set of offers has already been sent to the client."
+      );
+    }
+
     let rawQuotes = quotesSnap.docs.map((d) => d.data() as RawCarrierQuote);
     // Backward compatibility if legacy quotes lived on rfqData.quotes before subcollection migration
     if (rawQuotes.length === 0 && Array.isArray(rfqData.quotes)) {
@@ -71,14 +93,6 @@ export async function sendShortlistedOffersToClient(
     );
     const blindedClientQuotes = selectedQuotes.map((q, idx) =>
       blindQuoteForClient(q, sellingPricesMap?.[q.id], idx + 1)
-    );
-
-    shortlistedProviders = Array.from(
-      new Set(
-        selectedQuotes
-          .map((q) => q.providerId)
-          .filter((pid) => pid && pid !== "internal" && pid !== "blinded")
-      )
     );
 
     for (const qDoc of quotesSnap.docs) {
@@ -97,6 +111,7 @@ export async function sendShortlistedOffersToClient(
       status: "offers_sent",
       adminNotes: input.adminNotes || "",
       offersSentToClient: true,
+      lastSentQuoteIds: nextSentIds,
       updatedAt: FieldValue.serverTimestamp(),
     });
 
@@ -124,18 +139,7 @@ export async function sendShortlistedOffersToClient(
           }),
         ]
       : []),
-    ...shortlistedProviders.map((pid) =>
-      writeServerNotification({
-        recipientUid: pid,
-        recipientRole: "provider",
-        type: "quote_advanced",
-        entityId: rfqId,
-        title: "Your quote advanced to client review",
-        titleAr: "تقدّم عرض السعر لمراجعة العميل",
-        body: `Your quotation for ${rfqId} was shortlisted and sent to the client.`,
-        bodyAr: `تم ترشيح عرضك للطلب ${rfqId} وإرساله للعميل للمراجعة.`,
-      })
-    ),
+    // Spec Section 19: "Shortlisted" is strictly internal and must never be sent to providers.
     writeAuditLog({
       action: "admin.send_offers_to_client",
       actorUid: caller.uid,
@@ -162,9 +166,17 @@ export async function startProviderFinalCall(
     note?: string;
   }
 ): Promise<{ rfqId: string; endsAt: string }> {
-  assertAdminOrStaff(caller);
+  if (caller.role !== "admin") {
+    throw new HttpsError(
+      "permission-denied",
+      "Only Admin can start a Final Call round."
+    );
+  }
   const rfqId = String(input.rfqId || "").trim();
-  const countdownMinutes = Math.max(1, Number(input.countdownMinutes) || 60);
+  const countdownMinutes = Math.min(
+    43_200,
+    Math.max(1, Number(input.countdownMinutes) || 45)
+  );
   const visibleFields = Array.isArray(input.visibleFields)
     ? input.visibleFields
     : ["price", "transit"];
@@ -294,10 +306,18 @@ export async function updateProviderShipmentTracking(
           : rawBl === "pending"
           ? "pending"
           : "not_released";
-      resolvedBlDate =
-        resolvedBlStatus === "released"
-          ? String(input.tracking.blDate || "").trim() || new Date().toISOString().slice(0, 10)
-          : "";
+      if (resolvedBlStatus === "released") {
+        const trimmedDate = String(input.tracking.blDate || "").trim();
+        if (!trimmedDate) {
+          throw new HttpsError(
+            "invalid-argument",
+            "B/L release date is required when marking B/L as Released."
+          );
+        }
+        resolvedBlDate = trimmedDate;
+      } else {
+        resolvedBlDate = "";
+      }
     }
 
     const tracking = stripUndefined({

@@ -31,6 +31,14 @@ import {
 const db = () => getFirestore();
 
 const LOCKED_STAGES = new Set(["approved", "in_progress", "history"]);
+const LOCKED_STATUSES = new Set([
+  "in_progress",
+  "completed",
+  "cancelled",
+  "expired",
+  "selected",
+  "awarded",
+]);
 
 export type OperationsAmendmentDecision =
   | "approve_editing"
@@ -97,7 +105,7 @@ export const amendmentLifecycleService = {
         );
       }
       const stage = String(curr.stage || "").toLowerCase();
-      if (LOCKED_STAGES.has(stage)) {
+      if (LOCKED_STAGES.has(stage) || LOCKED_STATUSES.has(String(curr.status || ""))) {
         throw new HttpsError(
           "failed-precondition",
           "Amendments are not allowed from the Approved stage onward."
@@ -191,7 +199,7 @@ export const amendmentLifecycleService = {
         );
       }
       const stage = String(curr.stage || "").toLowerCase();
-      if (LOCKED_STAGES.has(stage)) {
+      if (LOCKED_STAGES.has(stage) || LOCKED_STATUSES.has(String(curr.status || ""))) {
         throw new HttpsError(
           "failed-precondition",
           "Amendments are not allowed from the Approved stage onward."
@@ -420,7 +428,7 @@ export const amendmentLifecycleService = {
 
       // approve_publish
       const stage = String(curr.stage || "").toLowerCase();
-      if (LOCKED_STAGES.has(stage)) {
+      if (LOCKED_STAGES.has(stage) || LOCKED_STATUSES.has(String(curr.status || ""))) {
         throw new HttpsError(
           "failed-precondition",
           "Cannot publish amendments from the Approved stage onward."

@@ -73,8 +73,8 @@ export function ProviderSubmittedOffersPane({
         )}
       </div>
 
-      {/* Benchmark · Best available rate */}
-      {localOffers.length > 0 && !isSelectedExecution && (
+      {/* Benchmark · Best available rate (shown ONLY when shared by Admin) */}
+      {localOffers.length > 0 && !isSelectedExecution && rfq.bestAvailableRate && (
         <div className="bg-gradient-to-r from-[#0c2340] to-[#14305a] border border-[#9cc2ff59] rounded-[14px] px-[20px] py-[18px] shadow-[0px_10px_24px_0px_#050f242e] flex flex-col gap-[10px] w-full">
           <div className="flex flex-wrap items-center gap-[8px] w-full">
             <img
@@ -88,36 +88,36 @@ export function ProviderSubmittedOffersPane({
                 "أفضل سعر متاح · من Spider"
               )}
             </span>
-            <span className="font-medium text-[12px] text-[#c9d6e8]">
-              {t("Today, 14:20", "اليوم، 14:20")}
-            </span>
+            {rfq.bestAvailableRate.sharedAt && (
+              <span className="font-medium text-[12px] text-[#c9d6e8]">
+                {new Date(rfq.bestAvailableRate.sharedAt).toLocaleString()}
+              </span>
+            )}
           </div>
 
           <p className="font-extrabold text-[20px] sm:text-[22px] leading-[1.2] text-white">
             {t(
-              "Best Available Rate — USD 3,850",
-              "أفضل سعر متاح — USD 3,850"
+              `Best Available Rate — ${rfq.bestAvailableRate.currency} ${rfq.bestAvailableRate.price.toLocaleString("en-US")}`,
+              `أفضل سعر متاح — ${rfq.bestAvailableRate.currency} ${rfq.bestAvailableRate.price.toLocaleString("en-US")}`
             )}
           </p>
 
           <p className="font-semibold text-[14px] text-[#dce5f0]">
-            {t(
-              `Direct · ${rfq.origin.replace(" Port", "")} → ${rfq.destination.replace(" Port", "")} · 18 days`,
-              `مباشر · ${rfq.origin.replace("ميناء ", "")} ← ${rfq.destination.replace("ميناء ", "")} · 18 يومًا`
-            )}
+            {`${rfq.bestAvailableRate.routing === "direct" ? t("Direct", "مباشر") : t("Indirect", "غير مباشر")} · ${rfq.bestAvailableRate.originPort} → ${rfq.bestAvailableRate.destinationPort} · ${rfq.bestAvailableRate.transitTime}`}
           </p>
 
-          <div className="flex flex-wrap gap-[6px]">
-            <span className="bg-[#ffffff24] border border-[#ffffff33] rounded-[8px] px-[10px] py-[5px] font-semibold text-[13px] text-white">
-              {t("All-in freight", "شحن شامل")}
-            </span>
-            <span className="bg-[#ffffff24] border border-[#ffffff33] rounded-[8px] px-[10px] py-[5px] font-semibold text-[13px] text-white">
-              {t(
-                "Includes origin THC",
-                "يشمل رسوم المناولة في ميناء الشحن"
-              )}
-            </span>
-          </div>
+          {rfq.bestAvailableRate.tags && rfq.bestAvailableRate.tags.length > 0 && (
+            <div className="flex flex-wrap gap-[6px]">
+              {rfq.bestAvailableRate.tags.map((tag) => (
+                <span
+                  key={tag}
+                  className="bg-[#ffffff24] border border-[#ffffff33] rounded-[8px] px-[10px] py-[5px] font-semibold text-[13px] text-white"
+                >
+                  {tag}
+                </span>
+              ))}
+            </div>
+          )}
 
           <div className="border-t border-[#ffffff24] pt-[10px] flex flex-wrap items-center justify-between gap-[12px] w-full">
             <p className="font-medium text-[13px] text-[#dce5f0]">

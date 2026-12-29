@@ -1051,10 +1051,15 @@ export function AdminProviderOffersTab({
                     {t("Decision", "القرار")}
                   </h2>
                   <p className="text-[12px] text-[#64748b] mt-0.5">
-                    {t(
-                      "Approving moves the offer to client matching. Nothing is sent to clients yet.",
-                      "الاعتماد ينقل العرض لمرحلة مطابقة العملاء. لن يتم إرسال أي شيء للعملاء بعد."
-                    )}
+                    {selectedOffer.offerType === "price_list"
+                      ? t(
+                          "Price lists are strictly internal reference only and are never sent to clients.",
+                          "قوائم الأسعار مرجع داخلي فقط ولا يتم إرسالها للعملاء أبداً."
+                        )
+                      : t(
+                          "Approving moves the offer to client matching. Nothing is sent to clients yet.",
+                          "الاعتماد ينقل العرض لمرحلة مطابقة العملاء. لن يتم إرسال أي شيء للعملاء بعد."
+                        )}
                   </p>
                 </div>
 
@@ -1066,19 +1071,23 @@ export function AdminProviderOffersTab({
                       setBusy(true);
                       try {
                         await onReviewOffer(selectedOffer.id, "approved");
-                        setSelectedClientIds(
-                          clients
-                            .filter((c) => c.status === "approved")
-                            .slice(0, 3)
-                            .map((c) => c.id)
-                        );
+                        if (selectedOffer.offerType !== "price_list") {
+                          setSelectedClientIds(
+                            clients
+                              .filter((c) => c.status === "approved")
+                              .slice(0, 3)
+                              .map((c) => c.id)
+                          );
+                        }
                       } finally {
                         setBusy(false);
                       }
                     }}
                     className="h-10 px-5 rounded-[8px] bg-[#f3a126] hover:bg-[#df9018] text-[#061426] text-[13px] font-bold cursor-pointer"
                   >
-                    {t("Approve and match clients", "اعتماد ومطابقة العملاء")}
+                    {selectedOffer.offerType === "price_list"
+                      ? t("Approve as reference", "اعتماد كمرجع داخلي")
+                      : t("Approve and match clients", "اعتماد ومطابقة العملاء")}
                   </button>
                   <button
                     type="button"

@@ -44,7 +44,7 @@ interface AdminRfqCommercialExecutionPanelProps {
   onPublishVersion?: (
     input: PublishAdminRequestVersionInput
   ) => Promise<PublishAdminRequestVersionResult>;
-  onStartExecution: (initTracking?: { etd?: string; eta?: string }) => Promise<void>;
+  onStartExecution?: (initTracking?: { etd?: string; eta?: string }) => Promise<void>;
   onUpdateTracking: (patch: Partial<RfqTracking>) => Promise<void>;
   onCompleteShipment: () => Promise<void>;
 }
@@ -58,14 +58,13 @@ export function AdminRfqCommercialExecutionPanel({
   onStartFinalCall,
   onShareBestRate,
   onPublishVersion,
-  onStartExecution,
   onUpdateTracking,
   onCompleteShipment,
 }: AdminRfqCommercialExecutionPanelProps) {
   const { lang, t } = useLanguage();
   const stageRef = formatAdminStageReference(rfq);
   const quotes = useMemo(() => rfq.quotes || [], [rfq.quotes]);
-  const editLocked = isRequestEditLocked(rfq.stage);
+  const editLocked = isRequestEditLocked(rfq.stage, rfq.status);
   const [showEditRequestModal, setShowEditRequestModal] = useState(false);
   const [versionToast, setVersionToast] = useState<string | null>(null);
   const versionHistoryRef = React.useRef<HTMLDivElement>(null);
@@ -107,13 +106,13 @@ export function AdminRfqCommercialExecutionPanel({
     }
   );
 
-  // Inline row markup editor draft state
-  const [inlineMode, setInlineMode] = useState<"percent" | "fixed">("percent");
+  // Inline row markup editor draft state (freight-only)
+  const [inlineMode, setInlineMode] = useState<"percent" | "fixed" | "final">("percent");
   const [inlineVal, setInlineVal] = useState<number>(5.2);
 
   // Batch markup modal state (Figma 1854:16703)
   const [showBatchMarkupModal, setShowBatchMarkupModal] = useState(false);
-  const [batchMode, setBatchMode] = useState<"percent" | "fixed">("percent");
+  const [batchMode, setBatchMode] = useState<"percent" | "fixed" | "final">("percent");
   const [batchVal, setBatchVal] = useState<number>(5.2);
 
   // Send to client dialog
@@ -122,7 +121,7 @@ export function AdminRfqCommercialExecutionPanel({
 
   // Configure Final Call dialog (Figma 1818:156054)
   const [showFinalCallModal, setShowFinalCallModal] = useState(false);
-  const [finalCallMinutes, setFinalCallMinutes] = useState(240);
+  const [finalCallMinutes, setFinalCallMinutes] = useState(45);
   const [finalCallFields, setFinalCallFields] = useState<string[]>([
     "lowestPrice",
     "transitDays",
@@ -130,8 +129,11 @@ export function AdminRfqCommercialExecutionPanel({
   const [finalCallNote, setFinalCallNote] = useState("");
 
   // Share Best Available Rate dialog (Figma 1715:14916)
+  // Spec Section 20: Exclude internal offers from benchmarks
   const lowestQuote = useMemo(() => {
-    const active = quotes.filter((q) => q.status !== "withdrawn");
+    const active = quotes.filter(
+      (q) => q.status !== "withdrawn" && q.providerId !== "internal"
+    );
     if (active.length === 0) return null;
     return [...active].sort(
       (a, b) => (a.freightRate || a.totalPrice) - (b.freightRate || b.totalPrice)
@@ -172,9 +174,15 @@ export function AdminRfqCommercialExecutionPanel({
   const [tagDraft, setTagDraft] = useState("");
   const [sharedToast, setSharedToast] = useState<string | null>(null);
 
-  // Start Execution / Update Shipment dialog
-  const [showStartExecModal, setShowStartExecModal] = useState(false);
+  // Update Shipment & Sea B/L Release modal state
   const [showUpdateShipModal, setShowUpdateShipModal] = useState(false);
+  const [showBlModal, setShowBlModal] = useState(false);
+  const [blStatusInput, setBlStatusInput] = useState<
+    "not_released" | "pending" | "released"
+  >(rfq.tracking?.blStatus || "not_released");
+  const [blDateInput, setBlDateInput] = useState<string>(
+    rfq.tracking?.blDate || new Date().toISOString().slice(0, 10)
+  );
   const [etdInput, setEtdInput] = useState(
     rfq.tracking?.atdOrEtd ||
       new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10)
@@ -257,7 +265,9 @@ export function AdminRfqCommercialExecutionPanel({
   const handleApplyInlineMarkup = async (q: RfqQuote) => {
     const base = getProviderFreight(q);
     const nextSell =
-      inlineMode === "percent"
+      inlineMode === "final"
+        ? Math.max(0, Math.round(inlineVal))
+        : inlineMode === "percent"
         ? Math.round(base * (1 + inlineVal / 100))
         : Math.round(base + inlineVal);
     const nextMap = { ...sellingOverrides, [q.id]: nextSell };
@@ -277,7 +287,9 @@ export function AdminRfqCommercialExecutionPanel({
       if (!q) return;
       const base = getProviderFreight(q);
       patch[id] =
-        batchMode === "percent"
+        batchMode === "final"
+          ? Math.max(0, Math.round(batchVal))
+          : batchMode === "percent"
           ? Math.round(base * (1 + batchVal / 100))
           : Math.round(base + batchVal);
     });
@@ -291,8 +303,25 @@ export function AdminRfqCommercialExecutionPanel({
     }
   };
 
+  const isSameAsLastSentSet = useMemo(() => {
+    if (rfq.status !== "offers_sent" || selectedQuoteIds.length === 0) return false;
+    const prev = (
+      rfq.lastSentQuoteIds && rfq.lastSentQuoteIds.length > 0
+        ? rfq.lastSentQuoteIds
+        : quotes.filter((q) => q.sentToClient).map((q) => q.id)
+    )
+      .filter(Boolean)
+      .sort();
+    const next = [...selectedQuoteIds].filter(Boolean).sort();
+    return (
+      prev.length > 0 &&
+      prev.length === next.length &&
+      prev.every((id, i) => id === next[i])
+    );
+  }, [rfq.status, rfq.lastSentQuoteIds, quotes, selectedQuoteIds]);
+
   const handleConfirmSend = async () => {
-    if (selectedQuoteIds.length === 0) return;
+    if (selectedQuoteIds.length === 0 || isSameAsLastSentSet) return;
     setSubmitting(true);
     try {
       const finalPrices: Record<string, number> = {};
@@ -382,17 +411,7 @@ export function AdminRfqCommercialExecutionPanel({
               </span>
             )}
 
-            {rfq.stage === "approved" && (
-              <button
-                type="button"
-                onClick={() => setShowStartExecModal(true)}
-                className="h-10 px-5 rounded-[8px] bg-[#f3a126] hover:bg-[#df9018] text-[#061426] text-[13px] font-bold cursor-pointer"
-              >
-                {t("Start execution", "بدء التنفيذ")}
-              </button>
-            )}
-
-            {rfq.stage === "in_progress" && (
+            {(rfq.stage === "in_progress" || rfq.stage === "approved") && (
               <>
                 <button
                   type="button"
@@ -405,26 +424,12 @@ export function AdminRfqCommercialExecutionPanel({
                   <button
                     type="button"
                     disabled={submitting}
-                    onClick={async () => {
-                      setSubmitting(true);
-                      try {
-                        const currBl = rfq.tracking?.blStatus || "not_released";
-                        const nextBl: "not_released" | "pending" | "released" =
-                          currBl === "not_released"
-                            ? "pending"
-                            : currBl === "pending"
-                            ? "released"
-                            : "not_released";
-                        await onUpdateTracking({
-                          blStatus: nextBl,
-                          blDate:
-                            nextBl === "released"
-                              ? new Date().toISOString().slice(0, 10)
-                              : "",
-                        });
-                      } finally {
-                        setSubmitting(false);
-                      }
+                    onClick={() => {
+                      setBlStatusInput(rfq.tracking?.blStatus || "not_released");
+                      setBlDateInput(
+                        rfq.tracking?.blDate || new Date().toISOString().slice(0, 10)
+                      );
+                      setShowBlModal(true);
                     }}
                     className="h-10 px-4 rounded-[8px] bg-white border border-[#061426]/80 hover:bg-[#f8fafc] text-[#061426] text-[13px] font-bold cursor-pointer"
                   >
@@ -489,14 +494,9 @@ export function AdminRfqCommercialExecutionPanel({
                               "This shipment is closed and archived in History.",
                               "تم إغلاق هذه الشحنة وأرشفتها في السجل."
                             )
-                          : rfq.stage === "approved"
-                          ? t(
-                              "Client approved the offer. Start execution to coordinate booking and tracking.",
-                              "وافق العميل على العرض. ابدأ التنفيذ لتنسيق الحجز والتتبع."
-                            )
                           : t(
-                              "Execution is active. Close the record only when shipment coordination is finished.",
-                              "التنفيذ نشط. أغلق السجل فقط عند انتهاء تنسيق الشحنة."
+                              "Execution started automatically after client selection. Close the record only when shipment coordination is finished.",
+                              "بدأ التنفيذ تلقائياً بعد اختيار العميل. أغلق السجل فقط عند انتهاء تنسيق الشحنة."
                             )}
                       </p>
                     </div>
@@ -570,24 +570,34 @@ export function AdminRfqCommercialExecutionPanel({
                   <div className="grid grid-cols-2 gap-4 text-[12.5px]">
                     <div>
                       <div className="text-[11px] text-[#64748b]">
-                        {t("Departure · ETD", "المغادرة · ETD")}
+                        {rfq.tracking?.status === "departed" ||
+                        rfq.tracking?.status === "arrived"
+                          ? t("Departure · ATD", "المغادرة · ATD")
+                          : t("Departure · ETD", "المغادرة · ETD")}
                       </div>
                       <div className="font-mono font-extrabold text-[#061426] mt-0.5">
                         {rfq.tracking?.atdOrEtd || t("Pending", "قيد التحديد")}
                       </div>
                       <div className="text-[11px] text-[#64748b]">
-                        {t("Estimated", "تقديري")}
+                        {rfq.tracking?.status === "departed" ||
+                        rfq.tracking?.status === "arrived"
+                          ? t("Actual", "فعلي")
+                          : t("Estimated", "تقديري")}
                       </div>
                     </div>
                     <div>
                       <div className="text-[11px] text-[#64748b]">
-                        {t("Arrival · ETA", "الوصول · ETA")}
+                        {rfq.tracking?.status === "arrived"
+                          ? t("Arrival · ATA", "الوصول · ATA")
+                          : t("Arrival · ETA", "الوصول · ETA")}
                       </div>
                       <div className="font-mono font-extrabold text-[#061426] mt-0.5">
                         {rfq.tracking?.etaOrAta || t("Pending", "قيد التحديد")}
                       </div>
                       <div className="text-[11px] text-[#64748b]">
-                        {t("Estimated", "تقديري")}
+                        {rfq.tracking?.status === "arrived"
+                          ? t("Actual", "فعلي")
+                          : t("Estimated", "تقديري")}
                       </div>
                     </div>
                   </div>
@@ -662,27 +672,49 @@ export function AdminRfqCommercialExecutionPanel({
                         </div>
                       </div>
                     )}
-                    {rfq.stage === "in_progress" && (
-                      <div>
-                        <div className="text-[11px] text-[#64748b]">
-                          {rfq.tracking?.updatedAt
-                            ? new Date(rfq.tracking.updatedAt).toLocaleString()
-                            : t("Active", "نشط")}
+                    {rfq.activityLog && rfq.activityLog.length > 0 ? (
+                      [...rfq.activityLog].reverse().map((entry) => (
+                        <div key={entry.id}>
+                          <div className="text-[11px] text-[#64748b]">
+                            {entry.timestamp
+                              ? new Date(entry.timestamp).toLocaleString()
+                              : "—"}
+                          </div>
+                          <div className="font-semibold text-[#061426]">
+                            {entry.message}
+                          </div>
                         </div>
-                        <div className="font-semibold text-[#061426]">
-                          {t("Execution started by Admin", "بدأ التنفيذ بواسطة الإدارة")}
+                      ))
+                    ) : (
+                      <>
+                        <div>
+                          <div className="text-[11px] text-[#64748b]">
+                            {rfq.executionStartedAt
+                              ? new Date(rfq.executionStartedAt).toLocaleString()
+                              : rfq.tracking?.updatedAt
+                              ? new Date(rfq.tracking.updatedAt).toLocaleString()
+                              : t("Active", "نشط")}
+                          </div>
+                          <div className="font-semibold text-[#061426]">
+                            {t(
+                              "Execution started automatically after client selection",
+                              "بدأ التنفيذ تلقائياً بعد اختيار العميل"
+                            )}
+                          </div>
                         </div>
-                      </div>
+                        <div>
+                          <div className="text-[11px] text-[#64748b]">
+                            {rfq.selectedAt
+                              ? new Date(rfq.selectedAt).toLocaleString()
+                              : new Date(rfq.createdAt).toLocaleDateString()}
+                          </div>
+                          <div className="font-semibold text-[#061426]">
+                            {rfq.clientCompany}{" "}
+                            {t("selected Offer", "اختار العرض")}
+                          </div>
+                        </div>
+                      </>
                     )}
-                    <div>
-                      <div className="text-[11px] text-[#64748b]">
-                        {new Date(rfq.createdAt).toLocaleDateString()}
-                      </div>
-                      <div className="font-semibold text-[#061426]">
-                        {rfq.clientCompany}{" "}
-                        {t("selected winning offer", "اختار العرض الفائز")}
-                      </div>
-                    </div>
                   </div>
                 </div>
               </>
@@ -790,7 +822,7 @@ export function AdminRfqCommercialExecutionPanel({
                 </div>
 
                 {/* Selection Action Banner (Figma 1410:25167) */}
-                {rfq.stage === "offer" && quotes.length > 0 && (
+                {(rfq.stage === "offer" || rfq.stage === "quotation") && quotes.length > 0 && (
                   <div className="rounded-[12px] bg-[#eef4fb] border border-[#d6e4f7] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
                       <span className="font-extrabold text-[#061426]">
@@ -925,7 +957,7 @@ export function AdminRfqCommercialExecutionPanel({
                                               >
                                                 {isExpanded ? "⌄" : "›"}
                                               </button>
-                                              {rfq.stage === "offer" && (
+                                              {(rfq.stage === "offer" || rfq.stage === "quotation") && (
                                                 <input
                                                   type="checkbox"
                                                   checked={checked}
@@ -1024,7 +1056,7 @@ export function AdminRfqCommercialExecutionPanel({
                                               colSpan={8}
                                               className="bg-[#f8fafd] px-5 py-4 space-y-4 border-t border-[#e5ecf5]"
                                             >
-                                              {rfq.stage === "offer" && (
+                                              {(rfq.stage === "offer" || rfq.stage === "quotation") && (
                                                 <div className="rounded-[12px] bg-white border border-[#dbe3ef] p-4 flex flex-wrap items-center justify-between gap-3">
                                                   <div>
                                                     <div className="text-[12.5px] font-extrabold text-[#061426]">
@@ -1049,6 +1081,7 @@ export function AdminRfqCommercialExecutionPanel({
                                                           e.target.value as
                                                             | "percent"
                                                             | "fixed"
+                                                            | "final"
                                                         )
                                                       }
                                                       className="h-9 px-3 rounded-[8px] border border-[#cbd5e1] bg-white text-[12px] font-semibold"
@@ -1058,6 +1091,9 @@ export function AdminRfqCommercialExecutionPanel({
                                                       </option>
                                                       <option value="fixed">
                                                         {t("Fixed amount", "مبلغ ثابت")}
+                                                      </option>
+                                                      <option value="final">
+                                                        {t("Final price", "السعر النهائي")}
                                                       </option>
                                                     </select>
 
@@ -1083,7 +1119,12 @@ export function AdminRfqCommercialExecutionPanel({
                                                       </div>
                                                       <div className="font-mono text-[13px] font-extrabold text-[#061426]">
                                                         {q.currency}{" "}
-                                                        {(inlineMode === "percent"
+                                                        {(inlineMode === "final"
+                                                          ? Math.max(
+                                                              0,
+                                                              Math.round(inlineVal)
+                                                            )
+                                                          : inlineMode === "percent"
                                                           ? Math.round(
                                                               cost *
                                                                 (1 + inlineVal / 100)
@@ -1251,12 +1292,13 @@ export function AdminRfqCommercialExecutionPanel({
               <select
                 value={batchMode}
                 onChange={(e) =>
-                  setBatchMode(e.target.value as "percent" | "fixed")
+                  setBatchMode(e.target.value as "percent" | "fixed" | "final")
                 }
                 className="h-10 px-3 rounded-[10px] border border-[#cbd5e1] text-[13px] font-semibold"
               >
                 <option value="percent">{t("% of freight", "% من الشحن")}</option>
                 <option value="fixed">{t("Fixed amount (+)", "مبلغ ثابت (+)")}</option>
+                <option value="final">{t("Final price", "السعر النهائي")}</option>
               </select>
               <input
                 type="number"
@@ -1275,7 +1317,9 @@ export function AdminRfqCommercialExecutionPanel({
                 if (!q) return null;
                 const base = getProviderFreight(q);
                 const nextSell =
-                  batchMode === "percent"
+                  batchMode === "final"
+                    ? Math.max(0, Math.round(batchVal))
+                    : batchMode === "percent"
                     ? Math.round(base * (1 + batchVal / 100))
                     : Math.round(base + batchVal);
                 return (
@@ -1345,6 +1389,14 @@ export function AdminRfqCommercialExecutionPanel({
                 className="w-full p-3 mt-1 rounded-[10px] border border-[#cbd5e1] text-[12.5px]"
               />
             </div>
+            {isSameAsLastSentSet && (
+              <p className="text-[12px] font-semibold text-[#b91c1c] bg-[#fef2f2] border border-[#fecaca] rounded-[10px] px-3 py-2">
+                {t(
+                  "This exact set of offers has already been sent to the client.",
+                  "تم إرسال نفس مجموعة العروض هذه للعميل بالفعل."
+                )}
+              </p>
+            )}
             <div className="flex justify-end gap-2">
               <button
                 type="button"
@@ -1355,9 +1407,9 @@ export function AdminRfqCommercialExecutionPanel({
               </button>
               <button
                 type="button"
-                disabled={submitting}
+                disabled={submitting || isSameAsLastSentSet}
                 onClick={handleConfirmSend}
-                className="h-9 px-5 rounded-[8px] bg-[#f3a126] text-[#061426] text-[12px] font-bold cursor-pointer"
+                className="h-9 px-5 rounded-[8px] bg-[#f3a126] disabled:opacity-50 text-[#061426] text-[12px] font-bold cursor-pointer"
               >
                 {submitting
                   ? t("Sending...", "جاري الإرسال...")
@@ -1368,60 +1420,81 @@ export function AdminRfqCommercialExecutionPanel({
         </div>
       )}
 
-      {/* Start Execution Modal (Figma 1410:25753) */}
-      {showStartExecModal && (
+      {/* Sea B/L Release Status Modal */}
+      {showBlModal && rfq.mode === "sea" && (
         <div className="fixed inset-0 z-50 bg-[#061426]/55 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-[460px] rounded-[20px] bg-white shadow-2xl border border-[#e2e8f0] p-6 space-y-4">
+          <div className="w-full max-w-[440px] rounded-[20px] bg-white shadow-2xl border border-[#e2e8f0] p-6 space-y-4">
             <h3 className="text-[16px] font-extrabold text-[#061426]">
-              {t("Start shipment execution", "بدء تنفيذ الشحنة")}
+              {t("Update B/L release status", "تحديث حالة إصدار بوليصة الشحن")}
             </h3>
-            <div className="grid grid-cols-2 gap-3 text-[12px]">
+            <div className="space-y-3 text-[12px]">
               <div>
                 <label className="font-bold text-[#475569]">
-                  {t("Estimated ETD", "تاريخ المغادرة ETD")}
+                  {t("B/L status", "حالة البوليصة")}
                 </label>
-                <input
-                  type="date"
-                  value={etdInput}
-                  onChange={(e) => setEtdInput(e.target.value)}
+                <select
+                  value={blStatusInput}
+                  onChange={(e) =>
+                    setBlStatusInput(
+                      e.target.value as "not_released" | "pending" | "released"
+                    )
+                  }
                   className="w-full h-10 px-3 mt-1 rounded-[8px] border border-[#cbd5e1]"
-                />
+                >
+                  <option value="not_released">
+                    {t("Not Released", "لم تصدر بعد")}
+                  </option>
+                  <option value="pending">
+                    {t("Pending Release", "قيد الإصدار")}
+                  </option>
+                  <option value="released">{t("Released", "تم الإصدار")}</option>
+                </select>
               </div>
-              <div>
-                <label className="font-bold text-[#475569]">
-                  {t("Estimated ETA", "تاريخ الوصول ETA")}
-                </label>
-                <input
-                  type="date"
-                  value={etaInput}
-                  onChange={(e) => setEtaInput(e.target.value)}
-                  className="w-full h-10 px-3 mt-1 rounded-[8px] border border-[#cbd5e1]"
-                />
-              </div>
+              {blStatusInput === "released" && (
+                <div>
+                  <label className="font-bold text-[#475569]">
+                    {t("Release date *", "تاريخ الإصدار *")}
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={blDateInput}
+                    onChange={(e) => setBlDateInput(e.target.value)}
+                    className="w-full h-10 px-3 mt-1 rounded-[8px] border border-[#cbd5e1]"
+                  />
+                </div>
+              )}
             </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setShowStartExecModal(false)}
+                onClick={() => setShowBlModal(false)}
                 className="h-9 px-4 rounded-[8px] border border-[#cbd5e1] text-[12px] font-bold cursor-pointer"
               >
                 {t("Cancel", "إلغاء")}
               </button>
               <button
                 type="button"
-                disabled={submitting}
+                disabled={
+                  submitting ||
+                  (blStatusInput === "released" && !blDateInput.trim())
+                }
                 onClick={async () => {
                   setSubmitting(true);
                   try {
-                    await onStartExecution({ etd: etdInput, eta: etaInput });
-                    setShowStartExecModal(false);
+                    await onUpdateTracking({
+                      blStatus: blStatusInput,
+                      blDate:
+                        blStatusInput === "released" ? blDateInput.trim() : "",
+                    });
+                    setShowBlModal(false);
                   } finally {
                     setSubmitting(false);
                   }
                 }}
-                className="h-9 px-5 rounded-[8px] bg-[#f3a126] text-[#061426] text-[12px] font-bold cursor-pointer"
+                className="h-9 px-5 rounded-[8px] bg-[#f3a126] disabled:opacity-50 text-[#061426] text-[12px] font-bold cursor-pointer"
               >
-                {t("Start execution", "بدء التنفيذ")}
+                {t("Save B/L status", "حفظ حالة البوليصة")}
               </button>
             </div>
           </div>
@@ -1825,11 +1898,13 @@ export function AdminRfqCommercialExecutionPanel({
               </label>
               <input
                 type="number"
-                min={15}
-                max={4320}
+                min={1}
+                max={43200}
                 value={finalCallMinutes}
                 onChange={(e) =>
-                  setFinalCallMinutes(Number(e.target.value) || 240)
+                  setFinalCallMinutes(
+                    Math.min(43200, Math.max(1, Number(e.target.value) || 45))
+                  )
                 }
                 className="w-full h-10 px-3 mt-1 rounded-[8px] border border-[#cbd5e1] font-mono font-bold text-[13px]"
               />

@@ -91,6 +91,9 @@ export function ProviderRfqShipmentIntelligencePane({
                   : t("AWAITING YOUR OFFER", "بانتظار عرضك")}
               </span>
             </span>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#eef2f7] text-[#334155] text-[11px] font-bold">
+              {t("Client identity protected", "هوية العميل محمية")}
+            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-x-[16px] gap-y-1 text-[13px] font-medium leading-[18px] text-[#4e5e75]">

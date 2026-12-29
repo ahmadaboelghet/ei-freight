@@ -72,7 +72,6 @@ export async function startExecution(
     atdOrEtd: defaultEtd,
     plannedEtd: defaultEtd,
     etaOrAta: defaultEta,
-    blStatus: "pending",
     updatedAt: nowIso,
   };
 
@@ -81,7 +80,11 @@ export async function startExecution(
       ...r,
       stage: "in_progress",
       status: "in_progress",
-      tracking: r.tracking || trackingObj,
+      tracking:
+        r.tracking ||
+        (r.mode === "sea"
+          ? { ...trackingObj, blStatus: "not_released" }
+          : trackingObj),
     }));
     if (updated?.client) {
       void createNotification({
@@ -508,7 +511,7 @@ export async function createClientRfq(
     const countryMap = new Map<string, MasterCountry>(DEFAULT_COUNTRIES.map((c) => [c.id, c]));
 
     const firstLeg = shipment.legs && shipment.legs.length > 0 ? shipment.legs[0] : undefined;
-    const mode = firstLeg?.mode || "sea";
+    const mode = shipment.common.mode || firstLeg?.mode || "sea";
     const opType = shipment.common.operationType || "import";
 
     if (firstLeg?.originLocationId && firstLeg?.destinationLocationId) {
@@ -522,41 +525,69 @@ export async function createClientRfq(
       originCode = shipment.common.incotermCountryId || "";
       const origCountry = countryMap.get(originCode);
       const origLoc = shipment.common.incotermLocationId ? locMap.get(shipment.common.incotermLocationId) : undefined;
-      originLabel = origLoc
-        ? `${origLoc.nameEn}`
-        : shipment.common.incotermLocationId || origCountry?.nameEn || shipment.common.incotermAddress || "Origin";
-
-      destinationCode = shipment.common.destinationCountryId || shipment.common.operatingCountryId || "EG";
-      const destLoc = shipment.common.destinationLocationId ? locMap.get(shipment.common.destinationLocationId) : undefined;
-      if (destLoc) {
-        destinationLabel = destLoc.nameEn;
-      } else if (shipment.common.destinationLocationId) {
-        destinationLabel = shipment.common.destinationLocationId;
-      } else if (shipment.common.acceptableDestinationLocationIds?.length > 0) {
-        destinationLabel = shipment.common.acceptableDestinationLocationIds
+      if (shipment.common.acceptableDepartureLocationIds && shipment.common.acceptableDepartureLocationIds.length > 0) {
+        originLabel = shipment.common.acceptableDepartureLocationIds
           .map((id) => locMap.get(id)?.nameEn || id)
           .join(", ");
       } else {
-        destinationLabel = countryMap.get(destinationCode)?.nameEn || destinationCode;
+        originLabel = origLoc
+          ? `${origLoc.nameEn}`
+          : shipment.common.incotermLocationId ||
+            shipment.common.incotermAddress ||
+            shipment.common.incotermLocationUrl ||
+            origCountry?.nameEn ||
+            "Origin";
+      }
+
+      destinationCode = shipment.common.destinationCountryId || shipment.common.operatingCountryId || "EG";
+      if (shipment.common.deliveryType === "address" && shipment.common.destinationAddress) {
+        destinationLabel = shipment.common.destinationAddress;
+      } else {
+        const destLoc = shipment.common.destinationLocationId ? locMap.get(shipment.common.destinationLocationId) : undefined;
+        if (destLoc) {
+          destinationLabel = destLoc.nameEn;
+        } else if (shipment.common.destinationLocationId) {
+          destinationLabel = shipment.common.destinationLocationId;
+        } else if (shipment.common.acceptableDestinationLocationIds?.length > 0) {
+          destinationLabel = shipment.common.acceptableDestinationLocationIds
+            .map((id) => locMap.get(id)?.nameEn || id)
+            .join(", ");
+        } else {
+          destinationLabel = countryMap.get(destinationCode)?.nameEn || destinationCode;
+        }
       }
     } else {
       originCode = shipment.common.operatingCountryId || "EG";
-      if (shipment.common.incotermLocationId) {
-        originLabel = locMap.get(shipment.common.incotermLocationId)?.nameEn || shipment.common.incotermLocationId;
+      if (shipment.common.exportDepartureType === "address" && shipment.common.exportDepartureAddress) {
+        originLabel = shipment.common.exportDepartureAddress;
       } else if (shipment.common.acceptableDepartureLocationIds && shipment.common.acceptableDepartureLocationIds.length > 0) {
         originLabel = shipment.common.acceptableDepartureLocationIds
           .map((id) => locMap.get(id)?.nameEn || id)
           .join(", ");
+      } else if (shipment.common.incotermLocationId) {
+        originLabel = locMap.get(shipment.common.incotermLocationId)?.nameEn || shipment.common.incotermLocationId;
       } else {
         originLabel = shipment.common.exportDepartureAddress || countryMap.get(originCode)?.nameEn || originCode;
       }
 
       destinationCode = shipment.common.destinationCountryId || "";
-      const destCountry = countryMap.get(destinationCode);
-      const destLoc = shipment.common.destinationLocationId ? locMap.get(shipment.common.destinationLocationId) : undefined;
-      destinationLabel = destLoc
-        ? destLoc.nameEn
-        : shipment.common.destinationLocationId || destCountry?.nameEn || shipment.common.destinationAddress || "Destination";
+      if (shipment.common.deliveryType === "address" && shipment.common.destinationAddress) {
+        destinationLabel = shipment.common.destinationAddress;
+      } else {
+        const destCountry = countryMap.get(destinationCode);
+        const destLoc = shipment.common.destinationLocationId ? locMap.get(shipment.common.destinationLocationId) : undefined;
+        if (destLoc) {
+          destinationLabel = destLoc.nameEn;
+        } else if (shipment.common.destinationLocationId) {
+          destinationLabel = shipment.common.destinationLocationId;
+        } else if (shipment.common.acceptableDestinationLocationIds?.length > 0) {
+          destinationLabel = shipment.common.acceptableDestinationLocationIds
+            .map((id) => locMap.get(id)?.nameEn || id)
+            .join(", ");
+        } else {
+          destinationLabel = destCountry?.nameEn || shipment.common.destinationAddress || "Destination";
+        }
+      }
     }
 
     // Calculate weight & container summary (never fabricate FCL weight when intentionally omitted)

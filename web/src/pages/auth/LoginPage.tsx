@@ -206,9 +206,9 @@ export function LoginPage() {
         {/* Brand */}
         <div className="text-center mb-6">
           <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-blue-600 text-white font-black text-xl mb-3 shadow-md">
-            EI
+            S
           </div>
-          <h1 className="text-xl font-bold text-slate-900">EI Freight</h1>
+          <h1 className="text-xl font-bold text-slate-900">Spider</h1>
           <p className="text-xs text-slate-500 mt-1 uppercase tracking-wider font-semibold">
             {t("Freight Quotation Platform", "منصة طلب عروض أسعار الشحن اللوجستي")}
           </p>

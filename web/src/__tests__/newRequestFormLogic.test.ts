@@ -25,6 +25,8 @@ import {
   createFreshDraft,
   getAllowedIncotermsForDraft,
   isEligiblePreviousShipment,
+  updateFclContainerRowSize,
+  validateCargoPhotoFile,
   validateDraftForReview,
   validateUploadFile,
 } from "../pages/dashboard/client/new-request/newRequestFormLogic.ts";
@@ -127,53 +129,91 @@ test("1. Fresh draft has no silent defaults and requires explicit Sea/Road subty
   assert.ok(res.errors.some((e) => e.field === "shipmentSubtype"));
 });
 
-test("2. Import Road offers exact 8 terms and rejects stale DPU/DAP/DDP", () => {
+test("2. Import Incoterms match Spec Section 9 (Road has 8 terms, rejects DPU/DAP/DDP)", () => {
   let d = createFreshDraft("Egypt", "EG");
   d = applyOperationTypeChange(d, "import");
-  d = applyModeChange(d, "road");
-  d = applySubtypeChange(d, "FTL");
   d = applyDestinationTypeChange(d, "arrival");
-  const terms = getAllowedIncotermsForDraft(d);
-  assert.deepEqual(terms, ["EXW", "FCA", "FAS", "FOB", "CFR", "CIF", "CPT", "CIP"]);
 
-  const withStale = { ...d, incoterm: "DDP" };
-  const res = validateDraftForReview(withStale, TODAY);
-  assert.ok(
-    res.errors.some((e) => e.field === "incoterm" && e.messageEn.includes("not allowed"))
-  );
+  // Import Sea: EXW, FCA, FAS, FOB
+  const sea = applySubtypeChange(applyModeChange(d, "sea"), "FCL");
+  assert.deepEqual(getAllowedIncotermsForDraft(sea), ["EXW", "FCA", "FAS", "FOB"]);
+
+  // Import Air: EXW, FCA, FAS, FOB
+  const air = applyModeChange(d, "air");
+  assert.deepEqual(getAllowedIncotermsForDraft(air), ["EXW", "FCA", "FAS", "FOB"]);
+
+  // Import Road: EXW, FCA, FAS, FOB, CFR, CIF, CPT, CIP (excludes DPU, DAP, DDP)
+  const road = applySubtypeChange(applyModeChange(d, "road"), "FTL");
+  assert.deepEqual(getAllowedIncotermsForDraft(road), [
+    "EXW",
+    "FCA",
+    "FAS",
+    "FOB",
+    "CFR",
+    "CIF",
+    "CPT",
+    "CIP",
+  ]);
+
+  for (const forbidden of ["DPU", "DAP", "DDP"]) {
+    const withStale = { ...road, incoterm: forbidden };
+    const res = validateDraftForReview(withStale, TODAY);
+    assert.ok(
+      res.errors.some((e) => e.field === "incoterm" && e.messageEn.includes("not allowed")),
+      `Expected ${forbidden} to be rejected on Import Road`
+    );
+  }
 });
 
-test("3. Export Incoterms match Hub vs Non-hub and Same vs Foreign country table", () => {
-  let d = createFreshDraft("Egypt", "EG");
-  d = applyOperationTypeChange(d, "export");
-  d = applyModeChange(d, "sea");
-  d = applySubtypeChange(d, "FCL");
-  d = applyDestinationTypeChange(d, "arrival");
+test("3. Export Incoterms match Spec Section 10 Hub vs Non-hub and Same vs Foreign country", () => {
+  let sea = createFreshDraft("Egypt", "EG");
+  sea = applyOperationTypeChange(sea, "export");
+  sea = applyModeChange(sea, "sea");
+  sea = applySubtypeChange(sea, "FCL");
+  sea = applyDestinationTypeChange(sea, "arrival");
 
-  // Same country + hub -> FAS, FOB
-  const sameHub = applyDestinationLocationsChange(
-    { ...d, destinationCountry: "EG" },
+  // Sea same country + hub -> FAS, FOB
+  const seaSameHub = applyDestinationLocationsChange(
+    { ...sea, destinationCountry: "EG" },
     [EG_ALEX_PORT]
   );
-  assert.deepEqual(getAllowedIncotermsForDraft(sameHub), ["FAS", "FOB"]);
+  assert.deepEqual(getAllowedIncotermsForDraft(seaSameHub), ["FAS", "FOB"]);
 
-  // Foreign + hub -> CFR, CIF (NO FOB!)
-  const foreignHub = applyDestinationLocationsChange(
-    { ...d, destinationCountry: "AE" },
+  // Sea foreign + hub -> CFR, CIF (NO FOB!)
+  const seaForeignHub = applyDestinationLocationsChange(
+    { ...sea, destinationCountry: "AE" },
     [AE_DXB_PORT]
   );
-  assert.deepEqual(getAllowedIncotermsForDraft(foreignHub), ["CFR", "CIF"]);
+  assert.deepEqual(getAllowedIncotermsForDraft(seaForeignHub), ["CFR", "CIF"]);
+
+  // Air same country + airport hub -> FAS, FOB
+  let air = createFreshDraft("Egypt", "EG");
+  air = applyOperationTypeChange(air, "export");
+  air = applyModeChange(air, "air");
+  air = applyDestinationTypeChange(air, "arrival");
+  const airSameHub = applyDestinationLocationsChange(
+    { ...air, destinationCountry: "EG" },
+    [{ ...AE_DXB_AIRPORT, id: "CAI", code: "CAI", countryCode: "EG" }]
+  );
+  assert.deepEqual(getAllowedIncotermsForDraft(airSameHub), ["FAS", "FOB"]);
+
+  // Air foreign + airport hub -> CFR, CIF
+  const airForeignHub = applyDestinationLocationsChange(
+    { ...air, destinationCountry: "AE" },
+    [AE_DXB_AIRPORT]
+  );
+  assert.deepEqual(getAllowedIncotermsForDraft(airForeignHub), ["CFR", "CIF"]);
 
   // Same country + address -> FCA
   const sameAddr = {
-    ...applyDestinationTypeChange(d, "address"),
+    ...applyDestinationTypeChange(sea, "address"),
     destinationCountry: "EG",
   };
   assert.deepEqual(getAllowedIncotermsForDraft(sameAddr), ["FCA"]);
 
   // Foreign + address -> CPT, CIP, DPU, DAP, DDP
   const foreignAddr = {
-    ...applyDestinationTypeChange(d, "address"),
+    ...applyDestinationTypeChange(sea, "address"),
     destinationCountry: "AE",
   };
   assert.deepEqual(getAllowedIncotermsForDraft(foreignAddr), [
@@ -193,15 +233,24 @@ test("4. Export Road first destination controls hub classification & prunes inva
   d = applyDestinationTypeChange(d, "arrival");
   d = { ...d, destinationCountry: "AE" };
 
-  // First item is Port (Hub) -> CFR/CIF
+  // First item is Port (Hub) on Road -> CFR, CIF
   d = applyDestinationLocationsChange(d, [AE_DXB_PORT, SA_RUH_CITY]);
   assert.deepEqual(getAllowedIncotermsForDraft(d), ["CFR", "CIF"]);
   d = applyIncotermChange(d, "CFR");
   assert.equal(d.incoterm, "CFR");
 
-  // Reorder so City is first (Non-hub) -> CFR invalidated!
-  d = applyDestinationLocationsChange(d, [SA_RUH_CITY, AE_DXB_PORT]);
-  assert.deepEqual(getAllowedIncotermsForDraft(d), ["CPT", "CIP", "DPU", "DAP", "DDP"]);
+  // Same country + Port (Hub) on Road -> FAS, FOB
+  d = { ...d, destinationCountry: "EG" };
+  d = applyDestinationLocationsChange(d, [EG_ALEX_PORT, EG_CAIRO_CITY]);
+  assert.deepEqual(getAllowedIncotermsForDraft(d), ["FAS", "FOB"]);
+  assert.equal(d.incoterm, ""); // CFR invalidated on same-country hub
+
+  d = applyIncotermChange(d, "FOB");
+  assert.equal(d.incoterm, "FOB");
+
+  // Reorder so City is first (Non-hub) -> FOB invalidated!
+  d = applyDestinationLocationsChange(d, [EG_CAIRO_CITY, EG_ALEX_PORT]);
+  assert.deepEqual(getAllowedIncotermsForDraft(d), ["FCA"]);
   assert.equal(d.incoterm, "");
 
   // Changing Company Location clears Export departure and updates Import destination
@@ -211,7 +260,7 @@ test("4. Export Road first destination controls hub classification & prunes inva
   assert.equal(d.destinationLocations.length, 0);
 });
 
-test("5. Sea FCL rules: 20' GP weight, Overweight, Other spec, RORO dims, durable IDs, no packaging/stackable", () => {
+test("5. Sea FCL rules: 20' GP/RORO weight, Flat Rack/Open Top weight+dims, photo clearing, no legs/packaging", () => {
   let d = createFreshDraft("Egypt", "EG");
   d = applyOperationTypeChange(d, "import");
   d = applyModeChange(d, "sea");
@@ -247,40 +296,119 @@ test("5. Sea FCL rules: 20' GP weight, Overweight, Other spec, RORO dims, durabl
   assert.equal(added[1].size, "40' GP");
   assert.ok(added[0].id !== added[1].id);
 
-  // Other requires otherType; RORO requires complete dimensions
+  // Other requires otherType; Flat Rack, Open Top & RORO require weight + dimensions
   d = {
     ...d,
+    weightKg: "",
     containers: [
-      { ...d.containers[0], size: "Other", qty: "1", otherType: "" },
+      { ...d.containers[0], size: "Other", qty: "1", otherType: "", photos: [] },
+      {
+        id: "cont-fr-1",
+        size: "Flat Rack",
+        qty: "1",
+        otherType: "",
+        dimensions: [{ id: "d-fr", length: "", width: "", height: "", unit: "cm" }],
+        photos: [],
+      },
+      {
+        id: "cont-ot-1",
+        size: "Open Top",
+        qty: "1",
+        otherType: "",
+        dimensions: [{ id: "d-ot", length: "", width: "", height: "", unit: "cm" }],
+        photos: [],
+      },
       {
         id: "cont-roro-1",
         size: "RORO",
         qty: "1",
         otherType: "",
-        dimensions: [{ id: "d-1", length: "", width: "", height: "", unit: "cm" }],
+        dimensions: [{ id: "d-roro", length: "", width: "", height: "", unit: "cm" }],
+        photos: [],
       },
     ],
   };
   const specialRes = validateDraftForReview(d, TODAY);
   assert.ok(specialRes.errors.some((e) => e.field === "container-0-otherType"));
   assert.ok(specialRes.errors.some((e) => e.field === "container-1-dimensions"));
+  assert.ok(specialRes.errors.some((e) => e.field === "container-2-dimensions"));
+  assert.ok(specialRes.errors.some((e) => e.field === "container-3-dimensions"));
+  assert.ok(specialRes.errors.some((e) => e.field === "weightKg"));
 
-  // Canonical FCL strips packagingType/stackable and preserves containerLineId
-  const canon = buildCanonicalShipmentPayload({
+  // RORO alone with weight and empty dimensions blocks until dimensions are filled
+  const roroOnly = {
     ...d,
+    weightKg: "4200",
+    containers: [d.containers[3]],
+  };
+  assert.ok(validateDraftForReview(roroOnly, TODAY).errors.some((e) => e.field === "container-0-dimensions"));
+
+  // RORO alone with weight and complete dimensions passes
+  const roroComplete = {
+    ...roroOnly,
     containers: [
       {
+        ...d.containers[3],
+        dimensions: [{ id: "d-roro", length: "500", width: "200", height: "180", unit: "cm" as const }],
+      },
+    ],
+  };
+  assert.equal(validateDraftForReview(roroComplete, TODAY).valid, true);
+
+  // RORO with half-filled dimension set still blocks
+  const roroPartial = {
+    ...roroOnly,
+    containers: [
+      {
+        ...d.containers[3],
+        dimensions: [{ id: "d-roro", length: "500", width: "", height: "180", unit: "cm" as const }],
+      },
+    ],
+  };
+  assert.ok(validateDraftForReview(roroPartial, TODAY).errors.some((e) => e.field === "container-0-dimensions"));
+
+  // Photo eligibility clearing on size change
+  const frWithPhoto = {
+    ...d.containers[1],
+    photos: [
+      {
+        id: "photo-1",
+        name: "machinery.jpg",
+        size: 4096,
+        type: "image/jpeg",
+        category: "cargo_photo" as const,
+        uploadedAt: "2026-12-22T10:00:00.000Z",
+        status: "ready" as const,
+        available: true,
+        visibility: "internal" as const,
+      },
+    ],
+  };
+  assert.equal(updateFclContainerRowSize(frWithPhoto, "RORO").photos.length, 1);
+  assert.equal(updateFclContainerRowSize(frWithPhoto, "40' HC").photos.length, 0);
+
+  // Canonical FCL strips packagingType/stackable, omits legs, preserves containerLineId & cargoPhotos
+  const canon = buildCanonicalShipmentPayload({
+    ...d,
+    weightKg: "18000",
+    containers: [
+      {
+        ...frWithPhoto,
         id: "durable-line-42",
-        size: "40' HC",
-        qty: "3",
-        otherType: "",
-        dimensions: [],
+        size: "Flat Rack",
+        qty: "1",
+        dimensions: [{ id: "d-fr", length: "600", width: "240", height: "250", unit: "cm" }],
       },
     ],
   });
+  assert.equal(canon.legs, undefined);
+  assert.equal(canon.common.mode, "sea");
   assert.equal(canon.specific.packageType, undefined);
   assert.equal(canon.specific.stackable, undefined);
   assert.equal(canon.specific.containers?.[0].containerLineId, "durable-line-42");
+  assert.equal(canon.specific.containers?.[0].photos?.length, 1);
+  assert.equal(canon.cargoPhotos?.length, 1);
+  assert.equal(canon.cargoPhotos?.[0].visibility, "internal");
 });
 
 test("6. Air/LCL/LTL require complete dimensions; started incomplete set blocks; FTL allows omitting weight/dims", () => {
@@ -529,4 +657,64 @@ test("10. File validation + Previous shipment eligibility & cloning resets", () 
 
   // Also ensure unused airport constant doesn't fail lint
   assert.equal(AE_DXB_AIRPORT.type, "airport");
+});
+
+test("11. v3.0 checks: Cargo photo validation, Import EXW/CPT address OR link, and Road pickup date rules", () => {
+  // Cargo photo validation accepts JPG/JPEG/PNG/WEBP <= 10 MB only (rejects PDF & oversize)
+  assert.equal(validateCargoPhotoFile({ name: "crate.jpg", size: 2048 }).ok, true);
+  assert.equal(validateCargoPhotoFile({ name: "crate.jpeg", size: 2048 }).ok, true);
+  assert.equal(validateCargoPhotoFile({ name: "crate.png", size: 2048 }).ok, true);
+  assert.equal(validateCargoPhotoFile({ name: "crate.webp", size: 2048 }).ok, true);
+  assert.equal(validateCargoPhotoFile({ name: "invoice.pdf", size: 2048 }).ok, false);
+  assert.equal(validateCargoPhotoFile({ name: "huge.png", size: 10 * 1024 * 1024 + 1 }).ok, false);
+
+  // Import EXW / CPT accepts written address OR valid http(s) location link
+  let imp = createFreshDraft("Egypt", "EG");
+  imp = applyOperationTypeChange(imp, "import");
+  imp = applyModeChange(imp, "road");
+  imp = applySubtypeChange(imp, "FTL");
+  imp = applyDestinationTypeChange(imp, "arrival");
+  imp = applyDestinationLocationsChange(imp, [EG_CAIRO_CITY]);
+  imp = applyIncotermChange(imp, "CPT");
+  imp = {
+    ...imp,
+    incotermCountry: "DE",
+    commodity: "Auto parts",
+    cargoReadyDate: "2026-12-25",
+    truckType: "Box truck",
+    volumeCbm: "20",
+    packagingType: "pallets",
+    stackable: true,
+    pickupDate: "2026-12-26",
+    routingPreference: "direct",
+    paymentTerms: "cash",
+  };
+
+  // Both empty -> fails
+  assert.ok(validateDraftForReview(imp, TODAY).errors.some((e) => e.field === "incotermAddress"));
+  // Valid URL only -> passes
+  assert.equal(
+    validateDraftForReview({ ...imp, incotermLocationUrl: "https://maps.google.com/?q=52.52,13.40" }, TODAY).valid,
+    true
+  );
+  // Invalid URL only -> fails
+  assert.ok(
+    validateDraftForReview({ ...imp, incotermLocationUrl: "not-a-url" }, TODAY).errors.some(
+      (e) => e.field === "incotermLocationUrl"
+    )
+  );
+  // Road pickup date before today -> fails
+  assert.ok(
+    validateDraftForReview(
+      { ...imp, incotermAddress: "Berlin Depot", pickupDate: "2026-12-20" },
+      TODAY
+    ).errors.some((e) => e.field === "pickupDate")
+  );
+  // Road pickup date before cargoReadyDate -> fails
+  assert.ok(
+    validateDraftForReview(
+      { ...imp, incotermAddress: "Berlin Depot", pickupDate: "2026-12-23" },
+      TODAY
+    ).errors.some((e) => e.field === "pickupDate")
+  );
 });

@@ -254,9 +254,7 @@ export function ProviderDashboard() {
             ? t("⚓ Ocean Freight", "⚓ بحري")
             : r.mode === "air"
             ? t("✈ Air Freight", "✈ جوي")
-            : r.mode === "road"
-            ? t("🚛 Land Freight", "🚛 بري")
-            : t("⇄ Multimodal", "⇄ متعدد الوسائط");
+            : t("🚛 Land Freight", "🚛 بري");
 
         const modeIcon =
           r.mode === "sea"
@@ -309,7 +307,7 @@ export function ProviderDashboard() {
 
         // Build anonymized best-offer summary for Final Call strictly from admin visibleFields
         const activeQuotesAll = (r.quotes || []).filter(
-          (q) => q.status !== "withdrawn"
+          (q) => q.status !== "withdrawn" && q.providerId !== "internal"
         );
         const lowestQuote =
           activeQuotesAll.length > 0
@@ -394,6 +392,8 @@ export function ProviderDashboard() {
           servicePreference: servicePrefLabel,
           documents: docs.length > 0 ? docs : undefined,
           deadlineDays: computedDeadlineDays,
+          stage: r.stage,
+          status: r.status,
           finalCallClosed: isFcClosed,
           finalCallLockLabel: fcLockLabel,
           finalCall: r.finalCall
@@ -406,6 +406,7 @@ export function ProviderDashboard() {
                 bestOfferSummary,
               }
             : undefined,
+          bestAvailableRate: r.bestAvailableRate,
           versionNumber: r.versionNumber,
           amendment: r.amendment,
           tracking: r.tracking,

@@ -167,11 +167,11 @@ export function OperationsRfqWorkspaceView({
     );
   })();
 
-  const clientFreightPrice = awardedQuote
-    ? awardedQuote.sellingPrice && awardedQuote.sellingPrice > 0
+  // Spec Section 3 & 5: Never expose raw provider cost price to Operations if sellingPrice is unset.
+  const clientFreightPrice =
+    awardedQuote && awardedQuote.sellingPrice && awardedQuote.sellingPrice > 0
       ? awardedQuote.sellingPrice
-      : awardedQuote.freightRate ?? awardedQuote.totalPrice ?? 0
-    : 0;
+      : 0;
 
   return (
     <>
@@ -209,7 +209,7 @@ export function OperationsRfqWorkspaceView({
           tone="info"
           title={t("Read-only for Operations", "للقراءة فقط للعمليات")}
           message={t(
-            "Execution transitions are read-only for Operation and are managed by Admin. Operations can update shipment tracking dates only (ETD/ETA, ATD, ATA).",
+            "Execution transitions are read-only for Operations and are managed by Admin. Operations can update shipment tracking dates (ETD/ETA, ATD, ATA) and Sea freight B/L release status.",
             "تغييرات مراحل التنفيذ للعرض فقط وتتم إدارتها من قبل الإدارة. يمكن للعمليات تحديث تواريخ تتبع الشحنة فقط (ETD/ETA، ATD، ATA)."
           )}
         />

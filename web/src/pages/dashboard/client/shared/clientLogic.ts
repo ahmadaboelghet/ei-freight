@@ -124,6 +124,36 @@ export async function parsePackingListFile(
           patch.cargoReadyDate = ready.slice(0, 10);
           extracted.push("Ready Date");
         }
+        const opRaw = pick("operationtype", "operation", "direction").toLowerCase();
+        if (opRaw === "import" || opRaw === "export") {
+          patch.operationType = opRaw;
+          extracted.push("Operation");
+        }
+        const modeRaw = pick("mode", "freightmode", "transportmode").toLowerCase();
+        if (modeRaw === "sea" || modeRaw === "air" || modeRaw === "road") {
+          patch.freightMode = modeRaw;
+          extracted.push("Mode");
+        }
+        const subRaw = pick("shipmentsubtype", "shipmenttype", "subtype").toUpperCase();
+        if (subRaw === "FCL" || subRaw === "LCL" || subRaw === "FTL" || subRaw === "LTL") {
+          patch.shipmentSubtype = subRaw;
+          extracted.push("Shipment Type");
+        }
+        const incoRaw = pick("incoterm", "incoterms").toUpperCase();
+        if (/^(EXW|FCA|FAS|FOB|CFR|CIF|CPT|CIP|DPU|DAP|DDP)$/.test(incoRaw)) {
+          patch.incoterm = incoRaw;
+          extracted.push("Incoterm");
+        }
+        const svcRaw = pick("fclservicepreference", "servicetype", "service").toLowerCase();
+        if (svcRaw === "liner" || svcRaw === "nvocc" || svcRaw === "both") {
+          patch.fclServicePreference = svcRaw;
+          extracted.push("Service Type");
+        }
+        const routeRaw = pick("routingpreference", "routing").toLowerCase();
+        if (routeRaw === "direct" || routeRaw === "transit" || routeRaw === "both") {
+          patch.routingPreference = routeRaw;
+          extracted.push("Routing");
+        }
       } catch {
         // Fall through to regex extraction below
       }
@@ -172,6 +202,42 @@ export async function parsePackingListFile(
 
       const crdMatch = text.match(/(?:ready\s*date|crd)\s*[:=,\t]?\s*(\d{4}-\d{2}-\d{2})/i);
       if (crdMatch?.[1]) { patch.cargoReadyDate = crdMatch[1]; extracted.push("Ready Date"); }
+
+      const opKv = kv(/(?:operation\s*type|operation|direction)\s*[:=,\t]\s*(import|export)/i).toLowerCase();
+      if (opKv === "import" || opKv === "export") {
+        patch.operationType = opKv;
+        extracted.push("Operation");
+      }
+
+      const modeKv = kv(/(?:freight\s*mode|transport\s*mode|mode)\s*[:=,\t]\s*(sea|air|road)/i).toLowerCase();
+      if (modeKv === "sea" || modeKv === "air" || modeKv === "road") {
+        patch.freightMode = modeKv;
+        extracted.push("Mode");
+      }
+
+      const subKv = kv(/(?:shipment\s*type|sub\s*type)\s*[:=,\t]\s*(fcl|lcl|ftl|ltl)/i).toUpperCase();
+      if (subKv === "FCL" || subKv === "LCL" || subKv === "FTL" || subKv === "LTL") {
+        patch.shipmentSubtype = subKv;
+        extracted.push("Shipment Type");
+      }
+
+      const incoMatch = text.match(/(?:incoterms?)\s*[:=,\t]?\s*\b(EXW|FCA|FAS|FOB|CFR|CIF|CPT|CIP|DPU|DAP|DDP)\b/i);
+      if (incoMatch?.[1]) {
+        patch.incoterm = incoMatch[1].toUpperCase();
+        extracted.push("Incoterm");
+      }
+
+      const svcKv = kv(/(?:service\s*type|fcl\s*service)\s*[:=,\t]\s*(liner|nvocc|both)/i).toLowerCase();
+      if (svcKv === "liner" || svcKv === "nvocc" || svcKv === "both") {
+        patch.fclServicePreference = svcKv;
+        extracted.push("Service Type");
+      }
+
+      const routeKv = kv(/(?:routing\s*preference|routing)\s*[:=,\t]\s*(direct|transit|both)/i).toLowerCase();
+      if (routeKv === "direct" || routeKv === "transit" || routeKv === "both") {
+        patch.routingPreference = routeKv;
+        extracted.push("Routing");
+      }
 
       // CSV table fallback (header row + data row)
       if (extracted.length === 0 && lines.length >= 2 && lines[0].includes(",")) {

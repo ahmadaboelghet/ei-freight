@@ -5,9 +5,12 @@ import { useLanguage } from "../../../contexts/LanguageContext";
 import { AdminSubHeaderBar } from "../../../components/layout/AdminGlassShell";
 import { IconSearch } from "../../../components/ui/Icons";
 
+import { RfqRecord } from "../../../types/domain";
+
 interface AdminLocationsTabProps {
   countries: MasterCountry[];
   locations: MasterLocation[];
+  rfqs?: RfqRecord[];
   onSaveCountry: (country: MasterCountry) => Promise<void>;
   onSaveLocation: (loc: MasterLocation, isEdit: boolean) => Promise<void>;
   onToggleLocation: (id: string, currentActive: boolean) => Promise<void>;
@@ -21,12 +24,15 @@ const GLASS_CARD_STYLE: React.CSSProperties = {
 export function AdminLocationsTab({
   countries,
   locations,
+  rfqs = [],
   onSaveCountry,
   onSaveLocation,
   onToggleLocation,
 }: AdminLocationsTabProps) {
   const [, setSearchParams] = useSearchParams();
   const { lang, t } = useLanguage();
+  const [confirmDeactivateLoc, setConfirmDeactivateLoc] =
+    useState<MasterLocation | null>(null);
   const [subTab, setSubTab] = useState<"locations" | "countries">("locations");
   const [search, setSearch] = useState("");
   const [countryFilter, setCountryFilter] = useState("all");
@@ -435,7 +441,13 @@ export function AdminLocationsTab({
                             </button>
                             <button
                               type="button"
-                              onClick={() => onToggleLocation(loc.id, isActive)}
+                              onClick={() => {
+                                if (isActive) {
+                                  setConfirmDeactivateLoc(loc);
+                                } else {
+                                  void onToggleLocation(loc.id, isActive);
+                                }
+                              }}
                               className="text-[12px] font-bold text-[#0062e6] hover:underline cursor-pointer"
                             >
                               {isActive
@@ -479,9 +491,21 @@ export function AdminLocationsTab({
                     </td>
                     <td className="py-3.5 px-4 text-[#334155]">{c.nameAr}</td>
                     <td className="py-3.5 px-6">
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#e6f7ee] text-[#15803d]">
-                        <span className="w-1.5 h-1.5 rounded-[2px] bg-[#16a34a]" />
-                        {t("ACTIVE", "نشط")}
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold ${
+                          c.active !== false
+                            ? "bg-[#e6f7ee] text-[#15803d]"
+                            : "bg-[#f1f5f9] text-[#64748b]"
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-[2px] ${
+                            c.active !== false ? "bg-[#16a34a]" : "bg-[#94a3b8]"
+                          }`}
+                        />
+                        {c.active !== false
+                          ? t("ACTIVE", "نشط")
+                          : t("INACTIVE", "غير نشط")}
                       </span>
                     </td>
                   </tr>
@@ -491,6 +515,63 @@ export function AdminLocationsTab({
           </div>
         )}
       </div>
+
+      {/* Deactivate Location Confirmation with "where used" impact count */}
+      {confirmDeactivateLoc && (() => {
+        const needle = (confirmDeactivateLoc.nameEn || "").toLowerCase();
+        const code = (confirmDeactivateLoc.code || "").toLowerCase();
+        const usageCount = rfqs.filter((r) => {
+          if (
+            r.originLocationId === confirmDeactivateLoc.id ||
+            r.destinationLocationId === confirmDeactivateLoc.id
+          ) {
+            return true;
+          }
+          const orig = (r.origin || "").toLowerCase();
+          const dest = (r.destination || "").toLowerCase();
+          return (
+            (needle && (orig.includes(needle) || dest.includes(needle))) ||
+            (code &&
+              ((r.originCode || "").toLowerCase() === code ||
+                (r.destinationCode || "").toLowerCase() === code))
+          );
+        }).length;
+        return (
+          <div className="fixed inset-0 z-50 bg-[#061426]/45 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="w-full max-w-[440px] rounded-[18px] bg-white shadow-[0_24px_60px_rgba(6,20,38,0.22)] border border-[#e5ecf5] p-6 space-y-4">
+              <h2 className="text-[17px] font-extrabold text-[#061426]">
+                {t("Deactivate location?", "إيقاف الموقع؟")}
+              </h2>
+              <p className="text-[13px] text-[#334155]">
+                {t(
+                  `${confirmDeactivateLoc.nameEn} is referenced by ${usageCount} request(s). Existing records keep it, and new requests will no longer be able to choose it.`,
+                  `${confirmDeactivateLoc.nameAr || confirmDeactivateLoc.nameEn} مستخدم في ${usageCount} طلب/طلبات. تحتفظ السجلات السابقة به، ولن يظهر للطلبات الجديدة.`
+                )}
+              </p>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeactivateLoc(null)}
+                  className="h-9 px-4 rounded-[8px] border border-[#cbd5e1] text-[12px] font-bold cursor-pointer"
+                >
+                  {t("Cancel", "إلغاء")}
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const target = confirmDeactivateLoc;
+                    setConfirmDeactivateLoc(null);
+                    await onToggleLocation(target.id, true);
+                  }}
+                  className="h-9 px-4 rounded-[8px] bg-[#b42318] hover:bg-[#912018] text-white text-[12px] font-bold cursor-pointer"
+                >
+                  {t("Deactivate", "إيقاف")}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Figma Location Dialog (1410:28581) */}
       {showLocationDialog && (

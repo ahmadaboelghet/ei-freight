@@ -300,15 +300,12 @@ export function ProviderCapabilitiesTab({
         : destLocations,
     };
 
-    // Persist to both `/users/{uid}` (real Firebase Auth profile) and `/providers/{uid}` (legacy/directory)
+    // Spec Section 4: Save edits as pending; keep live approved fields unchanged until Admin approves.
     await Promise.allSettled([
       setDoc(
         doc(db, "users", uid),
         {
-          capabilities: capabilityPayload,
-          supportedServices: nextModes,
-          operatingCountries: capabilityPayload.countries,
-          classification: capabilityPayload.classification,
+          pendingCapabilities: capabilityPayload,
           capabilitiesPendingApproval: true,
           updatedAt: serverTimestamp(),
         },
@@ -321,8 +318,7 @@ export function ProviderCapabilitiesTab({
           company: companyName || user?.companyName || "Service Provider",
           name: user?.displayName || "Provider",
           email: user?.email || "",
-          modes: nextModes.length > 0 ? nextModes : ["sea"],
-          ...capabilityPayload,
+          pendingCapabilities: capabilityPayload,
           capabilitiesPendingApproval: true,
           updatedAt: serverTimestamp(),
         },

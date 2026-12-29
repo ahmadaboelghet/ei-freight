@@ -61,7 +61,39 @@ export const FCL_PAYLOAD_HINTS: Partial<Record<ContainerSizeOption, string>> = {
 };
 
 export const ALLOWED_FILE_EXTENSIONS = ["pdf", "jpg", "jpeg", "png", "webp"] as const;
+export const ALLOWED_PHOTO_EXTENSIONS = ["jpg", "jpeg", "png", "webp"] as const;
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+
+export const FCL_WEIGHT_REQUIRED_SIZES: ReadonlySet<ContainerSizeOption> = new Set([
+  "20' GP",
+  "Flat Rack",
+  "Open Top",
+  "RORO",
+]);
+
+export const FCL_DIMENSIONS_REQUIRED_SIZES: ReadonlySet<ContainerSizeOption> = new Set([
+  "Flat Rack",
+  "Open Top",
+  "RORO",
+]);
+
+export const FCL_PHOTO_ELIGIBLE_SIZES: ReadonlySet<ContainerSizeOption> = new Set([
+  "Flat Rack",
+  "Open Top",
+  "RORO",
+]);
+
+export function isFclContainerWeightRequired(size: ContainerSizeOption): boolean {
+  return FCL_WEIGHT_REQUIRED_SIZES.has(size);
+}
+
+export function isFclContainerDimensionsRequired(size: ContainerSizeOption): boolean {
+  return FCL_DIMENSIONS_REQUIRED_SIZES.has(size);
+}
+
+export function isFclContainerPhotoEligible(size: ContainerSizeOption): boolean {
+  return FCL_PHOTO_ELIGIBLE_SIZES.has(size);
+}
 
 export type FileExtension = (typeof ALLOWED_FILE_EXTENSIONS)[number];
 
@@ -88,6 +120,7 @@ export interface ContainerSpecRow {
   qty: string;
   otherType: string;
   dimensions: DimensionSet[];
+  photos: DraftFileItem[];
 }
 
 export interface DraftFileItem {
@@ -95,7 +128,7 @@ export interface DraftFileItem {
   name: string;
   size: number;
   type: string;
-  category: "general" | "msds" | "packing_list";
+  category: "general" | "msds" | "packing_list" | "cargo_photo";
   uploadedAt: string;
   uploadedBy?: string;
   status: "ready" | "uploading" | "reconfirmation_required";
@@ -263,6 +296,19 @@ export function createFclContainerRow(
     qty,
     otherType: "",
     dimensions: [createDimensionSet()],
+    photos: [],
+  };
+}
+
+export function updateFclContainerRowSize(
+  row: ContainerSpecRow,
+  nextSize: ContainerSizeOption
+): ContainerSpecRow {
+  return {
+    ...row,
+    size: nextSize,
+    otherType: nextSize === "Other" ? row.otherType : "",
+    photos: isFclContainerPhotoEligible(nextSize) ? row.photos || [] : [],
   };
 }
 
@@ -331,6 +377,33 @@ export function validateUploadFile(file: { name: string; size: number }): FileVa
       ok: false,
       errorEn: `"${file.name}" exceeds the 10 MB limit.`,
       errorAr: `حجم الملف "${file.name}" يتجاوز الحد الأقصى (10 ميجابايت).`,
+    };
+  }
+  const safeExt = ext as FileExtension;
+  return { ok: true, mime: EXTENSION_TO_MIME[safeExt], extension: safeExt };
+}
+
+export function validateCargoPhotoFile(file: { name: string; size: number }): FileValidationResult {
+  const ext = (file.name.split(".").pop() || "").toLowerCase();
+  if (!(ALLOWED_PHOTO_EXTENSIONS as readonly string[]).includes(ext)) {
+    return {
+      ok: false,
+      errorEn: `"${file.name}" is not supported. Allowed photo formats: JPG, JPEG, PNG, WEBP.`,
+      errorAr: `الملف "${file.name}" غير مدعوم. صيغ الصور المسموحة: JPG, JPEG, PNG, WEBP.`,
+    };
+  }
+  if (file.size <= 0) {
+    return {
+      ok: false,
+      errorEn: `"${file.name}" is empty.`,
+      errorAr: `الملف "${file.name}" فارغ.`,
+    };
+  }
+  if (file.size > MAX_ATTACHMENT_BYTES) {
+    return {
+      ok: false,
+      errorEn: `"${file.name}" exceeds the 10 MB limit.`,
+      errorAr: `حجم الصورة "${file.name}" يتجاوز الحد الأقصى (10 ميجابايت).`,
     };
   }
   const safeExt = ext as FileExtension;
@@ -480,14 +553,16 @@ export function isExportDestinationHub(d: NewRequestDraftState): boolean {
 }
 
 /**
- * Computes exact allowed Incoterms per Sections 4 & 5:
- * - Import Sea / Air: EXW, FCA, FAS, FOB
- * - Import Road: EXW, FCA, FAS, FOB, CFR, CIF, CPT, CIP (STRICTLY excludes DPU, DAP, DDP)
+ * Computes exact allowed Incoterms (Spider Application Spec v1.0, Sections 9 & 10):
+ * - Import Sea: EXW, FCA, FAS, FOB
+ * - Import Air: EXW, FCA, FAS, FOB
+ * - Import Road: EXW, FCA, FAS, FOB, CFR, CIF, CPT, CIP (excludes DPU, DAP, DDP)
  * - Export (requires operatingCountryCode, destinationCountry, destinationType & first arrival point):
  *   - Same country + Hub: FAS, FOB
  *   - Same country + Non-hub / address: FCA
- *   - Different country + Hub: CFR, CIF (NO FOB)
+ *   - Different country + Hub: CFR, CIF
  *   - Different country + Non-hub / address: CPT, CIP, DPU, DAP, DDP
+ *   - No EXW.
  */
 export function getAllowedIncotermsForDraft(d: NewRequestDraftState): string[] {
   if (!d.operationType || !d.freightMode || !d.destinationType) {
@@ -502,16 +577,25 @@ export function getAllowedIncotermsForDraft(d: NewRequestDraftState): string[] {
     const sameCountry = d.destinationCountry === d.operatingCountryCode;
     const isHub = isExportDestinationHub(d);
     if (sameCountry) {
-      return isHub ? ["FAS", "FOB"] : ["FCA"];
+      if (isHub) {
+        return ["FAS", "FOB"];
+      }
+      return ["FCA"];
     }
-    return isHub ? ["CFR", "CIF"] : ["CPT", "CIP", "DPU", "DAP", "DDP"];
+    if (isHub) {
+      return ["CFR", "CIF"];
+    }
+    return ["CPT", "CIP", "DPU", "DAP", "DDP"];
   }
 
-  // Import rules
-  if (d.freightMode === "road") {
-    return ["EXW", "FCA", "FAS", "FOB", "CFR", "CIF", "CPT", "CIP"];
+  // Import rules (Section 9)
+  if (d.freightMode === "sea") {
+    return ["EXW", "FCA", "FAS", "FOB"];
   }
-  return ["EXW", "FCA", "FAS", "FOB"];
+  if (d.freightMode === "air") {
+    return ["EXW", "FCA", "FAS", "FOB"];
+  }
+  return ["EXW", "FCA", "FAS", "FOB", "CFR", "CIF", "CPT", "CIP"];
 }
 
 export function isRouteReadyForCargoDisclosure(d: NewRequestDraftState): boolean {
@@ -568,7 +652,7 @@ export function syncCompatibilityStrings(d: NewRequestDraftState): NewRequestDra
       originLocation = formatLocSummary(d.incotermLocations);
       originCodes = d.incotermLocations.map((l) => l.code || l.id).filter(Boolean);
     } else {
-      originLocation = d.incotermAddress.trim();
+      originLocation = d.incotermAddress.trim() || d.incotermLocationUrl.trim();
     }
   }
 
@@ -737,15 +821,24 @@ export function normalizeLoadedDraft(
       ? "address"
       : "";
 
+  const sanitizeFileArray = (arr: unknown): DraftFileItem[] =>
+    Array.isArray(arr)
+      ? (arr as DraftFileItem[]).map((f) => ({
+          ...f,
+          previewUrl: undefined,
+        }))
+      : [];
+
   const containersRaw = Array.isArray(r.containers) ? r.containers : [];
   const containers: ContainerSpecRow[] =
     containersRaw.length > 0
       ? containersRaw.map((c) => {
           const item = (c || {}) as Record<string, unknown>;
           const dimsRaw = Array.isArray(item.dimensions) ? item.dimensions : [];
+          const normalizedSize = mapLegacyContainerSize(String(item.size || item.type || "40' HC"));
           return {
             id: typeof item.id === "string" && item.id ? item.id : createStableId("cont"),
-            size: mapLegacyContainerSize(String(item.size || item.type || "40' HC")),
+            size: normalizedSize,
             qty:
               item.qty !== undefined && item.qty !== null && String(item.qty).trim() !== ""
                 ? String(item.qty)
@@ -761,6 +854,9 @@ export function normalizeLoadedDraft(
                     unit: d?.unit === "mm" || d?.unit === "m" ? d.unit : "cm",
                   }))
                 : [createDimensionSet()],
+            photos: isFclContainerPhotoEligible(normalizedSize)
+              ? sanitizeFileArray(item.photos)
+              : [],
           };
         })
       : fresh.containers;
@@ -797,14 +893,6 @@ export function normalizeLoadedDraft(
   const expDepLocs: SelectedTradeLocation[] = Array.isArray(r.exportDepartureLocations)
     ? (r.exportDepartureLocations as SelectedTradeLocation[])
     : [];
-
-  const sanitizeFileArray = (arr: unknown): DraftFileItem[] =>
-    Array.isArray(arr)
-      ? (arr as DraftFileItem[]).map((f) => ({
-          ...f,
-          previewUrl: undefined,
-        }))
-      : [];
 
   const mode = (r.freightMode === "sea" || r.freightMode === "air" || r.freightMode === "road"
     ? r.freightMode
@@ -1321,15 +1409,17 @@ export function validateDraftForReview(
         );
       }
     } else if (pt === "supplier_pickup" || pt === "named_place" || pt === "delivery_point") {
-      if (!d.incotermAddress.trim()) {
+      const hasAddr = Boolean(d.incotermAddress.trim());
+      const hasUrl = Boolean(d.incotermLocationUrl.trim());
+      if (!hasAddr && !hasUrl) {
         push(
           "incotermAddress",
           "incoterm",
-          "Pickup / named place address is required.",
-          "عنوان الاستلام / المكان المسمى مطلوب."
+          "Enter a pickup / named place address or a location link.",
+          "أدخل عنوان الاستلام / المكان المسمى أو رابط الموقع."
         );
       }
-      if (d.incotermLocationUrl.trim() && !isValidHttpUrl(d.incotermLocationUrl)) {
+      if (hasUrl && !isValidHttpUrl(d.incotermLocationUrl)) {
         push(
           "incotermLocationUrl",
           "incoterm",
@@ -1435,7 +1525,7 @@ export function validateDraftForReview(
         "أضف بند حاوية واحد على الأقل."
       );
     }
-    let has20Gp = false;
+    const weightTriggerSizes: ContainerSizeOption[] = [];
     for (let i = 0; i < d.containers.length; i += 1) {
       const row = d.containers[i];
       const rowLabelEn = `Container row ${i + 1}`;
@@ -1447,8 +1537,9 @@ export function validateDraftForReview(
           `${rowLabelEn}: container type is required.`,
           `${rowLabelAr}: نوع الحاوية مطلوب.`
         );
+      } else if (isFclContainerWeightRequired(row.size) && !weightTriggerSizes.includes(row.size)) {
+        weightTriggerSizes.push(row.size);
       }
-      if (row.size === "20' GP") has20Gp = true;
       if (parsePositiveInteger(row.qty) === null) {
         push(
           `container-${i}-qty`,
@@ -1474,27 +1565,31 @@ export function validateDraftForReview(
           `${rowLabelAr}: استكمل جميع حقول الأبعاد التي تم البدء بإدخالها.`
         );
       }
-      if (row.size === "RORO" && !dims.some(isDimensionSetComplete)) {
+      if (isFclContainerDimensionsRequired(row.size) && !dims.some(isDimensionSetComplete)) {
         push(
           `container-${i}-dimensions`,
           "cargo",
-          `${rowLabelEn}: RORO requires at least one complete dimension set.`,
-          `${rowLabelAr}: نوع RORO يتطلب مجموعة أبعاد كاملة واحدة على الأقل.`
+          `${rowLabelEn}: ${row.size} requires at least one complete dimension set.`,
+          `${rowLabelAr}: نوع ${row.size} يتطلب مجموعة أبعاد كاملة واحدة على الأقل.`
         );
       }
     }
 
-    const weightRequired = has20Gp || d.overweight;
+    const weightRequired = weightTriggerSizes.length > 0 || d.overweight;
     if (weightRequired) {
       if (parsePositiveNumber(d.weightKg) === null) {
+        const triggerLabel =
+          weightTriggerSizes.length > 0
+            ? weightTriggerSizes.join(", ")
+            : "";
         push(
           "weightKg",
           "cargo",
-          has20Gp
-            ? "Cargo weight (kg) is required when a 20' GP container is selected."
+          triggerLabel
+            ? `Cargo weight (kg) is required for ${triggerLabel}.`
             : "Cargo weight (kg) is required when Overweight cargo is checked.",
-          has20Gp
-            ? "وزن البضاعة (كجم) إلزامي عند اختيار حاوية 20' GP."
+          triggerLabel
+            ? `وزن البضاعة (كجم) إلزامي عند اختيار ${triggerLabel}.`
             : "وزن البضاعة (كجم) إلزامي عند تفعيل خيار الوزن الزائد."
         );
       }
@@ -1660,6 +1755,20 @@ export function validateDraftForReview(
         "Pickup date is required for FTL.",
         "تاريخ التحميل مطلوب لـ FTL."
       );
+    } else if (d.pickupDate < todayIso) {
+      push(
+        "pickupDate",
+        "cargo",
+        "Pickup date cannot be before today.",
+        "لا يمكن أن يكون تاريخ التحميل قبل اليوم."
+      );
+    } else if (d.cargoReadyDate && d.pickupDate < d.cargoReadyDate) {
+      push(
+        "pickupDate",
+        "cargo",
+        "Pickup date cannot precede cargo ready date.",
+        "لا يمكن أن يكون تاريخ التحميل قبل تاريخ جاهزية البضاعة."
+      );
     }
     if (d.deliveryDate && d.pickupDate && d.deliveryDate < d.pickupDate) {
       push(
@@ -1718,6 +1827,20 @@ export function validateDraftForReview(
         "cargo",
         "Pickup date is required for LTL.",
         "تاريخ التحميل مطلوب لـ LTL."
+      );
+    } else if (d.pickupDate < todayIso) {
+      push(
+        "pickupDate",
+        "cargo",
+        "Pickup date cannot be before today.",
+        "لا يمكن أن يكون تاريخ التحميل قبل اليوم."
+      );
+    } else if (d.cargoReadyDate && d.pickupDate < d.cargoReadyDate) {
+      push(
+        "pickupDate",
+        "cargo",
+        "Pickup date cannot precede cargo ready date.",
+        "لا يمكن أن يكون تاريخ التحميل قبل تاريخ جاهزية البضاعة."
       );
     }
     if (d.deliveryDate && d.pickupDate && d.deliveryDate < d.pickupDate) {
@@ -1933,6 +2056,7 @@ export function clonePreviousShipmentToDraft(
                   unit: d.unit === "mm" || d.unit === "m" ? d.unit : "cm",
                 }))
               : [createDimensionSet()],
+          photos: [],
         }))
       : [createFclContainerRow("40' HC", "")];
 
@@ -2102,7 +2226,8 @@ export function clonePreviousShipmentToDraft(
 export function buildCanonicalShipmentPayload(
   d: NewRequestDraftState,
   uploadedAttachments: CanonicalAttachment[] = [],
-  uploadedMsds: CanonicalMsds[] = []
+  uploadedMsds: CanonicalMsds[] = [],
+  uploadedCargoPhotosByRowId: Record<string, CanonicalAttachment[]> = {}
 ): CanonicalShipmentData {
   const mode = (d.freightMode || "sea") as "sea" | "air" | "road";
   const isSea = mode === "sea";
@@ -2112,7 +2237,6 @@ export function buildCanonicalShipmentPayload(
   const isRoad = mode === "road";
   const isExport = d.operationType === "export";
 
-  const synced = syncCompatibilityStrings(d);
   const destIds =
     d.destinationType === "arrival"
       ? d.destinationLocations.map((l) => l.code || l.id || l.nameEn)
@@ -2148,6 +2272,8 @@ export function buildCanonicalShipmentPayload(
         .join(" | ") || undefined;
 
   const common: CanonicalShipmentData["common"] = {
+    mode,
+    shipmentCode: d.shipmentCode.trim() || undefined,
     operationType: d.operationType || "import",
     operatingCountryId: d.operatingCountryCode,
     deliveryType: d.destinationType === "address" ? "address" : "arrival",
@@ -2186,9 +2312,10 @@ export function buildCanonicalShipmentPayload(
               ? depIds[0] || undefined
               : undefined,
           incotermAddress:
-            importPt === "supplier_pickup" ||
-            importPt === "named_place" ||
-            importPt === "delivery_point"
+            (importPt === "supplier_pickup" ||
+              importPt === "named_place" ||
+              importPt === "delivery_point") &&
+            d.incotermAddress.trim()
               ? d.incotermAddress.trim()
               : undefined,
           incotermLocationUrl:
@@ -2206,6 +2333,8 @@ export function buildCanonicalShipmentPayload(
     notes: finalNotes,
   };
 
+  const allCargoPhotos: CanonicalAttachment[] = [];
+
   const specific: CanonicalShipmentData["specific"] = {
     shipmentType: isSea
       ? ((d.shipmentSubtype.toLowerCase() as "fcl" | "lcl") || "")
@@ -2217,15 +2346,37 @@ export function buildCanonicalShipmentPayload(
     requiredTemperature: d.isRefrigerated ? d.temperatureC.trim() : undefined,
     ...(isSeaFcl
       ? {
-          containers: d.containers.map((row) => ({
-            containerLineId: row.id,
-            type: row.size,
-            quantity: parsePositiveInteger(row.qty) || 1,
-            ...(row.size === "Other" && row.otherType.trim()
-              ? { otherType: row.otherType.trim() }
-              : {}),
-            dimensions: row.dimensions.filter(isDimensionSetComplete),
-          })),
+          containers: d.containers.map((row) => {
+            const eligibleForPhotos = isFclContainerPhotoEligible(row.size);
+            const rowPhotos: CanonicalAttachment[] = eligibleForPhotos
+              ? (uploadedCargoPhotosByRowId[row.id] ??
+                  (row.photos || []).map((p) => ({
+                    id: p.id,
+                    name: p.name,
+                    size: p.size,
+                    type: p.type,
+                    category: "cargo_photo",
+                    uploadedAt: p.uploadedAt,
+                    storageReference: p.storageReference,
+                    visibility: "internal" as const,
+                    status: p.status,
+                    available: p.available,
+                  })))
+              : [];
+            if (rowPhotos.length > 0) {
+              allCargoPhotos.push(...rowPhotos);
+            }
+            return {
+              containerLineId: row.id,
+              type: row.size,
+              quantity: parsePositiveInteger(row.qty) || 1,
+              ...(row.size === "Other" && row.otherType.trim()
+                ? { otherType: row.otherType.trim() }
+                : {}),
+              dimensions: row.dimensions.filter(isDimensionSetComplete),
+              ...(rowPhotos.length > 0 ? { photos: rowPhotos } : {}),
+            };
+          }),
           overweightStatus: d.overweight ? "overweight" : "no_overweight",
           cargoWeight: d.weightKg.trim() || undefined,
           cargoVolume: d.volumeCbm.trim() || undefined,
@@ -2310,16 +2461,6 @@ export function buildCanonicalShipmentPayload(
   return {
     common,
     specific,
-    legs: [
-      {
-        mode,
-        shipmentType: d.shipmentSubtype || undefined,
-        originCountryId: synced.originCountry || d.operatingCountryCode,
-        originLocationId: synced.originLocation || "",
-        destinationCountryId: isExport ? d.destinationCountry : d.operatingCountryCode,
-        destinationLocationId: synced.destinationLocation || "",
-      },
-    ],
     paymentTerms: {
       type: d.paymentTerms || "cash",
       creditDays:
@@ -2328,6 +2469,7 @@ export function buildCanonicalShipmentPayload(
     },
     attachments,
     msds,
+    ...(allCargoPhotos.length > 0 ? { cargoPhotos: allCargoPhotos } : {}),
   };
 }
 

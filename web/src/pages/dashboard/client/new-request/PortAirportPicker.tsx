@@ -9,6 +9,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLanguage } from "../../../../contexts/LanguageContext";
+import { ALL_WORLD_COUNTRIES } from "../../../../features/auth/domain/countries";
 import {
   fetchLocationsForCountry,
   getInstantLocationsForCountry,
@@ -66,9 +67,25 @@ export function PortAirportPicker({
   const { isArabic, t } = useLanguage();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(-1);
   const [options, setOptions] = useState<TradeLocation[]>([]);
   const [loadingRemote, setLoadingRemote] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const countryObj = useMemo(
+    () => ALL_WORLD_COUNTRIES.find((c) => c.code === countryCode),
+    [countryCode]
+  );
+
+  const closeDropdown = (returnFocus = false) => {
+    setOpen(false);
+    setQuery("");
+    setActiveIndex(-1);
+    if (returnFocus) {
+      inputRef.current?.focus();
+    }
+  };
 
   const typesKey = Array.isArray(locationTypes) ? locationTypes.join(",") : locationTypes;
   const typesList = useMemo<TradeLocationType[]>(
@@ -121,11 +138,13 @@ export function PortAirportPicker({
     };
   }, [countryCode, countryEnName, typesList]);
 
-  // Close dropdown on outside click
+  // Close dropdown on outside click and clear search text
   useEffect(() => {
     const onOutside = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false);
+        setQuery("");
+        setActiveIndex(-1);
       }
     };
     document.addEventListener("mousedown", onOutside);
@@ -136,32 +155,35 @@ export function PortAirportPicker({
     const q = query.trim().toLowerCase();
     const rawQ = query.trim();
     if (!q) return options.slice(0, 75);
+    const countryEn = (countryObj?.en || countryEnName || "").toLowerCase();
+    const countryAr = countryObj?.ar || "";
     return options
       .filter(
         (loc) =>
           loc.nameEn.toLowerCase().includes(q) ||
           loc.nameAr.includes(rawQ) ||
           loc.code.toLowerCase().includes(q) ||
+          loc.countryCode.toLowerCase().includes(q) ||
+          (countryEn && countryEn.includes(q)) ||
+          (countryAr && countryAr.includes(rawQ)) ||
           loc.type.toLowerCase().includes(q)
       )
       .slice(0, 75);
-  }, [options, query]);
+  }, [options, query, countryObj, countryEnName]);
 
-  const handleToggleOption = (loc: TradeLocation) => {
+  const handleSelectOption = (loc: TradeLocation) => {
     if (!multiSelect) {
       onChangeLocations([toSelected(loc)]);
-      setQuery("");
-      setOpen(false);
+      closeDropdown(false);
       return;
     }
 
     const exists = selectedLocations.some((s) => isSameLocation(s, loc));
-    if (exists) {
-      onChangeLocations(selectedLocations.filter((s) => !isSameLocation(s, loc)));
-    } else if (selectedLocations.length < maxSelections) {
+    if (!exists && selectedLocations.length < maxSelections) {
       onChangeLocations([...selectedLocations, toSelected(loc)]);
-      setQuery("");
     }
+    // v3.0 Section 4: close dropdown immediately after each pick; user clicks again to add another
+    closeDropdown(false);
   };
 
   const handleRemoveChip = (target: SelectedTradeLocation) => {
@@ -212,26 +234,66 @@ export function PortAirportPicker({
     <div ref={containerRef} className="relative w-full">
       <div className="relative">
         <input
+          ref={inputRef}
           type="text"
           disabled={disabled || !countryCode}
           value={open ? query : multiSelect ? "" : singleDisplayValue}
           onFocus={() => {
-            if (!disabled && countryCode) {
+            if (!disabled && countryCode && !open) {
               setOpen(true);
+              setActiveIndex(-1);
+              if (!multiSelect) setQuery("");
+            }
+          }}
+          onClick={() => {
+            if (!disabled && countryCode && !open) {
+              setOpen(true);
+              setActiveIndex(-1);
               if (!multiSelect) setQuery("");
             }
           }}
           onChange={(e) => {
             setQuery(e.target.value);
+            setActiveIndex(0);
             if (!open) setOpen(true);
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && query.trim() && filteredOptions.length > 0) {
+            if (e.key === "ArrowDown") {
               e.preventDefault();
-              handleToggleOption(filteredOptions[0]);
+              if (!open) {
+                setOpen(true);
+                setActiveIndex(filteredOptions.length > 0 ? 0 : -1);
+                return;
+              }
+              if (filteredOptions.length > 0) {
+                setActiveIndex((prev) => (prev + 1) % filteredOptions.length);
+              }
+              return;
             }
-            if (e.key === "Escape") {
-              setOpen(false);
+            if (e.key === "ArrowUp") {
+              e.preventDefault();
+              if (!open) {
+                setOpen(true);
+                setActiveIndex(filteredOptions.length > 0 ? filteredOptions.length - 1 : -1);
+                return;
+              }
+              if (filteredOptions.length > 0) {
+                setActiveIndex((prev) =>
+                  prev <= 0 ? filteredOptions.length - 1 : prev - 1
+                );
+              }
+              return;
+            }
+            if (e.key === "Enter" && open && filteredOptions.length > 0) {
+              e.preventDefault();
+              const targetIdx = activeIndex >= 0 && activeIndex < filteredOptions.length ? activeIndex : 0;
+              handleSelectOption(filteredOptions[targetIdx]);
+              return;
+            }
+            if (e.key === "Escape" && open) {
+              e.preventDefault();
+              e.stopPropagation();
+              closeDropdown(true);
             }
           }}
           placeholder={
@@ -257,7 +319,14 @@ export function PortAirportPicker({
         <button
           type="button"
           disabled={disabled || !countryCode}
-          onClick={() => setOpen((o) => !o)}
+          onClick={() => {
+            if (open) closeDropdown(true);
+            else {
+              setOpen(true);
+              setActiveIndex(-1);
+              inputRef.current?.focus();
+            }
+          }}
           aria-label={t("Toggle locations", "عرض المواقع")}
           className="absolute top-1/2 -translate-y-1/2 end-2 text-[#4e5e75] hover:text-[#061426] p-0.5 cursor-pointer disabled:cursor-not-allowed"
         >
@@ -339,26 +408,29 @@ export function PortAirportPicker({
           </div>
 
           {filteredOptions.length === 0 ? (
-            <div className="px-2.5 py-3 text-[12px] text-[#4e5e75]">
+            <div className="px-2.5 py-3 text-[12px] font-medium text-[#4e5e75]">
               {loadingRemote
                 ? t("Loading locations…", "جارٍ تحميل المواقع…")
-                : t(
-                    "No matching active locations found for this country.",
-                    "لا توجد مواقع مطابقة لهذه الدولة."
-                  )}
+                : t("No results", "لا توجد نتائج")}
             </div>
           ) : (
-            filteredOptions.map((loc) => {
+            filteredOptions.map((loc, idx) => {
               const isSelected = selectedLocations.some((s) => isSameLocation(s, loc));
+              const isActive = idx === activeIndex;
               const badge = getTypeBadge(loc.type);
               return (
                 <button
                   key={`${loc.type}-${loc.id}`}
                   type="button"
-                  onClick={() => handleToggleOption(loc)}
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  onClick={() => handleSelectOption(loc)}
                   className={`w-full text-start px-2.5 py-1.5 rounded-[7px] flex items-center justify-between gap-2 text-[12.5px] transition-colors cursor-pointer ${
                     isSelected
-                      ? "bg-[#e8f1ff] text-[#0b3ea8] font-bold"
+                      ? isActive
+                        ? "bg-[#dbeafe] text-[#0b3ea8] font-bold"
+                        : "bg-[#e8f1ff] text-[#0b3ea8] font-bold"
+                      : isActive
+                      ? "bg-[#f2f5fa] text-[#061426] font-semibold"
                       : "text-[#061426] font-medium hover:bg-[#f2f5fa]"
                   }`}
                 >

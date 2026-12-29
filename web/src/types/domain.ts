@@ -136,7 +136,7 @@ export interface RfqTracking {
   atdOrEtd: string;
   plannedEtd?: string;
   etaOrAta: string;
-  blStatus: "not_released" | "pending" | "released";
+  blStatus?: "not_released" | "pending" | "released";
   blDate?: string;
   updatedAt?: string;
 }
@@ -205,9 +205,12 @@ export interface FclContainerRow {
   quantity: number | "";
   otherType?: string;
   dimensions?: DimensionSet[];
+  photos?: CanonicalAttachment[];
 }
 
 export interface CanonicalShipmentCommon {
+  mode?: "sea" | "air" | "road";
+  shipmentCode?: string;
   operationType: "import" | "export" | "";
   operatingCountryId: string;
   deliveryType: "arrival" | "address" | "";
@@ -316,10 +319,11 @@ export interface CanonicalMsds {
 export interface CanonicalShipmentData {
   common: CanonicalShipmentCommon;
   specific: CanonicalShipmentSpecific;
-  legs: CanonicalShipmentLeg[];
+  legs?: CanonicalShipmentLeg[];
   paymentTerms: CanonicalPaymentTerms;
   attachments: CanonicalAttachment[];
   msds: CanonicalMsds[];
+  cargoPhotos?: CanonicalAttachment[];
 }
 
 export interface BestAvailableRateBenchmark {
@@ -449,6 +453,18 @@ export interface RfqRecord {
   offersSentToClient?: boolean;
   selectedQuoteId?: string;
   selectedQuote?: RfqQuote;
+  selectedAt?: string;
+  approvedAt?: string;
+  executionStartedAt?: string;
+  activityLog?: Array<{
+    id: string;
+    action: string;
+    actorUid?: string;
+    actorRole?: string;
+    message: string;
+    timestamp: string;
+  }>;
+  lastSentQuoteIds?: string[];
   completedAt?: string;
   copiedFrom?: string | null;
   shipment?: CanonicalShipmentData;

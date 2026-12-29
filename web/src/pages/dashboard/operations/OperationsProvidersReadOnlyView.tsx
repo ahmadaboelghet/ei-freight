@@ -54,8 +54,6 @@ export function OperationsProvidersReadOnlyView({
     }
     let submitted = 0;
     let won = 0;
-    let volume = 0;
-    let profit = 0;
     rfqs.forEach((r) => {
       (r.quotes || []).forEach((q) => {
         if (
@@ -65,16 +63,11 @@ export function OperationsProvidersReadOnlyView({
           submitted += 1;
           if (q.status === "selected" || r.selectedQuoteId === q.id) {
             won += 1;
-            const cost = q.freightRate ?? q.totalPrice ?? 0;
-            const sell =
-              q.sellingPrice && q.sellingPrice > 0 ? q.sellingPrice : cost;
-            volume += cost;
-            profit += Math.max(0, sell - cost);
           }
         }
       });
     });
-    return { submitted, won, volume, profit };
+    return { submitted, won };
   }, [rfqs, selectedProvider]);
 
   // Provider Detail Read-Only View (Figma 413:2638)
@@ -229,7 +222,7 @@ export function OperationsProvidersReadOnlyView({
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 gap-3">
                   <div className="rounded-[14px] border border-[#fffffff2] bg-white/70 p-4">
                     <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#182436]">
                       {t("Offers Submitted", "العروض المقدمة")}
@@ -244,22 +237,6 @@ export function OperationsProvidersReadOnlyView({
                     </span>
                     <p className="text-[28px] font-extrabold text-[#061426] mt-1">
                       {providerBusiness.won}
-                    </p>
-                  </div>
-                  <div className="rounded-[14px] border border-[#fffffff2] bg-white/70 p-4">
-                    <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#182436]">
-                      {t("Provider Volume", "حجم أعمال المزود")}
-                    </span>
-                    <p className="text-[22px] font-extrabold text-[#061426] mt-1">
-                      USD {providerBusiness.volume.toLocaleString("en-US")}
-                    </p>
-                  </div>
-                  <div className="rounded-[14px] border border-[#fffffff2] bg-white/70 p-4">
-                    <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#182436]">
-                      {t("Our Profit", "صافي الربح")}
-                    </span>
-                    <p className="text-[22px] font-extrabold text-[#061426] mt-1">
-                      USD {providerBusiness.profit.toLocaleString("en-US")}
                     </p>
                   </div>
                 </div>

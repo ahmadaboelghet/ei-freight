@@ -13,6 +13,7 @@ interface AdminRfqPipelineTabProps {
   rfqs: RfqRecord[];
   providers: ProviderProfile[];
   loading?: boolean;
+  isOperationsView?: boolean;
   onOpenRfq: (rfq: RfqRecord) => void;
   onOpenCreateRfq: () => void;
   hasMore?: boolean;
@@ -30,7 +31,6 @@ const STAGE_TABS: {
   { key: "rfq", labelEn: "RFQ", labelAr: "تسعير" },
   { key: "offer", labelEn: "Offer", labelAr: "العروض" },
   { key: "quotation", labelEn: "Quotation", labelAr: "عروض الأسعار" },
-  { key: "approved", labelEn: "Approved", labelAr: "معتمد" },
   { key: "in_progress", labelEn: "In Progress", labelAr: "قيد التنفيذ" },
   { key: "history", labelEn: "History", labelAr: "السجل" },
 ];
@@ -39,6 +39,7 @@ export function AdminRfqPipelineTab({
   rfqs,
   providers,
   loading = false,
+  isOperationsView = false,
   onOpenRfq,
   onOpenCreateRfq,
   hasMore = false,
@@ -98,7 +99,11 @@ export function AdminRfqPipelineTab({
   const stageCounts = useMemo(() => {
     const counts: Record<string, number> = { all: rfqs.length };
     STAGE_TABS.slice(1).forEach((s) => {
-      counts[s.key] = rfqs.filter((r) => r.stage === s.key).length;
+      counts[s.key] = rfqs.filter((r) =>
+        s.key === "in_progress"
+          ? r.stage === "in_progress" || r.stage === "approved"
+          : r.stage === s.key
+      ).length;
     });
     return counts;
   }, [rfqs]);
@@ -107,7 +112,13 @@ export function AdminRfqPipelineTab({
     const q = searchQuery.trim().toLowerCase();
     const now = Date.now();
     return rfqs.filter((r) => {
-      if (selectedStage !== "all" && r.stage !== selectedStage) return false;
+      if (selectedStage !== "all") {
+        if (selectedStage === "in_progress") {
+          if (r.stage !== "in_progress" && r.stage !== "approved") return false;
+        } else if (r.stage !== selectedStage) {
+          return false;
+        }
+      }
       if (clientFilter !== "all" && r.clientCompany !== clientFilter)
         return false;
       if (modeFilter !== "all" && r.mode !== modeFilter) return false;
@@ -230,7 +241,7 @@ export function AdminRfqPipelineTab({
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#dcfce7] text-[#15803d]">
           <span className="w-1.5 h-1.5 rounded-[2px] bg-[#16a34a]" />
-          {t("APPROVED", "معتمد")}
+          {t("IN EXECUTION", "قيد التنفيذ")}
         </span>
       );
     }
@@ -277,7 +288,9 @@ export function AdminRfqPipelineTab({
       <AdminSubHeaderBar
         breadcrumbs={[
           {
-            label: t("Admin", "الإدارة"),
+            label: isOperationsView
+              ? t("Operations", "العمليات")
+              : t("Admin", "الإدارة"),
             onClick: () => setSearchParams({ tab: "dashboard" }),
           },
           { label: t("RFQ pipeline", "مسار الطلبات") },

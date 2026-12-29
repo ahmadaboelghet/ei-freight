@@ -33,6 +33,10 @@ interface RfqQuoteDoc {
   providerName?: string;
   sentToClient?: boolean;
   status?: string;
+  validUntil?: string;
+  etd?: string;
+  eta?: string;
+  transitDays?: number;
 }
 
 interface RfqDoc {
@@ -40,8 +44,11 @@ interface RfqDoc {
   client?: string;
   clientId?: string;
   clientCompany?: string;
+  mode?: string;
   stage?: string;
   status?: string;
+  selectedQuoteId?: string;
+  awardedQuoteId?: string;
   quotes?: RfqQuoteDoc[];
 }
 
@@ -58,6 +65,56 @@ function assertRfqOwnership(rfq: RfqDoc, caller: UserDocument): void {
   }
 }
 
+/**
+ * Spec Section 4 & 22: Business clients may create requests and view offers before
+ * completing their company file, but CANNOT select an offer until required documents
+ * (Commercial Registration, Tax Card, Signed Agreement) are present.
+ */
+function assertCanSelectOffer(caller: UserDocument): void {
+  if (
+    caller.status === "suspended" ||
+    caller.status === "rejected" ||
+    caller.status === "blocked"
+  ) {
+    throw new HttpsError(
+      "permission-denied",
+      "This account is not allowed to select an offer."
+    );
+  }
+
+  if (caller.role !== "client") return;
+
+  const isBusiness = caller.clientType === "business";
+  if (!isBusiness) return;
+
+  const docs = caller.documents ?? {};
+  const requiredKeys: Array<"commercial_registration" | "tax_card" | "signed_agreement"> = [
+    "commercial_registration",
+    "tax_card",
+    "signed_agreement",
+  ];
+  const hasExplicitDocsMap =
+    caller.documents !== undefined && Object.keys(docs).length > 0;
+  const missingDoc = requiredKeys.some((k) => !docs[k]);
+  const flaggedIncomplete =
+    (caller as unknown as { documentsComplete?: boolean }).documentsComplete === false;
+
+  if (flaggedIncomplete || (hasExplicitDocsMap && missingDoc) || caller.status !== "approved") {
+    throw new HttpsError(
+      "failed-precondition",
+      "Complete your company documents before selecting an offer."
+    );
+  }
+}
+
+function isQuoteExpired(validUntil?: string): boolean {
+  if (!validUntil) return false;
+  const trimmed = String(validUntil).trim();
+  if (!/^\d{4}-\d{2}-\d{2}/.test(trimmed)) return false;
+  const today = new Date().toISOString().slice(0, 10);
+  return trimmed.slice(0, 10) < today;
+}
+
 export const clientLifecycleService = {
   /**
    * 1. Client selects & confirms a winning offer on their RFQ.
@@ -66,11 +123,15 @@ export const clientLifecycleService = {
     caller: UserDocument,
     input: SelectClientOfferInput
   ): Promise<{ rfqId: string; quoteId: string; status: string }> {
+    assertCanSelectOffer(caller);
+
     const rfqRef = db().collection("rfqs").doc(input.rfqId);
     const projRef = db().collection("providerRfqs").doc(input.rfqId);
     let winningProviderId = "";
     let winningCompanyName = "";
+    let winningOfferNumber = 1;
     let clientCompanyName = caller.companyName || caller.displayName || "Client";
+    let rfqOwnerUid = caller.uid;
 
     await db().runTransaction(async (tx) => {
       const [snap, subQuotesSnap] = await Promise.all([
@@ -84,16 +145,69 @@ export const clientLifecycleService = {
       const rfq = snap.data() as RfqDoc;
       assertRfqOwnership(rfq, caller);
       if (rfq.clientCompany) clientCompanyName = rfq.clientCompany;
+      if (rfq.client || rfq.clientId) {
+        rfqOwnerUid = String(rfq.client || rfq.clientId);
+      }
 
-      if (rfq.status === "cancelled" || rfq.status === "completed") {
+      const blockedStatuses = new Set([
+        "cancelled",
+        "completed",
+        "expired",
+        "in_progress",
+        "selected",
+        "awarded",
+      ]);
+      if (rfq.status && blockedStatuses.has(rfq.status)) {
         throw new HttpsError(
           "failed-precondition",
           `Cannot select an offer on a ${rfq.status} request.`
         );
       }
+      if (rfq.selectedQuoteId || rfq.awardedQuoteId) {
+        throw new HttpsError(
+          "failed-precondition",
+          "An offer has already been selected for this request."
+        );
+      }
 
       const quotes = Array.isArray(rfq.quotes) ? rfq.quotes : [];
-      const winning = quotes.find((q) => q.id === input.quoteId);
+      const winningIdx = quotes.findIndex((q) => q.id === input.quoteId);
+      const subWinningDoc = subQuotesSnap.docs.find((d) => d.id === input.quoteId);
+      if (winningIdx === -1 && !subWinningDoc) {
+        throw new HttpsError(
+          "failed-precondition",
+          "The selected offer is no longer available."
+        );
+      }
+
+      const winning = winningIdx >= 0 ? quotes[winningIdx] : undefined;
+      const subWinningData = subWinningDoc
+        ? (subWinningDoc.data() as Record<string, unknown>)
+        : undefined;
+      const effectiveStatus = String(
+        winning?.status ?? subWinningData?.status ?? "active"
+      );
+      if (effectiveStatus === "withdrawn" || effectiveStatus === "declined") {
+        throw new HttpsError(
+          "failed-precondition",
+          "The selected offer is no longer active."
+        );
+      }
+
+      const validUntil =
+        winning?.validUntil ??
+        (typeof subWinningData?.validUntil === "string"
+          ? subWinningData.validUntil
+          : undefined);
+      if (isQuoteExpired(validUntil)) {
+        throw new HttpsError(
+          "failed-precondition",
+          "This offer has expired and cannot be selected."
+        );
+      }
+
+      winningOfferNumber = winningIdx >= 0 ? winningIdx + 1 : 1;
+
       const updatedQuotes = quotes.map((q) => ({
         ...q,
         status: q.id === input.quoteId ? "selected" : "declined",
@@ -111,30 +225,99 @@ export const clientLifecycleService = {
         }
       }
 
+      // Free 1 monthly quota slot (selection converts the request)
+      const ownerUserRef = db().collection("users").doc(rfqOwnerUid);
+      const ownerClientRef = db().collection("clients").doc(rfqOwnerUid);
+      const [ownerUserSnap, ownerClientSnap] = await Promise.all([
+        tx.get(ownerUserRef),
+        tx.get(ownerClientRef),
+      ]);
+
+      const nowIso = new Date().toISOString();
+      const isSeaMode = String(rfq.mode || "").toLowerCase() === "sea";
+      const initialTracking: Record<string, unknown> = {
+        status: "scheduled",
+        atdOrEtd: winning?.etd ?? "",
+        plannedEtd: winning?.etd ?? "",
+        etaOrAta: winning?.eta ?? "",
+        ...(isSeaMode ? { blStatus: "not_released" } : {}),
+        updatedAt: nowIso,
+      };
+
+      const selectionEntries = [
+        {
+          id: `act-select-${Date.now()}`,
+          action: "offer_selected",
+          actorUid: caller.uid,
+          actorRole: caller.role,
+          message: `${clientCompanyName} selected Offer ${winningOfferNumber}`,
+          timestamp: nowIso,
+        },
+        {
+          id: `act-auto-exec-${Date.now() + 1}`,
+          action: "execution_started_auto",
+          actorUid: "system",
+          actorRole: "system",
+          message: "Execution started automatically after client selection",
+          timestamp: nowIso,
+        },
+      ];
+
+      // Spec Section 22 (26 Dec 2026): Move straight to `in_progress` automatically
       tx.update(rfqRef, {
-        stage: "approved",
-        status: "selected",
+        stage: "in_progress",
+        status: "in_progress",
         selectedQuoteId: input.quoteId,
         awardedQuoteId: input.quoteId,
         awardedAmount: winning?.amount ?? winning?.price ?? null,
         awardedCurrency: winning?.currency ?? "USD",
         selectionNote: input.note ?? null,
         selectedAt: FieldValue.serverTimestamp(),
+        approvedAt: FieldValue.serverTimestamp(),
+        executionStartedAt: FieldValue.serverTimestamp(),
         selectedBy: caller.uid,
+        tracking: initialTracking,
         quotes: updatedQuotes,
+        activityLog: FieldValue.arrayUnion(...selectionEntries),
         updatedAt: FieldValue.serverTimestamp(),
       });
 
       tx.set(
         projRef,
         {
-          stage: "approved",
-          status: "selected",
+          stage: "in_progress",
+          status: "in_progress",
           selectedQuoteId: input.quoteId,
+          executionStartedAt: FieldValue.serverTimestamp(),
+          tracking: initialTracking,
           updatedAt: FieldValue.serverTimestamp(),
         },
         { merge: true }
       );
+
+      if (ownerUserSnap.exists) {
+        const uData = ownerUserSnap.data() as Record<string, unknown>;
+        const currMonthly = Number(uData.monthlyShipmentUsed ?? 0);
+        const currUsed = Number(uData.used ?? 0);
+        const userPatch: Record<string, unknown> = {
+          "meta.updatedAt": FieldValue.serverTimestamp(),
+        };
+        if (currMonthly > 0) userPatch.monthlyShipmentUsed = FieldValue.increment(-1);
+        if (currUsed > 0) userPatch.used = FieldValue.increment(-1);
+        tx.update(ownerUserRef, userPatch);
+      }
+
+      if (ownerClientSnap.exists) {
+        const cData = ownerClientSnap.data() as Record<string, unknown>;
+        const currMonthly = Number(cData.monthlyShipmentUsed ?? 0);
+        const currUsed = Number(cData.used ?? 0);
+        const clientPatch: Record<string, unknown> = {
+          updatedAt: FieldValue.serverTimestamp(),
+        };
+        if (currMonthly > 0) clientPatch.monthlyShipmentUsed = FieldValue.increment(-1);
+        if (currUsed > 0) clientPatch.used = FieldValue.increment(-1);
+        tx.update(ownerClientRef, clientPatch);
+      }
     });
 
     await Promise.all([
@@ -143,8 +326,8 @@ export const clientLifecycleService = {
         recipientRole: "client",
         title: `Offer confirmed for ${input.rfqId}`,
         titleAr: `تم تأكيد العرض للطلب ${input.rfqId}`,
-        body: "Our brokerage team has received your selection and will initiate booking.",
-        bodyAr: "استلم فريق الوساطة اختيارك وسيبدأ إجراءات الحجز فورًا.",
+        body: "Offer selected. Execution has started.",
+        bodyAr: "تم اختيار العرض. بدأ التنفيذ تلقائياً.",
         type: "offer_selected",
         entityId: input.rfqId,
       }),
@@ -155,8 +338,8 @@ export const clientLifecycleService = {
               recipientRole: "provider",
               title: "Your offer was selected!",
               titleAr: "تم اختيار عرضك!",
-              body: `Your offer for ${input.rfqId} has been awarded. You can now update shipment dates and B/L status.`,
-              bodyAr: `تمت ترسية الطلب ${input.rfqId} على عرضك. يمكنك الآن تحديث تواريخ الشحنة وحالة البوليصة.`,
+              body: `Your offer for ${input.rfqId} was selected and execution has started.`,
+              bodyAr: `تم اختيار عرضك للطلب ${input.rfqId} وبدأ التنفيذ تلقائياً.`,
               type: "offer_selected",
               entityId: input.rfqId,
             }),
@@ -165,11 +348,21 @@ export const clientLifecycleService = {
       writeServerNotification({
         recipientUid: "role:admin",
         recipientRole: "admin",
-        title: "Client awarded a quotation",
-        titleAr: "قام العميل بترسية عرض سعر",
-        body: `${clientCompanyName} awarded ${winningCompanyName || input.quoteId} on ${input.rfqId}.`,
-        bodyAr: `اختار ${clientCompanyName} عرض ${winningCompanyName || input.quoteId} للطلب ${input.rfqId}.`,
+        title: "Client selected offer — execution started",
+        titleAr: "اختار العميل عرضاً — بدأ التنفيذ تلقائياً",
+        body: `${clientCompanyName} selected Offer ${winningOfferNumber}${winningCompanyName ? ` (${winningCompanyName})` : ""} on ${input.rfqId}. Execution started automatically.`,
+        bodyAr: `اختار ${clientCompanyName} العرض ${winningOfferNumber}${winningCompanyName ? ` (${winningCompanyName})` : ""} للطلب ${input.rfqId}. بدأ التنفيذ تلقائياً.`,
         type: "client_awarded_quote",
+        entityId: input.rfqId,
+      }),
+      writeServerNotification({
+        recipientUid: "role:operations",
+        recipientRole: "staff",
+        title: "Execution started automatically",
+        titleAr: "بدأ التنفيذ تلقائياً",
+        body: `${clientCompanyName} selected Offer ${winningOfferNumber} on ${input.rfqId}. Execution is now active.`,
+        bodyAr: `اختار ${clientCompanyName} العرض ${winningOfferNumber} للطلب ${input.rfqId}. التنفيذ نشط الآن.`,
+        type: "execution_started_auto",
         entityId: input.rfqId,
       }),
       writeAuditLog({
@@ -178,11 +371,16 @@ export const clientLifecycleService = {
         actorRole: caller.role,
         entityType: "rfq",
         entityId: input.rfqId,
-        details: { quoteId: input.quoteId, note: input.note ?? null },
+        details: {
+          quoteId: input.quoteId,
+          offerNumber: winningOfferNumber,
+          note: input.note ?? null,
+          autoExecutionStarted: true,
+        },
       }),
     ]);
 
-    return { rfqId: input.rfqId, quoteId: input.quoteId, status: "awarded" };
+    return { rfqId: input.rfqId, quoteId: input.quoteId, status: "in_progress" };
   },
 
   /**
@@ -309,7 +507,6 @@ export const clientLifecycleService = {
     input: CancelClientRequestInput
   ): Promise<{ rfqId: string; status: string }> {
     const rfqRef = db().collection("rfqs").doc(input.rfqId);
-    const userRef = db().collection("users").doc(caller.uid);
 
     await db().runTransaction(async (tx) => {
       const snap = await tx.get(rfqRef);
@@ -327,10 +524,18 @@ export const clientLifecycleService = {
         );
       }
 
+      const ownerUid = rfq.client || rfq.clientId || caller.uid;
+      const ownerUserRef = db().collection("users").doc(ownerUid);
+      const ownerClientRef = db().collection("clients").doc(ownerUid);
+      const [ownerUserSnap, ownerClientSnap] = await Promise.all([
+        tx.get(ownerUserRef),
+        tx.get(ownerClientRef),
+      ]);
+
       const shouldRefundQuota =
         rfq.status !== "cancelled" &&
         rfq.status !== "awarded" &&
-        (caller.monthlyShipmentUsed ?? 0) > 0;
+        rfq.status !== "selected";
 
       tx.update(rfqRef, {
         stage: "history",
@@ -341,11 +546,31 @@ export const clientLifecycleService = {
         updatedAt: FieldValue.serverTimestamp(),
       });
 
-      if (shouldRefundQuota) {
-        tx.update(userRef, {
-          monthlyShipmentUsed: FieldValue.increment(-1),
+      if (shouldRefundQuota && ownerUserSnap.exists) {
+        const uData = ownerUserSnap.data() as Record<string, unknown>;
+        const userPatch: Record<string, unknown> = {
           "meta.updatedAt": FieldValue.serverTimestamp(),
-        });
+        };
+        if (Number(uData.monthlyShipmentUsed ?? 0) > 0) {
+          userPatch.monthlyShipmentUsed = FieldValue.increment(-1);
+        }
+        if (Number(uData.used ?? 0) > 0) {
+          userPatch.used = FieldValue.increment(-1);
+        }
+        tx.update(ownerUserRef, userPatch);
+      }
+      if (shouldRefundQuota && ownerClientSnap.exists) {
+        const cData = ownerClientSnap.data() as Record<string, unknown>;
+        const clientPatch: Record<string, unknown> = {
+          updatedAt: FieldValue.serverTimestamp(),
+        };
+        if (Number(cData.monthlyShipmentUsed ?? 0) > 0) {
+          clientPatch.monthlyShipmentUsed = FieldValue.increment(-1);
+        }
+        if (Number(cData.used ?? 0) > 0) {
+          clientPatch.used = FieldValue.increment(-1);
+        }
+        tx.update(ownerClientRef, clientPatch);
       }
     });
 
