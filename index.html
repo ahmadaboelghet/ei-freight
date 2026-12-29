@@ -24,37 +24,48 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="icon" type="image/svg+xml" href="./spider-landing/spider/favicon.svg" />
-    <link rel="apple-touch-icon" href="./spider-landing/spider/apple-touch-icon.png" />
+    <link rel="icon" href="./favicon.ico" sizes="any" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="icon" type="image/png" sizes="48x48" href="./favicon-48x48.png" />
+    <link rel="icon" type="image/png" sizes="96x96" href="./favicon-96x96.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./favicon-192x192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+    <link rel="manifest" href="./site.webmanifest" />
+    <meta name="theme-color" content="#0A2445" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="Spider is a B2B freight quotation platform connecting importers, exporters, and verified logistics providers across sea, air, and road shipments."
+      content="Spider (spidership.net) is a B2B freight quotation platform connecting importers, exporters, and verified logistics providers across sea (FCL/LCL), air, and road shipping."
     />
     <meta
       name="keywords"
-      content="Spider, spidership, Spider freight, B2B freight quotation, freight quotes, shipping quotes, international shipping, sea freight, ocean freight, FCL, LCL, air freight, road freight, land transport, import export, freight forwarder, NVOCC, cargo shipping, logistics platform, supply chain, container shipping, customs clearance, شحن بحري, شحن جوي, شحن بري, شحن دولي, عروض أسعار شحن, أسعار الشحن, منصة شحن, استيراد وتصدير, تخليص جمركي, شحن حاويات, شركات شحن, شحن بضائع, لوجستيات, شحن تجاري, نقل بضائع, وكيل شحن, سبايدر للشحن"
+      content="Spider, Spider Ship, spidership, spidership.net, Spider freight, B2B freight quotation, freight quotes, shipping quotes, international shipping, sea freight, ocean freight, FCL, LCL, air freight, road freight, land transport, import export, freight forwarder, NVOCC, cargo shipping, logistics platform, supply chain, container shipping, customs clearance, shipping rates, Freight RFQ, سبايدر, سبايدر للشحن, شحن بحري, شحن جوي, شحن بري, شحن دولي, عروض أسعار شحن, أسعار الشحن, منصة شحن, استيراد وتصدير, تخليص جمركي, شحن حاويات, شركات شحن دولي, شركات شحن, شحن بضائع, لوجستيات, شحن تجاري, نقل بضائع, وكيل شحن, FCL, LCL"
     />
-    <meta name="robots" content="index, follow" />
+    <meta
+      name="robots"
+      content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
+    />
     <link rel="canonical" href="https://spidership.net/" />
 
     <!-- Open Graph / Social Sharing -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Spider" />
+    <meta property="og:locale" content="ar_EG" />
+    <meta property="og:locale:alternate" content="en_US" />
     <meta property="og:url" content="https://spidership.net/" />
-    <meta property="og:title" content="Spider — B2B Freight Quotation & Logistics Platform" />
+    <meta property="og:title" content="Spider — B2B Freight Quotation Platform | Sea, Air & Road" />
     <meta
       property="og:description"
-      content="Connect importers, exporters, and verified logistics providers across sea, air, and road shipments."
+      content="Spider (spidership.net) connects importers, exporters, and verified logistics providers for instant sea (FCL/LCL), air, and road freight quotations."
     />
     <meta property="og:image" content="https://spidership.net/spider/hero-photo-1x.webp" />
 
     <!-- Twitter / X Card -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Spider — B2B Freight Quotation & Logistics Platform" />
+    <meta name="twitter:title" content="Spider — B2B Freight Quotation Platform | Sea, Air & Road" />
     <meta
       name="twitter:description"
-      content="Connect importers, exporters, and verified logistics providers across sea, air, and road shipments."
+      content="Spider (spidership.net) connects importers, exporters, and verified logistics providers for instant sea (FCL/LCL), air, and road freight quotations."
     />
     <meta name="twitter:image" content="https://spidership.net/spider/hero-photo-1x.webp" />
 
@@ -62,15 +73,99 @@
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "Organization",
-        "name": "Spider",
-        "url": "https://spidership.net/",
-        "logo": "https://spidership.net/spider/hero-photo-1x.webp",
-        "description": "Unified B2B Freight Quotation & Logistics Management Platform (Sea, Air, Road — Import & Export)."
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://spidership.net/#organization",
+            "name": "Spider",
+            "alternateName": [
+              "Spider Ship",
+              "spidership",
+              "spidership.net",
+              "Spider Freight",
+              "سبايدر للشحن"
+            ],
+            "url": "https://spidership.net/",
+            "logo": {
+              "@type": "ImageObject",
+              "@id": "https://spidership.net/#logo",
+              "url": "https://spidership.net/favicon-512x512.png",
+              "width": 512,
+              "height": 512,
+              "caption": "Spider — B2B Freight Quotation Platform"
+            },
+            "image": {
+              "@id": "https://spidership.net/#logo"
+            },
+            "description": "Spider (spidership.net) is a unified B2B freight quotation and logistics management platform connecting importers, exporters, and verified logistics providers across sea (FCL/LCL), air, and road shipments."
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://spidership.net/#website",
+            "name": "Spider",
+            "alternateName": [
+              "Spider Ship",
+              "spidership.net",
+              "سبايدر للشحن"
+            ],
+            "url": "https://spidership.net/",
+            "inLanguage": ["ar", "en"],
+            "publisher": {
+              "@id": "https://spidership.net/#organization"
+            }
+          },
+          {
+            "@type": "SoftwareApplication",
+            "@id": "https://spidership.net/#application",
+            "name": "Spider — B2B Freight Quotation Platform",
+            "applicationCategory": "BusinessApplication",
+            "operatingSystem": "Web",
+            "url": "https://spidership.net/",
+            "description": "B2B freight quotation platform for requesting, comparing, and managing sea (FCL/LCL), air, and road shipping quotes from verified freight forwarders and logistics providers."
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://spidership.net/#faq",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "What is Spider (spidership.net)?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Spider (spidership.net) is a unified B2B freight quotation and logistics management platform connecting importers, exporters, and verified freight providers across sea (FCL/LCL), air, and road shipments."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "ما هي منصة سبايدر للشحن (spidership.net)؟",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "سبايدر (Spider) هي منصة B2B متكاملة لطلب ومقارنة عروض أسعار الشحن وإدارة العمليات اللوجستية للشحن البحري (حاويات كاملة FCL وشحن جزئي LCL) والشحن الجوي والشحن البري، وتربط المستوردين والمصدرين بمزودي الشحن المعتمدين."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Which shipping modes does Spider support?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Spider supports international and regional Sea Freight (FCL and LCL), Air Freight, and Road Freight for both import and export shipments."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How can importers and exporters get freight quotes on Spider?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Submit a shipment request (RFQ) with origin, destination, mode, and cargo details on Spider. Verified logistics providers quote competitively, and you compare shortlisted offers to select the best rate and transit schedule."
+                }
+              }
+            ]
+          }
+        ]
       }
     </script>
 
-    <title>Spider — B2B Freight Quotation Platform</title>
+    <title>Spider — B2B Freight Quotation Platform | Sea, Air & Road</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <noscript>
@@ -79,8 +174,8 @@
         href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
       />
     </noscript>
-    <script type="module" crossorigin src="./assets/index-B-Pgu4DO.js"></script>
-    <link rel="modulepreload" crossorigin href="./assets/react-vendor-CnzO_n5f.js">
+    <script type="module" crossorigin src="./assets/index-Vm7tmxQ_.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/react-vendor-DRhwkUlr.js">
     <link rel="stylesheet" crossorigin href="./assets/index-D9rB38OD.css">
   </head>
   <body class="bg-[#030a1c] text-slate-900 font-sans antialiased">
