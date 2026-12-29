@@ -36,23 +36,34 @@ test("getEffectivePermissions applies overrides and blocks team_permissions esca
   assert.equal(effective.team_permissions.edit, false);
 });
 
-test("countCustomOverrides counts only differences from role defaults", () => {
+test("countCustomOverrides counts only applicable differences from role defaults", () => {
   const sales = DEFAULT_STAFF_ROLES.find((r) => r.id === "sales")!;
   const cnt = countCustomOverrides(sales, {
     markup_selling_price: { view: true }, // differs (false -> true)
     requests_rfqs: { view: true }, // matches default (true -> true)
+    requests_rfqs_unused: undefined,
+    provider_cost_price: { edit: true }, // inapplicable action -> ignored
     team_permissions: { view: true }, // ignored (admin-only)
-  });
+  } as Parameters<typeof countCustomOverrides>[1]);
   assert.equal(cnt, 1);
 });
 
-test("summarizeRoleAreaAccess formats Figma labels in EN and AR", () => {
+test("summarizeRoleAreaAccess formats Figma 4539:34477 labels in EN and AR", () => {
   const admin = DEFAULT_STAFF_ROLES.find((r) => r.id === "admin")!;
   const ops = DEFAULT_STAFF_ROLES.find((r) => r.id === "operations")!;
+  const sales = DEFAULT_STAFF_ROLES.find((r) => r.id === "sales")!;
 
   assert.equal(
     summarizeRoleAreaAccess(admin, "requests_rfqs", "en").label,
     "Full access"
+  );
+  assert.equal(
+    summarizeRoleAreaAccess(ops, "requests_rfqs", "en").label,
+    "View, create, approve / send"
+  );
+  assert.equal(
+    summarizeRoleAreaAccess(sales, "requests_rfqs", "en").label,
+    "View, create"
   );
   assert.equal(
     summarizeRoleAreaAccess(ops, "markup_selling_price", "en").label,
@@ -63,8 +74,12 @@ test("summarizeRoleAreaAccess formats Figma labels in EN and AR", () => {
     "View only"
   );
   assert.equal(
-    summarizeRoleAreaAccess(ops, "shipment_dates", "en").tone,
-    "full"
+    summarizeRoleAreaAccess(ops, "client_identity", "en").label,
+    "View only"
+  );
+  assert.equal(
+    summarizeRoleAreaAccess(ops, "shipment_dates", "en").label,
+    "Full access"
   );
   assert.equal(
     summarizeRoleAreaAccess(ops, "markup_selling_price", "ar").label,

@@ -1,8 +1,8 @@
 /**
  * @file src/types/teamPermissions.ts
- * @description Canonical frontend types, bilingual labels, 18×5 matrix metadata,
- *              defaults, demo showcase accounts, and pure calculation helpers
- *              matching Figma `4539:33034` (`Admin · Glass / Team & permissions`).
+ * @description Canonical frontend types, bilingual labels, 18×5 matrix metadata
+ *              (including exact `applicableActions` dashes from Figma `4539:33034`),
+ *              defaults, demo showcase accounts, and pure calculation helpers.
  */
 
 export type PermissionAction =
@@ -91,6 +91,7 @@ export interface PermissionAreaMeta {
   labelAr: string;
   hintEn?: string;
   hintAr?: string;
+  applicableActions: readonly PermissionAction[];
   adminOnly?: boolean;
 }
 
@@ -113,6 +114,7 @@ export const PERMISSION_GROUPS: readonly PermissionGroupMeta[] = [
         labelAr: "الطلبات وRFQs",
         hintEn: "Approve = client change requests",
         hintAr: "الاعتماد = طلبات تعديل العميل",
+        applicableActions: ["view", "create", "edit", "approve"],
       },
       {
         key: "provider_offers",
@@ -120,6 +122,7 @@ export const PERMISSION_GROUPS: readonly PermissionGroupMeta[] = [
         labelAr: "عروض مزودي الخدمة",
         hintEn: "Approve = accept an offer for the client",
         hintAr: "الاعتماد = قبول عرض للعميل",
+        applicableActions: ["view", "edit", "approve"],
       },
       {
         key: "client_quotations",
@@ -127,21 +130,25 @@ export const PERMISSION_GROUPS: readonly PermissionGroupMeta[] = [
         labelAr: "عروض أسعار العملاء",
         hintEn: "Send = share the selected offers",
         hintAr: "الإرسال = مشاركة العروض المختارة",
+        applicableActions: ["view", "create", "edit", "approve"],
       },
       {
         key: "markup_selling_price",
         labelEn: "Markup and selling price",
         labelAr: "هامش الربح وسعر البيع",
+        applicableActions: ["view", "edit"],
       },
       {
         key: "provider_cost_price",
         labelEn: "Provider cost price",
         labelAr: "سعر تكلفة المزود",
+        applicableActions: ["view"],
       },
       {
         key: "final_call_bar",
         labelEn: "Final Call and Best available rate",
         labelAr: "النداء الأخير وأفضل سعر متاح",
+        applicableActions: ["view", "create", "edit"],
       },
     ],
   },
@@ -156,11 +163,13 @@ export const PERMISSION_GROUPS: readonly PermissionGroupMeta[] = [
         labelAr: "الشحنات قيد التنفيذ",
         hintEn: "Approve = close to History",
         hintAr: "الاعتماد = إغلاق إلى السجل",
+        applicableActions: ["view", "approve"],
       },
       {
         key: "shipment_dates",
         labelEn: "Shipment dates (ETD, ETA, ATD, ATA)",
         labelAr: "تواريخ الشحنة (ETD, ETA, ATD, ATA)",
+        applicableActions: ["view", "edit"],
       },
       {
         key: "bl_release_status",
@@ -168,6 +177,7 @@ export const PERMISSION_GROUPS: readonly PermissionGroupMeta[] = [
         labelAr: "حالة إصدار بوليصة الشحن (B/L)",
         hintEn: "Sea shipments only",
         hintAr: "للشحنات البحرية فقط",
+        applicableActions: ["view", "edit"],
       },
     ],
   },
@@ -180,26 +190,31 @@ export const PERMISSION_GROUPS: readonly PermissionGroupMeta[] = [
         key: "registration_requests",
         labelEn: "Registration requests",
         labelAr: "طلبات التسجيل",
+        applicableActions: ["view", "approve"],
       },
       {
         key: "clients_monthly_limit",
         labelEn: "Clients and monthly limit",
         labelAr: "العملاء والحد الشهري",
+        applicableActions: ["view", "create", "edit", "deactivate"],
       },
       {
         key: "service_providers",
         labelEn: "Service Providers",
         labelAr: "مزودو الخدمة",
+        applicableActions: ["view", "create", "edit", "deactivate"],
       },
       {
         key: "client_identity",
         labelEn: "Client name and contact details",
         labelAr: "اسم العميل وبيانات التواصل",
+        applicableActions: ["view"],
       },
       {
         key: "provider_identity",
         labelEn: "Provider name and contact details",
         labelAr: "اسم المزود وبيانات التواصل",
+        applicableActions: ["view"],
       },
     ],
   },
@@ -212,16 +227,19 @@ export const PERMISSION_GROUPS: readonly PermissionGroupMeta[] = [
         key: "analytics",
         labelEn: "Analytics",
         labelAr: "التحليلات",
+        applicableActions: ["view"],
       },
       {
         key: "financial_analytics",
         labelEn: "Financial analytics",
         labelAr: "التحليلات المالية",
+        applicableActions: ["view"],
       },
       {
         key: "locations_countries",
         labelEn: "Locations and countries",
         labelAr: "المواقع والدول",
+        applicableActions: ["view", "create", "edit", "deactivate"],
       },
       {
         key: "team_permissions",
@@ -229,6 +247,7 @@ export const PERMISSION_GROUPS: readonly PermissionGroupMeta[] = [
         labelAr: "الفريق والصلاحيات",
         hintEn: "Admin only",
         hintAr: "للمدير فقط",
+        applicableActions: ["view", "create", "edit", "deactivate"],
         adminOnly: true,
       },
     ],
@@ -237,6 +256,15 @@ export const PERMISSION_GROUPS: readonly PermissionGroupMeta[] = [
 
 export const ALL_PERMISSION_AREAS: readonly PermissionArea[] =
   PERMISSION_GROUPS.flatMap((g) => g.areas.map((a) => a.key));
+
+export const AREA_APPLICABLE_ACTIONS: Record<
+  PermissionArea,
+  readonly PermissionAction[]
+> = Object.fromEntries(
+  PERMISSION_GROUPS.flatMap((g) =>
+    g.areas.map((a) => [a.key, a.applicableActions])
+  )
+) as Record<PermissionArea, readonly PermissionAction[]>;
 
 export function createEmptyPermissionMatrix(): PermissionMatrix {
   const matrix = {} as PermissionMatrix;
@@ -311,8 +339,8 @@ export const DEFAULT_STAFF_ROLES: StaffRoleRecord[] = [
       client_quotations: ["view"],
       final_call_bar: ["view"],
       shipments_in_progress: ["view"],
-      shipment_dates: ["view", "create", "edit", "approve"],
-      bl_release_status: ["view", "create", "edit", "approve"],
+      shipment_dates: ["view", "edit"],
+      bl_release_status: ["view", "edit"],
       clients_monthly_limit: ["view"],
       service_providers: ["view"],
       client_identity: ["view"],
@@ -324,7 +352,7 @@ export const DEFAULT_STAFF_ROLES: StaffRoleRecord[] = [
     name: "Sales",
     nameAr: "المبيعات",
     isSystem: false,
-    clientScope: "assigned",
+    clientScope: "all",
     permissions: buildMatrix({
       requests_rfqs: ["view", "create"],
       provider_offers: ["view"],
@@ -397,11 +425,11 @@ export const DEMO_STAFF_ACCOUNTS: StaffAccountRecord[] = [
     staffRoleId: "sales",
     status: "approved",
     clientScope: "assigned",
-    assignedClientIds: [],
+    assignedClientIds: ["Atlas Homeware", "Nile Fresh Foods", "Delta MedTech"],
     customPermissions: {
-      requests_rfqs: { edit: true },
-      markup_selling_price: { view: true },
       client_quotations: { approve: true },
+      clients_monthly_limit: { create: false },
+      service_providers: { view: true },
     },
   },
   {
@@ -414,7 +442,7 @@ export const DEMO_STAFF_ACCOUNTS: StaffAccountRecord[] = [
     internalRole: "sales",
     staffRoleId: "sales",
     status: "approved",
-    clientScope: "assigned",
+    clientScope: "all",
     assignedClientIds: [],
     customPermissions: {},
   },
@@ -428,7 +456,7 @@ export const DEMO_STAFF_ACCOUNTS: StaffAccountRecord[] = [
     internalRole: "sales",
     staffRoleId: "sales",
     status: "approved",
-    clientScope: "assigned",
+    clientScope: "all",
     assignedClientIds: [],
     customPermissions: {},
   },
@@ -457,7 +485,7 @@ export function getEffectivePermissions(
     }
     const rowOverride = overrides[area];
     if (!rowOverride) continue;
-    for (const action of ALL_PERMISSION_ACTIONS) {
+    for (const action of AREA_APPLICABLE_ACTIONS[area]) {
       if (typeof rowOverride[action] === "boolean") {
         base[area][action] = rowOverride[action] as boolean;
       }
@@ -476,7 +504,7 @@ export function countCustomOverrides(
     if (area === "team_permissions") continue;
     const rowOverride = overrides[area];
     if (!rowOverride) continue;
-    for (const action of ALL_PERMISSION_ACTIONS) {
+    for (const action of AREA_APPLICABLE_ACTIONS[area]) {
       if (
         typeof rowOverride[action] === "boolean" &&
         rowOverride[action] !== Boolean(role.permissions[area]?.[action])
@@ -493,7 +521,16 @@ export function summarizeRoleAreaAccess(
   area: PermissionArea,
   lang: "en" | "ar"
 ): { label: string; tone: "full" | "partial" | "view" | "none" } {
+  if (role.id === "admin") {
+    return {
+      label: lang === "ar" ? "صلاحية كاملة" : "Full access",
+      tone: "full",
+    };
+  }
+
   const row = role.permissions[area];
+  const applicable = AREA_APPLICABLE_ACTIONS[area] || ALL_PERMISSION_ACTIONS;
+
   if (!row) {
     return {
       label: lang === "ar" ? "بدون صلاحية" : "No access",
@@ -501,49 +538,36 @@ export function summarizeRoleAreaAccess(
     };
   }
 
-  const enabled = ALL_PERMISSION_ACTIONS.filter((a) => Boolean(row[a]));
+  const enabled = applicable.filter((a) => Boolean(row[a]));
   if (enabled.length === 0) {
     return {
       label: lang === "ar" ? "بدون صلاحية" : "No access",
       tone: "none",
     };
   }
-  if (enabled.length === ALL_PERMISSION_ACTIONS.length) {
+
+  if (applicable.length > 1 && enabled.length === applicable.length) {
     return {
       label: lang === "ar" ? "صلاحية كاملة" : "Full access",
       tone: "full",
     };
   }
+
   if (enabled.length === 1 && enabled[0] === "view") {
     return {
       label: lang === "ar" ? "عرض فقط" : "View only",
       tone: "view",
     };
   }
-  if (
-    area === "shipment_dates" ||
-    area === "bl_release_status"
-  ) {
-    if (
-      row.view &&
-      row.create &&
-      row.edit &&
-      row.approve
-    ) {
-      return {
-        label: lang === "ar" ? "صلاحية كاملة" : "Full access",
-        tone: "full",
-      };
-    }
-  }
 
+  const sep = lang === "ar" ? "، " : ", ";
   const label = enabled
     .map((a) =>
       lang === "ar"
         ? PERMISSION_ACTION_LABELS[a].ar
         : PERMISSION_ACTION_LABELS[a].en.toLowerCase()
     )
-    .join("، ".replace("، ", lang === "ar" ? "، " : ", "));
+    .join(sep);
 
   return {
     label: lang === "ar" ? label : label.charAt(0).toUpperCase() + label.slice(1),

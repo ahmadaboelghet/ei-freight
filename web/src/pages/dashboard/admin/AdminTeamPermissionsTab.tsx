@@ -1,21 +1,21 @@
 /**
  * @file src/pages/dashboard/admin/AdminTeamPermissionsTab.tsx
- * @description Full-stack Admin Team & Permissions Matrix matching Figma `4539:33034`:
- *              - Roles & accounts split view (edit role defaults OR account custom overrides)
- *              - Compare roles overview table (`What each role can do`)
- *              - Add account dialog (creates Firebase Auth staff account + setup link)
- *              - New / Rename / Duplicate role dialog
- *              - Full EN (LTR) + AR (RTL) support and real vs. demo account isolation
+ * @description Pixel-accurate full-stack Admin Team & Permissions Matrix matching
+ *              Figma `4539:33034` (`4539:33035`, `4539:33747`, `4539:34477`,
+ *              `4540:34614`, `4540:35033`) in EN (LTR) and AR (RTL).
  */
 
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { useNavigate } from "react-router-dom";
 import { clsx } from "clsx";
 import { useAuth } from "../../../contexts/AuthContext";
 import { useLanguage } from "../../../contexts/LanguageContext";
+import { AdminSubHeaderBar } from "../../../components/layout/AdminGlassShell";
 import { ClientProfile } from "../../../services/rfqService";
 import {
   ALL_PERMISSION_ACTIONS,
+  AREA_APPLICABLE_ACTIONS,
   ClientVisibilityScope,
   CustomPermissionOverrides,
   DEFAULT_STAFF_ROLES,
@@ -51,6 +51,51 @@ type Selection =
   | { kind: "role"; roleId: string }
   | { kind: "account"; uid: string };
 
+/* ── Crisp Inline SVGs (zero emojis) ── */
+const IconSearch = () => (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" className="shrink-0 text-[#4e5e75]">
+    <circle cx="7.25" cy="7.25" r="4.75" stroke="currentColor" strokeWidth="1.5" />
+    <path d="M10.8 10.8L13.5 13.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+  </svg>
+);
+
+const IconChevron = ({ open }: { open: boolean }) => (
+  <svg
+    width="14"
+    height="14"
+    viewBox="0 0 14 14"
+    fill="none"
+    className={clsx("shrink-0 text-[#4e5e75] transition-transform", !open && "-rotate-90 rtl:rotate-90")}
+  >
+    <path d="M3.5 5.25L7 8.75L10.5 5.25" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+const IconCheck = ({ size = 12, className = "" }: { size?: number; className?: string }) => (
+  <svg width={size} height={size} viewBox="0 0 12 12" fill="none" className={className}>
+    <path d="M2.5 6.2L5 8.7L9.5 3.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+const IconX = ({ size = 10, className = "" }: { size?: number; className?: string }) => (
+  <svg width={size} height={size} viewBox="0 0 12 12" fill="none" className={className}>
+    <path d="M3 3L9 9M9 3L3 9" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+  </svg>
+);
+
+const IconLock = ({ size = 12, className = "" }: { size?: number; className?: string }) => (
+  <svg width={size} height={size} viewBox="0 0 14 14" fill="none" className={className}>
+    <rect x="3" y="6.25" width="8" height="5.5" rx="1.4" stroke="currentColor" strokeWidth="1.3" />
+    <path d="M4.75 6.25V4.75C4.75 3.507 5.757 2.5 7 2.5C8.243 2.5 9.25 3.507 9.25 4.75V6.25" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+  </svg>
+);
+
+const IconChevronDown = () => (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" className="shrink-0 text-[#4e5e75] pointer-events-none">
+    <path d="M4 6L8 10L12 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length >= 2) {
@@ -73,11 +118,109 @@ function slugifyLocal(name: string): string {
   );
 }
 
+function ScopeOptionButton({
+  selected,
+  label,
+  onClick,
+}: {
+  selected: boolean;
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={clsx(
+        "h-[44px] px-4 rounded-[8px] border-[1.5px] inline-flex items-center gap-2.5 text-[13.5px] font-semibold transition cursor-pointer w-full sm:w-auto sm:min-w-[200px]",
+        selected
+          ? "bg-[#eef6ff] border-[#0062e6] text-[#061426]"
+          : "bg-white border-[#1c375c]/45 text-[#182436] hover:border-[#0062e6]/70"
+      )}
+    >
+      <span
+        className={clsx(
+          "w-[18px] h-[18px] rounded-full inline-flex items-center justify-center shrink-0 transition",
+          selected
+            ? "bg-[#0062e6] text-white"
+            : "border-[1.5px] border-[#1c375c]/65 bg-white"
+        )}
+      >
+        {selected && <IconCheck size={10} />}
+      </span>
+      <span className="truncate">{label}</span>
+    </button>
+  );
+}
+
+function MatrixCheckbox({
+  checked,
+  customAllow,
+  customBlock,
+  adminLocked,
+  onClick,
+  ariaLabel,
+  title,
+}: {
+  checked: boolean;
+  customAllow?: boolean;
+  customBlock?: boolean;
+  adminLocked?: boolean;
+  onClick?: () => void;
+  ariaLabel?: string;
+  title?: string;
+}) {
+  if (adminLocked) {
+    return (
+      <span
+        title={title}
+        className="w-[20px] h-[20px] rounded-[5px] bg-[#f2f5fa] border border-[#d0d9e6] text-[#8094b0] inline-flex items-center justify-center shrink-0"
+      >
+        <IconLock size={11} />
+      </span>
+    );
+  }
+
+  const interactive = Boolean(onClick);
+  const cls = clsx(
+    "w-[20px] h-[20px] rounded-[5px] inline-flex items-center justify-center shrink-0 transition",
+    interactive && "cursor-pointer",
+    customAllow
+      ? "bg-[#0062e6] text-white border-[2px] border-[#f1a037] ring-1 ring-[#f1a037]/40"
+      : customBlock
+      ? "bg-white text-[#182436] border-[2px] border-[#f1a037]"
+      : checked
+      ? "bg-[#0062e6] text-white hover:bg-[#0050c4]"
+      : "bg-white border-[1.5px] border-[#aabacf] hover:border-[#0062e6]"
+  );
+
+  if (!interactive) {
+    return (
+      <span className={cls} aria-hidden="true">
+        {customBlock ? <IconX size={9} /> : checked ? <IconCheck size={11} /> : null}
+      </span>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={ariaLabel}
+      aria-pressed={checked}
+      className={cls}
+    >
+      {customBlock ? <IconX size={9} /> : checked ? <IconCheck size={11} /> : null}
+    </button>
+  );
+}
+
 export function AdminTeamPermissionsTab({
   clients,
   onToast,
   onError,
 }: AdminTeamPermissionsTabProps) {
+  const navigate = useNavigate();
   const { user, firebaseUser } = useAuth();
   const { lang, isArabic, t } = useLanguage();
   const isRealAccount = Boolean(firebaseUser);
@@ -90,6 +233,13 @@ export function AdminTeamPermissionsTab({
   const [loading, setLoading] = useState(isRealAccount);
   const [saving, setSaving] = useState(false);
 
+  const [searchQuery, setSearchQuery] = useState("");
+  const [expandedRoles, setExpandedRoles] = useState<Record<string, boolean>>({
+    admin: true,
+    operations: true,
+    sales: true,
+  });
+
   const [selection, setSelection] = useState<Selection>({
     kind: "role",
     roleId: "sales",
@@ -97,7 +247,7 @@ export function AdminTeamPermissionsTab({
 
   // Draft state for currently selected Role
   const [roleDraftScope, setRoleDraftScope] =
-    useState<ClientVisibilityScope>("assigned");
+    useState<ClientVisibilityScope>("all");
   const [roleDraftMatrix, setRoleDraftMatrix] = useState<PermissionMatrix>(() =>
     createEmptyPermissionMatrix()
   );
@@ -134,7 +284,6 @@ export function AdminTeamPermissionsTab({
     link: string;
   } | null>(null);
 
-  // Load real data from Cloud Function when authenticated via Firebase
   useEffect(() => {
     if (!isRealAccount) {
       setLoading(false);
@@ -149,6 +298,13 @@ export function AdminTeamPermissionsTab({
           data.roles.length > 0 ? data.roles : DEFAULT_STAFF_ROLES;
         setRoles(nextRoles);
         setAccounts(data.accounts);
+        setExpandedRoles((prev) => {
+          const next = { ...prev };
+          for (const r of nextRoles) {
+            if (next[r.id] === undefined) next[r.id] = true;
+          }
+          return next;
+        });
         if (!nextRoles.some((r) => r.id === "sales") && nextRoles[0]) {
           setSelection({ kind: "role", roleId: nextRoles[0].id });
         }
@@ -185,7 +341,6 @@ export function AdminTeamPermissionsTab({
     return accounts.find((a) => a.uid === selection.uid) || null;
   }, [selection, accounts]);
 
-  // Synchronize draft state whenever selection changes
   useEffect(() => {
     if (selection.kind === "role") {
       const r = roles.find((x) => x.id === selection.roleId);
@@ -200,7 +355,9 @@ export function AdminTeamPermissionsTab({
         setAccDraftRoleId(a.staffRoleId);
         setAccDraftScope(a.clientScope);
         setAccDraftClientIds([...a.assignedClientIds]);
-        setAccDraftOverrides(JSON.parse(JSON.stringify(a.customPermissions || {})));
+        setAccDraftOverrides(
+          JSON.parse(JSON.stringify(a.customPermissions || {}))
+        );
         setAccDirty(false);
         setShowClientPicker(false);
       }
@@ -217,6 +374,29 @@ export function AdminTeamPermissionsTab({
     }
     return map;
   }, [roles, accounts]);
+
+  const filteredRoleGroups = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return roles
+      .map((role) => {
+        const members = accountsByRole.get(role.id) || [];
+        if (!q) return { role, members };
+        const roleMatch =
+          role.name.toLowerCase().includes(q) ||
+          (role.nameAr || "").toLowerCase().includes(q);
+        const matchingMembers = members.filter(
+          (m) =>
+            m.displayName.toLowerCase().includes(q) ||
+            m.email.toLowerCase().includes(q)
+        );
+        if (roleMatch) return { role, members };
+        if (matchingMembers.length > 0) return { role, members: matchingMembers };
+        return null;
+      })
+      .filter((x): x is { role: StaffRoleRecord; members: StaffAccountRecord[] } =>
+        Boolean(x)
+      );
+  }, [roles, accountsByRole, searchQuery]);
 
   const clientLabelMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -510,7 +690,9 @@ export function AdminTeamPermissionsTab({
             })
           : { ...selectedRole, name: trimmed };
         setRoles((prev) => prev.map((r) => (r.id === saved.id ? saved : r)));
-        onToast(t(`Renamed role to ${saved.name}.`, `تم تغيير اسم الدور إلى ${saved.name}.`));
+        onToast(
+          t(`Renamed role to ${saved.name}.`, `تم تغيير اسم الدور إلى ${saved.name}.`)
+        );
       } else {
         const permissions = copySource
           ? clonePermissionMatrix(copySource.permissions)
@@ -519,17 +701,18 @@ export function AdminTeamPermissionsTab({
           ? await saveStaffRoleApi({
               name: trimmed,
               copyFromRoleId: newRoleCopyFrom || undefined,
-              clientScope: copySource?.clientScope || "assigned",
+              clientScope: copySource?.clientScope || "all",
               permissions,
             })
           : {
               id: slugifyLocal(trimmed),
               name: trimmed,
               isSystem: false,
-              clientScope: (copySource?.clientScope || "assigned") as ClientVisibilityScope,
+              clientScope: (copySource?.clientScope || "all") as ClientVisibilityScope,
               permissions,
             };
         setRoles((prev) => [...prev, saved]);
+        setExpandedRoles((prev) => ({ ...prev, [saved.id]: true }));
         setSelection({ kind: "role", roleId: saved.id });
         onToast(
           t(`Created role ${saved.name}.`, `تم إنشاء الدور ${saved.name}.`)
@@ -627,756 +810,798 @@ export function AdminTeamPermissionsTab({
     : undefined;
 
   return (
-    <div
-      dir={isArabic ? "rtl" : "ltr"}
-      className="max-w-[1440px] mx-auto px-4 sm:px-8 py-6 space-y-5"
-    >
-      {/* Page Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-[24px] font-extrabold text-[#061426] tracking-tight">
-            {t("Team and permissions", "الفريق والصلاحيات")}
-          </h1>
-          <p className="text-[14px] text-[#4e5e75] mt-1">
-            {t(
-              "Choose what each role and each account can see and do across the platform.",
-              "حدد ما يمكن لكل دور ولكل حساب رؤيته وتنفيذه عبر المنصة."
-            )}
-          </p>
-        </div>
+    <div dir={isArabic ? "rtl" : "ltr"} className="w-full">
+      {/* Sub-header Breadcrumb Bar matching Figma 4539:33034 */}
+      <AdminSubHeaderBar
+        breadcrumbs={[
+          {
+            label: t("Admin", "الإدارة"),
+            onClick: () => navigate("/dashboard?tab=dashboard"),
+          },
+          { label: t("Team & permissions", "الفريق والصلاحيات") },
+        ]}
+      />
 
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => openRoleModal("create")}
-            className="h-[40px] px-4 rounded-[8px] border-[1.5px] border-[#d0d9e6] bg-white/90 hover:bg-white text-[13px] font-bold text-[#182436] transition cursor-pointer"
-          >
-            + {t("New role", "دور جديد")}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setAddRoleId(
-                roles.find((r) => r.id === "sales")?.id || "operations"
-              );
-              setAddClientScope("assigned");
-              setShowAddAccountModal(true);
-            }}
-            className="h-[40px] px-4 rounded-[8px] bg-[#0062e6] hover:bg-[#0050c4] text-[13px] font-bold text-white shadow-sm transition cursor-pointer"
-          >
-            + {t("Add account", "إضافة حساب")}
-          </button>
-        </div>
-      </div>
-
-      {/* Password setup invite link banner (when real Cloud Function returns link) */}
-      {inviteLinkBanner && (
-        <div className="rounded-[12px] border border-[#22a06b]/30 bg-[#ecfdf5] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-[13px] font-bold text-[#065f46]">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-8 pt-6 pb-8 space-y-5">
+        {/* Page Header */}
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h1 className="text-[24px] leading-[32px] font-bold text-[#061426] tracking-[-0.015em]">
+              {t("Team & permissions", "الفريق والصلاحيات")}
+            </h1>
+            <p className="text-[13px] leading-[20px] font-medium text-[#4e5e75] mt-1">
               {t(
-                `Password setup link ready for ${inviteLinkBanner.email}`,
-                `رابط تعيين كلمة المرور جاهز لـ ${inviteLinkBanner.email}`
+                "Choose what each role and each account can see and do across the platform.",
+                "حدد ما يمكن لكل دور ولكل حساب رؤيته وتنفيذه عبر المنصة."
               )}
             </p>
-            <p className="text-[12px] text-[#047857] truncate max-w-[680px]">
-              {inviteLinkBanner.link}
-            </p>
           </div>
-          <div className="flex items-center gap-2">
+
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => openRoleModal("create")}
+              className="h-[40px] px-[20px] rounded-[8px] border-[1.5px] border-[#0c2340] bg-white hover:bg-[#f8fafc] text-[14px] font-bold text-[#061426] transition cursor-pointer"
+            >
+              {t("New role", "دور جديد")}
+            </button>
             <button
               type="button"
               onClick={() => {
-                navigator.clipboard?.writeText(inviteLinkBanner.link);
-                onToast(t("Invite link copied.", "تم نسخ رابط الدعوة."));
+                setAddRoleId(
+                  roles.find((r) => r.id === "sales")?.id || "operations"
+                );
+                setAddClientScope("assigned");
+                setShowAddAccountModal(true);
               }}
-              className="px-3 py-1.5 rounded-[7px] bg-[#059669] text-white text-[12px] font-bold cursor-pointer"
+              className="h-[40px] px-[20px] rounded-[8px] bg-[#f1a037] hover:bg-[#e0922b] text-[14px] font-bold text-[#061426] transition cursor-pointer"
             >
-              {t("Copy link", "نسخ الرابط")}
-            </button>
-            <button
-              type="button"
-              onClick={() => setInviteLinkBanner(null)}
-              className="px-2.5 py-1.5 rounded-[7px] text-[#065f46] text-[12px] font-bold hover:bg-[#d1fae5] cursor-pointer"
-            >
-              {t("Dismiss", "إغلاق")}
+              {t("Add account", "إضافة حساب")}
             </button>
           </div>
         </div>
-      )}
 
-      {/* Sub-tabs */}
-      <div className="flex items-center gap-6 border-b border-[#d0d9e6]">
-        <button
-          type="button"
-          onClick={() => setSubTab("roles")}
-          className={clsx(
-            "flex items-center gap-2 px-1 py-3 text-[13px] font-semibold border-b-2 transition cursor-pointer",
-            subTab === "roles"
-              ? "border-[#3f9beb] text-[#0f64ae]"
-              : "border-transparent text-[#4e5e75] hover:text-[#182436]"
-          )}
-        >
-          <span>{t("Roles & accounts", "الأدوار والحسابات")}</span>
-          <span
+        {/* Password setup invite link banner (when real Cloud Function returns link) */}
+        {inviteLinkBanner && (
+          <div className="rounded-[12px] border border-[#0f64ae]/25 bg-[#eef6ff] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[13px] font-bold text-[#061426]">
+                {t(
+                  `Password setup link ready for ${inviteLinkBanner.email}`,
+                  `رابط تعيين كلمة المرور جاهز لـ ${inviteLinkBanner.email}`
+                )}
+              </p>
+              <p className="text-[12px] text-[#0f64ae] truncate max-w-[680px]">
+                {inviteLinkBanner.link}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(inviteLinkBanner.link);
+                  onToast(t("Invite link copied.", "تم نسخ رابط الدعوة."));
+                }}
+                className="px-3 py-1.5 rounded-[7px] bg-[#0062e6] text-white text-[12px] font-bold cursor-pointer"
+              >
+                {t("Copy link", "نسخ الرابط")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setInviteLinkBanner(null)}
+                className="px-2.5 py-1.5 rounded-[7px] text-[#0f64ae] text-[12px] font-bold hover:bg-white cursor-pointer"
+              >
+                {t("Dismiss", "إغلاق")}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Clean Underline Sub-tabs (no count pill per Figma 4539:33035) */}
+        <div className="flex items-center gap-5">
+          <button
+            type="button"
+            onClick={() => setSubTab("roles")}
             className={clsx(
-              "h-[20px] px-2 rounded-full text-[11px] font-bold inline-flex items-center",
+              "px-1 py-2.5 text-[13px] font-semibold border-b-2 transition cursor-pointer",
               subTab === "roles"
-                ? "bg-[#eef6ff] text-[#0f64ae]"
-                : "bg-[#e8edf4] text-[#182436]"
+                ? "border-[#3f9beb] text-[#0f64ae]"
+                : "border-transparent text-[#182436] hover:text-[#0f64ae]"
             )}
           >
-            {roles.length + accounts.length}
-          </span>
-        </button>
+            {t("Roles & accounts", "الأدوار والحسابات")}
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setSubTab("compare")}
-          className={clsx(
-            "flex items-center gap-2 px-1 py-3 text-[13px] font-semibold border-b-2 transition cursor-pointer",
-            subTab === "compare"
-              ? "border-[#3f9beb] text-[#0f64ae]"
-              : "border-transparent text-[#4e5e75] hover:text-[#182436]"
-          )}
-        >
-          <span>{t("Compare roles", "مقارنة الأدوار")}</span>
-        </button>
-      </div>
-
-      {loading ? (
-        <div className="rounded-[16px] bg-white/80 border border-[#d0d9e6] p-12 text-center text-[14px] text-[#4e5e75]">
-          {t("Loading team and permissions...", "جاري تحميل الفريق والصلاحيات...")}
+          <button
+            type="button"
+            onClick={() => setSubTab("compare")}
+            className={clsx(
+              "px-1 py-2.5 text-[13px] font-semibold border-b-2 transition cursor-pointer",
+              subTab === "compare"
+                ? "border-[#3f9beb] text-[#0f64ae]"
+                : "border-transparent text-[#182436] hover:text-[#0f64ae]"
+            )}
+          >
+            {t("Compare roles", "مقارنة الأدوار")}
+          </button>
         </div>
-      ) : subTab === "compare" ? (
-        /* ── COMPARE ROLES VIEW ── */
-        <div className="rounded-[16px] bg-white/90 border border-[#d0d9e6] shadow-[2px_8px_22px_rgba(10,31,61,0.06)] overflow-hidden">
-          <div className="px-6 py-4 border-b border-[#e8edf4]">
+
+        {loading ? (
+          <div className="rounded-[16px] bg-white/95 border border-white shadow-[2px_8px_22px_0px_rgba(10,31,61,0.08)] p-12 text-center text-[14px] text-[#4e5e75]">
+            {t("Loading team and permissions...", "جاري تحميل الفريق والصلاحيات...")}
+          </div>
+        ) : subTab === "compare" ? (
+          /* ── COMPARE ROLES VIEW (Figma 4539:34477) ── */
+          <div className="rounded-[16px] bg-white/95 border border-white shadow-[2px_8px_22px_0px_rgba(10,31,61,0.08)] p-6 space-y-4">
             <h2 className="text-[16px] font-bold text-[#061426]">
               {t("What each role can do", "ما الذي يمكن لكل دور فعله")}
             </h2>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-start border-collapse min-w-[680px]">
-              <thead>
-                <tr className="bg-[#f2f5fa] border-b border-[#e8edf4] text-[12px] font-bold text-[#4e5e75] uppercase tracking-wider">
-                  <th className="py-3 px-5 text-start w-[320px]">
-                    {t("Area", "القسم")}
-                  </th>
-                  {roles.map((r) => (
-                    <th key={r.id} className="py-3 px-4 text-start">
-                      {roleDisplayName(r, lang)}
+            <div className="overflow-x-auto">
+              <table className="w-full text-start border-collapse min-w-[680px]">
+                <thead>
+                  <tr className="bg-[#f2f5fa] text-[12px] font-bold text-[#182436]">
+                    <th className="py-2.5 px-4 text-start rounded-s-[8px] w-[36%]">
+                      {t("Area", "القسم")}
                     </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {PERMISSION_GROUPS.map((group) => (
-                  <React.Fragment key={group.id}>
-                    <tr className="bg-[#f8fafc] border-y border-[#e8edf4]">
-                      <td
-                        colSpan={roles.length + 1}
-                        className="py-2 px-5 text-[11px] font-extrabold uppercase tracking-wider text-[#0f64ae]"
-                      >
-                        {lang === "ar" ? group.labelAr : group.labelEn}
-                      </td>
-                    </tr>
-                    {group.areas.map((area) => (
-                      <tr
-                        key={area.key}
-                        className="border-b border-[#eef2f7] hover:bg-[#f8fafc]/70"
-                      >
-                        <td className="py-3 px-5 text-[13px] font-semibold text-[#182436]">
-                          <div>{lang === "ar" ? area.labelAr : area.labelEn}</div>
-                          {(area.hintEn || area.hintAr) && (
-                            <div className="text-[11px] font-medium text-[#64748b]">
-                              {lang === "ar" ? area.hintAr : area.hintEn}
-                            </div>
-                          )}
-                        </td>
-                        {roles.map((r) => {
-                          const summary = summarizeRoleAreaAccess(r, area.key, lang);
-                          return (
-                            <td key={r.id} className="py-3 px-4 text-[12.5px]">
-                              <span
-                                className={clsx(
-                                  "inline-flex px-2.5 py-1 rounded-full font-semibold",
-                                  summary.tone === "full" &&
-                                    "bg-[#dcfce7] text-[#15803d]",
-                                  summary.tone === "partial" &&
-                                    "bg-[#eef6ff] text-[#0f64ae]",
-                                  summary.tone === "view" &&
-                                    "bg-[#f1f5f9] text-[#334155]",
-                                  summary.tone === "none" &&
-                                    "bg-transparent text-[#94a3b8]"
-                                )}
-                              >
-                                {summary.label}
-                              </span>
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
-                  </React.Fragment>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ) : (
-        /* ── ROLES & ACCOUNTS SPLIT VIEW ── */
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Left Panel: Roles + nested accounts */}
-          <aside className="lg:col-span-4 xl:col-span-3 rounded-[16px] bg-white/90 border border-[#d0d9e6] shadow-[2px_8px_22px_rgba(10,31,61,0.06)] p-3 space-y-3">
-            {roles.map((role) => {
-              const members = accountsByRole.get(role.id) || [];
-              const isRoleSelected =
-                selection.kind === "role" && selection.roleId === role.id;
-              return (
-                <div key={role.id} className="space-y-1">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSelection({ kind: "role", roleId: role.id })
-                    }
-                    className={clsx(
-                      "w-full flex items-center justify-between px-3 py-2.5 rounded-[10px] text-start transition cursor-pointer",
-                      isRoleSelected
-                        ? "bg-[#eef6ff] border border-[#3f9beb]/50 text-[#0f64ae]"
-                        : "hover:bg-[#f2f5fa] border border-transparent text-[#061426]"
-                    )}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-[13.5px] font-bold truncate">
-                        {roleDisplayName(role, lang)}
-                      </span>
-                      {role.isSystem && (
-                        <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[#e8edf4] text-[#4e5e75]">
-                          {t("System", "أساسي")}
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-[12px] font-semibold text-[#64748b] shrink-0">
-                      {members.length}
-                    </span>
-                  </button>
-
-                  {members.map((acc) => {
-                    const isAccSelected =
-                      selection.kind === "account" && selection.uid === acc.uid;
-                    const customCnt = countCustomOverrides(
-                      role,
-                      acc.customPermissions
-                    );
-                    const isSelf = acc.uid === user?.uid;
-                    return (
-                      <button
-                        key={acc.uid}
-                        type="button"
-                        onClick={() =>
-                          setSelection({ kind: "account", uid: acc.uid })
-                        }
+                    {roles.map((r, idx) => (
+                      <th
+                        key={r.id}
                         className={clsx(
-                          "w-full flex items-center gap-2.5 ps-4 pe-3 py-2 rounded-[9px] text-start transition cursor-pointer",
-                          isAccSelected
-                            ? "bg-[#eef6ff] border border-[#3f9beb]/50"
-                            : "hover:bg-[#f8fafc] border border-transparent"
+                          "py-2.5 px-4 text-start",
+                          idx === roles.length - 1 && "rounded-e-[8px]"
                         )}
                       >
-                        <span className="w-7 h-7 rounded-full bg-[#0a2445] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
-                          {getInitials(acc.displayName)}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-[13px] font-semibold text-[#182436] truncate">
-                              {acc.displayName}
-                            </span>
-                            {isSelf && (
-                              <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-[#dcfce7] text-[#15803d]">
-                                {t("You", "أنت")}
-                              </span>
-                            )}
-                          </div>
-                          <p
-                            className={clsx(
-                              "text-[11px] truncate",
-                              acc.status === "suspended"
-                                ? "text-[#b91c1c] font-semibold"
-                                : customCnt > 0
-                                ? "text-[#b45309] font-semibold"
-                                : "text-[#64748b]"
-                            )}
-                          >
-                            {acc.status === "suspended"
-                              ? t("Suspended", "موقوف")
-                              : customCnt > 0
-                              ? t(
-                                  `${customCnt} custom permissions`,
-                                  `${customCnt} صلاحيات مخصصة`
-                                )
-                              : t("Follows role", "يتبع الدور")}
-                          </p>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              );
-            })}
-            {isRealAccount && accounts.length === 0 && (
-              <p className="text-[12px] text-[#64748b] px-3 py-2">
-                {t(
-                  "No staff accounts yet. Click + Add account to invite your team.",
-                  "لا توجد حسابات موظفين بعد. اضغط + إضافة حساب لدعوة فريقك."
-                )}
-              </p>
-            )}
-          </aside>
-
-          {/* Right Panel: Selected Role OR Account Matrix */}
-          <section className="lg:col-span-8 xl:col-span-9 rounded-[16px] bg-white/90 border border-[#d0d9e6] shadow-[2px_8px_22px_rgba(10,31,61,0.06)] overflow-hidden">
-            {selection.kind === "role" && selectedRole ? (
-              <>
-                <div className="p-6 border-b border-[#e8edf4] space-y-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-2.5">
-                        <h2 className="text-[20px] font-extrabold text-[#061426]">
-                          {roleDisplayName(selectedRole, lang)}
-                        </h2>
-                        <span className="px-2.5 py-0.5 rounded-full bg-[#eef6ff] text-[#0f64ae] text-[11px] font-bold">
-                          {t("Role", "دور")}
-                        </span>
-                      </div>
-                      <p className="text-[13px] text-[#4e5e75] mt-1">
-                        {t(
-                          `Default permissions for all ${(accountsByRole.get(selectedRole.id) || []).length} ${selectedRole.name} accounts.`,
-                          `الصلاحيات الافتراضية لجميع حسابات ${roleDisplayName(selectedRole, "ar")} (${(accountsByRole.get(selectedRole.id) || []).length}).`
-                        )}
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openRoleModal("duplicate")}
-                        className="h-[36px] px-3 rounded-[8px] border border-[#d0d9e6] bg-white hover:bg-[#f8fafc] text-[12.5px] font-semibold text-[#182436] cursor-pointer"
-                      >
-                        {t("Duplicate role", "نسخ الدور")}
-                      </button>
-                      {!selectedRole.isSystem && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => openRoleModal("rename")}
-                            className="h-[36px] px-3 rounded-[8px] border border-[#d0d9e6] bg-white hover:bg-[#f8fafc] text-[12.5px] font-semibold text-[#182436] cursor-pointer"
-                          >
-                            {t("Rename", "إعادة تسمية")}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={handleDeleteRole}
-                            className="h-[36px] px-3 rounded-[8px] border border-[#fecaca] bg-[#fef2f2] hover:bg-[#fee2e2] text-[12.5px] font-semibold text-[#b91c1c] cursor-pointer"
-                          >
-                            {t("Delete", "حذف")}
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Client visibility scope */}
-                  {selectedRole.id !== "admin" && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                      <span className="text-[13px] font-bold text-[#182436]">
-                        {t(
-                          "Which clients can this role see?",
-                          "أي عملاء يمكن لهذا الدور رؤيتهم؟"
-                        )}
-                      </span>
-                      <div className="inline-flex rounded-[9px] bg-[#f2f5fa] p-1 border border-[#d0d9e6]">
-                        {(["all", "assigned"] as const).map((scope) => (
-                          <button
-                            key={scope}
-                            type="button"
-                            onClick={() => {
-                              setRoleDraftScope(scope);
-                              setRoleDirty(true);
-                            }}
-                            className={clsx(
-                              "px-3 py-1.5 rounded-[7px] text-[12.5px] font-bold transition cursor-pointer",
-                              roleDraftScope === scope
-                                ? "bg-white text-[#0f64ae] shadow-xs"
-                                : "text-[#4e5e75] hover:text-[#182436]"
-                            )}
-                          >
-                            {scope === "all"
-                              ? t("All clients", "كل العملاء")
-                              : t("Assigned clients only", "العملاء المعيّنون فقط")}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Legend */}
-                  <div className="flex flex-wrap items-center gap-4 text-[12px] text-[#4e5e75]">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-4 h-4 rounded bg-[#0062e6] text-white inline-flex items-center justify-center text-[10px]">
-                        ✓
-                      </span>
-                      {t("Allowed", "مسموح")}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-4 h-4 rounded border border-[#cbd5e1] bg-white inline-flex items-center justify-center" />
-                      {t("Not allowed", "غير مسموح")}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-4 h-4 rounded bg-[#e8edf4] text-[#64748b] inline-flex items-center justify-center text-[10px]">
-                        🔒
-                      </span>
-                      {t("Admin only", "للمدير فقط")}
-                    </span>
-                  </div>
-                </div>
-
-                <PermissionMatrixTable
-                  lang={lang}
-                  matrix={roleDraftMatrix}
-                  locked={selectedRole.id === "admin"}
-                  onToggle={toggleRoleCell}
-                />
-
-                {/* Footer action bar */}
-                <div className="px-6 py-4 bg-[#f8fafc] border-t border-[#e8edf4] flex flex-wrap items-center justify-between gap-3">
-                  <span
-                    className={clsx(
-                      "text-[13px] font-semibold",
-                      roleDirty ? "text-[#b45309]" : "text-[#64748b]"
-                    )}
-                  >
-                    {roleDirty
-                      ? t("You have unsaved changes", "لديك تغييرات غير محفوظة")
-                      : t("No unsaved changes", "لا توجد تغييرات غير محفوظة")}
-                  </span>
-                  <div className="flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      disabled={!roleDirty || saving}
-                      onClick={handleDiscardRole}
-                      className="h-[38px] px-4 rounded-[8px] border border-[#d0d9e6] bg-white text-[13px] font-bold text-[#182436] disabled:opacity-45 cursor-pointer"
-                    >
-                      {t("Discard", "تراجع")}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!roleDirty || saving || selectedRole.id === "admin"}
-                      onClick={handleSaveRole}
-                      className="h-[38px] px-4 rounded-[8px] bg-[#0062e6] hover:bg-[#0050c4] text-[13px] font-bold text-white disabled:opacity-45 cursor-pointer"
-                    >
-                      {saving
-                        ? t("Saving...", "جاري الحفظ...")
-                        : t("Save changes", "حفظ التغييرات")}
-                    </button>
-                  </div>
-                </div>
-              </>
-            ) : selectedAccount && activeAccountBaseRole && effectiveAccountMatrix ? (
-              <>
-                <div className="p-6 border-b border-[#e8edf4] space-y-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <h2 className="text-[20px] font-extrabold text-[#061426]">
-                          {selectedAccount.displayName}
-                        </h2>
-                        <span
-                          className={clsx(
-                            "px-2.5 py-0.5 rounded-full text-[11px] font-bold",
-                            activeAccountOverrideCount > 0
-                              ? "bg-[#fef3c7] text-[#b45309]"
-                              : "bg-[#f1f5f9] text-[#475569]"
-                          )}
+                        {roleDisplayName(r, lang)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {PERMISSION_GROUPS.map((group) => (
+                    <React.Fragment key={group.id}>
+                      <tr>
+                        <td
+                          colSpan={roles.length + 1}
+                          className="pt-4 pb-2 px-4 text-[12px] font-bold text-[#0062e6]"
                         >
-                          {activeAccountOverrideCount > 0
-                            ? t(
-                                `${activeAccountOverrideCount} custom permissions`,
-                                `${activeAccountOverrideCount} صلاحيات مخصصة`
-                              )
-                            : t("Follows role", "يتبع الدور")}
-                        </span>
-                        {selectedAccount.status === "suspended" && (
-                          <span className="px-2.5 py-0.5 rounded-full bg-[#fee2e2] text-[#b91c1c] text-[11px] font-bold">
-                            {t("Suspended", "موقوف")}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[13px] text-[#4e5e75] mt-1">
-                        {roleDisplayName(activeAccountBaseRole, lang)} ·{" "}
-                        {selectedAccount.email}
-                      </p>
-                    </div>
+                          {lang === "ar" ? group.labelAr : group.labelEn}
+                        </td>
+                      </tr>
+                      {group.areas.map((area) => (
+                        <tr
+                          key={area.key}
+                          className="border-b border-[#e8edf4]/90 last:border-b-0"
+                        >
+                          <td className="py-3 px-4 text-[13px] font-semibold text-[#182436]">
+                            {lang === "ar" ? area.labelAr : area.labelEn}
+                          </td>
+                          {roles.map((r) => {
+                            const summary = summarizeRoleAreaAccess(r, area.key, lang);
+                            return (
+                              <td key={r.id} className="py-3 px-4 text-[13px]">
+                                <span
+                                  className={clsx(
+                                    summary.tone === "full" &&
+                                      "font-semibold text-[#0062e6]",
+                                    summary.tone === "partial" &&
+                                      "font-semibold text-[#061426]",
+                                    summary.tone === "view" &&
+                                      "font-medium text-[#182436]",
+                                    summary.tone === "none" &&
+                                      "font-medium text-[#94a3b8]"
+                                  )}
+                                >
+                                  {summary.label}
+                                </span>
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </React.Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : (
+          /* ── ROLES & ACCOUNTS SPLIT VIEW (Figma 4539:33035 & 4539:33747) ── */
+          <div className="flex flex-col lg:flex-row gap-5 items-start">
+            {/* Left Sidebar */}
+            <aside className="w-full lg:w-[272px] shrink-0 rounded-[16px] bg-white/95 border border-white shadow-[2px_8px_22px_0px_rgba(10,31,61,0.08)] p-[14px] space-y-3">
+              {/* Search Box */}
+              <div className="h-[38px] px-3 rounded-[8px] border-[1.5px] border-[#0c2340]/45 bg-white flex items-center gap-2 focus-within:border-[#0062e6]">
+                <IconSearch />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={t(
+                    "Search role or account...",
+                    "ابحث عن دور أو حساب..."
+                  )}
+                  className="flex-1 min-w-0 bg-transparent text-[13px] font-medium text-[#061426] placeholder:text-[#64748b] focus:outline-none"
+                />
+              </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <select
-                        value={accDraftRoleId}
-                        onChange={(e) => {
-                          setAccDraftRoleId(e.target.value);
-                          setAccDraftOverrides({});
-                          setAccDirty(true);
-                        }}
-                        className="h-[36px] px-3 rounded-[8px] border border-[#d0d9e6] bg-white text-[12.5px] font-semibold text-[#182436] cursor-pointer"
+              {/* Roles & nested accounts */}
+              <div className="space-y-2">
+                {filteredRoleGroups.map(({ role, members }) => {
+                  const isRoleSelected =
+                    selection.kind === "role" && selection.roleId === role.id;
+                  const isExpanded = expandedRoles[role.id] !== false;
+                  const roleCountText =
+                    role.id === "admin"
+                      ? t(
+                          `${members.length} ${members.length === 1 ? "account" : "accounts"} · full access`,
+                          `${members.length} حساب · صلاحية كاملة`
+                        )
+                      : t(
+                          `${members.length} ${members.length === 1 ? "account" : "accounts"}`,
+                          `${members.length} حسابات`
+                        );
+
+                  return (
+                    <div key={role.id} className="space-y-1">
+                      <div
+                        className={clsx(
+                          "w-full flex items-center gap-2 px-2.5 py-2 rounded-[10px] transition",
+                          isRoleSelected
+                            ? "bg-[#eef6ff] border-[1.5px] border-[#3f9beb]"
+                            : "border-[1.5px] border-transparent hover:bg-[#f2f5fa]"
+                        )}
                       >
-                        {roles.map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {roleDisplayName(r, lang)}
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        disabled={saving || activeAccountOverrideCount === 0}
-                        onClick={handleResetAccountToRole}
-                        className="h-[36px] px-3 rounded-[8px] border border-[#d0d9e6] bg-white hover:bg-[#f8fafc] text-[12.5px] font-semibold text-[#182436] disabled:opacity-45 cursor-pointer"
-                      >
-                        {t("Reset to role", "إعادة للدور")}
-                      </button>
-                      {selectedAccount.uid !== user?.uid && (
                         <button
                           type="button"
-                          disabled={saving}
-                          onClick={handleToggleSuspendAccount}
-                          className={clsx(
-                            "h-[36px] px-3 rounded-[8px] border text-[12.5px] font-semibold cursor-pointer",
-                            selectedAccount.status === "suspended"
-                              ? "border-[#bbf7d0] bg-[#f0fdf4] text-[#15803d]"
-                              : "border-[#fecaca] bg-[#fef2f2] text-[#b91c1c]"
-                          )}
+                          onClick={() =>
+                            setExpandedRoles((prev) => ({
+                              ...prev,
+                              [role.id]: !isExpanded,
+                            }))
+                          }
+                          aria-label={t("Toggle group", "فتح أو طي المجموعة")}
+                          className="p-0.5 cursor-pointer"
                         >
-                          {selectedAccount.status === "suspended"
-                            ? t("Reactivate account", "إعادة تفعيل")
-                            : t("Suspend account", "إيقاف الحساب")}
+                          <IconChevron open={isExpanded} />
                         </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelection({ kind: "role", roleId: role.id })
+                          }
+                          className="flex-1 min-w-0 text-start cursor-pointer"
+                        >
+                          <div className="text-[13px] font-bold text-[#061426] truncate">
+                            {roleDisplayName(role, lang)}
+                          </div>
+                          <div className="text-[11px] font-medium text-[#4e5e75] truncate">
+                            {roleCountText}
+                          </div>
+                        </button>
+                      </div>
+
+                      {isExpanded && members.length > 0 && (
+                        <div className="space-y-0.5 ps-4">
+                          {members.map((acc) => {
+                            const isAccSelected =
+                              selection.kind === "account" &&
+                              selection.uid === acc.uid;
+                            const customCnt = countCustomOverrides(
+                              role,
+                              acc.customPermissions
+                            );
+                            const isSelf =
+                              acc.uid === user?.uid ||
+                              acc.uid === "demo-admin-ia";
+
+                            return (
+                              <button
+                                key={acc.uid}
+                                type="button"
+                                onClick={() =>
+                                  setSelection({ kind: "account", uid: acc.uid })
+                                }
+                                className={clsx(
+                                  "w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[10px] text-start transition cursor-pointer",
+                                  isAccSelected
+                                    ? "bg-[#eef6ff] border-[1.5px] border-[#3f9beb]"
+                                    : "border-[1.5px] border-transparent hover:bg-[#f2f5fa]"
+                                )}
+                              >
+                                <span className="w-[30px] h-[30px] rounded-full bg-[#e8f1ff] text-[#0050c4] text-[11px] font-bold inline-flex items-center justify-center shrink-0">
+                                  {getInitials(acc.displayName)}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-[12.5px] font-bold text-[#061426] truncate">
+                                    {acc.displayName}
+                                  </div>
+                                  <div
+                                    className={clsx(
+                                      "text-[11px] truncate",
+                                      acc.status === "suspended"
+                                        ? "text-[#b91c1c] font-semibold"
+                                        : "text-[#4e5e75] font-medium"
+                                    )}
+                                  >
+                                    {acc.status === "suspended"
+                                      ? t("Suspended", "موقوف")
+                                      : isSelf
+                                      ? t("You", "أنت")
+                                      : customCnt > 0
+                                      ? t(
+                                          `${customCnt} custom permissions`,
+                                          `${customCnt} صلاحيات مخصصة`
+                                        )
+                                      : t("Follows role", "يتبع الدور")}
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
                       )}
+                    </div>
+                  );
+                })}
+                {isRealAccount && accounts.length === 0 && (
+                  <p className="text-[12px] text-[#4e5e75] px-2 pt-1">
+                    {t(
+                      "No staff accounts yet. Click Add account to invite your team.",
+                      "لا توجد حسابات موظفين بعد. اضغط إضافة حساب لدعوة فريقك."
+                    )}
+                  </p>
+                )}
+              </div>
+            </aside>
+
+            {/* Right Panel: Selected Role OR Account */}
+            <section className="flex-1 min-w-0 w-full rounded-[16px] bg-white/95 border border-white shadow-[2px_8px_22px_0px_rgba(10,31,61,0.08)] p-6 space-y-5">
+              {selection.kind === "role" && selectedRole ? (
+                <>
+                  {/* Role Header */}
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2.5">
+                          <h2 className="text-[20px] font-bold text-[#061426]">
+                            {roleDisplayName(selectedRole, lang)}
+                          </h2>
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#e8f1ff] text-[#0050c4] text-[10.5px] font-bold uppercase tracking-[0.5px]">
+                            <span className="w-[5px] h-[5px] bg-[#0062e6]" />
+                            {t("ROLE", "دور")}
+                          </span>
+                        </div>
+                        <p className="text-[12.5px] font-medium text-[#4e5e75] mt-1">
+                          {t(
+                            `Default permissions for all ${(accountsByRole.get(selectedRole.id) || []).length} ${selectedRole.name} accounts.`,
+                            `الصلاحيات الافتراضية لجميع حسابات ${roleDisplayName(selectedRole, "ar")} (${(accountsByRole.get(selectedRole.id) || []).length}).`
+                          )}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-4 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => openRoleModal("duplicate")}
+                          className="text-[13px] font-bold text-[#0062e6] hover:text-[#0050c4] cursor-pointer"
+                        >
+                          {t("Duplicate role", "نسخ الدور")}
+                        </button>
+                        {!selectedRole.isSystem && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openRoleModal("rename")}
+                              className="text-[13px] font-bold text-[#0062e6] hover:text-[#0050c4] cursor-pointer"
+                            >
+                              {t("Rename", "إعادة تسمية")}
+                            </button>
+                            {(accountsByRole.get(selectedRole.id) || []).length === 0 && (
+                              <button
+                                type="button"
+                                onClick={handleDeleteRole}
+                                className="text-[13px] font-bold text-[#b91c1c] hover:text-[#991b1b] cursor-pointer"
+                              >
+                                {t("Delete", "حذف")}
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Client visibility scope */}
+                    {selectedRole.id !== "admin" && (
+                      <div className="space-y-2">
+                        <p className="text-[12.5px] font-bold text-[#061426]">
+                          {t(
+                            "Which clients can this role see?",
+                            "أي عملاء يمكن لهذا الدور رؤيتهم؟"
+                          )}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-3">
+                          <ScopeOptionButton
+                            selected={roleDraftScope === "all"}
+                            label={t("All clients", "كل العملاء")}
+                            onClick={() => {
+                              setRoleDraftScope("all");
+                              setRoleDirty(true);
+                            }}
+                          />
+                          <ScopeOptionButton
+                            selected={roleDraftScope === "assigned"}
+                            label={t(
+                              "Assigned clients only",
+                              "العملاء المعيّنون فقط"
+                            )}
+                            onClick={() => {
+                              setRoleDraftScope("assigned");
+                              setRoleDirty(true);
+                            }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 3-item Role Legend */}
+                    <div className="flex flex-wrap items-center gap-5 pt-1 text-[12px] font-medium text-[#4e5e75]">
+                      <span className="inline-flex items-center gap-2">
+                        <MatrixCheckbox checked />
+                        {t("Allowed", "مسموح")}
+                      </span>
+                      <span className="inline-flex items-center gap-2">
+                        <MatrixCheckbox checked={false} />
+                        {t("Not allowed", "غير مسموح")}
+                      </span>
+                      <span className="inline-flex items-center gap-2">
+                        <MatrixCheckbox checked={false} adminLocked />
+                        {t("Admin only", "للمدير فقط")}
+                      </span>
                     </div>
                   </div>
 
-                  {/* Account client visibility & chips */}
-                  {accDraftRoleId !== "admin" && (
-                    <div className="space-y-2.5 pt-1">
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <span className="text-[13px] font-bold text-[#182436]">
+                  <PermissionMatrixTable
+                    lang={lang}
+                    matrix={roleDraftMatrix}
+                    locked={selectedRole.id === "admin"}
+                    onToggle={toggleRoleCell}
+                  />
+
+                  {/* Bottom Action Bar */}
+                  <div className="pt-4 border-t border-[#e8edf4] flex flex-wrap items-center justify-between gap-3">
+                    <span className="text-[12.5px] font-medium text-[#4e5e75]">
+                      {roleDirty
+                        ? t("You have unsaved changes", "لديك تغييرات غير محفوظة")
+                        : t("No unsaved changes", "لا توجد تغييرات غير محفوظة")}
+                    </span>
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        disabled={!roleDirty || saving}
+                        onClick={handleDiscardRole}
+                        className={clsx(
+                          "h-[40px] px-[20px] rounded-[8px] text-[13.5px] font-bold transition",
+                          roleDirty && !saving
+                            ? "border-[1.5px] border-[#0c2340] bg-white text-[#061426] hover:bg-[#f8fafc] cursor-pointer"
+                            : "border border-[#d0d9e6] bg-[#f2f5fa] text-[#94a3b8] cursor-not-allowed"
+                        )}
+                      >
+                        {t("Discard", "تراجع")}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!roleDirty || saving || selectedRole.id === "admin"}
+                        onClick={handleSaveRole}
+                        className={clsx(
+                          "h-[40px] px-[20px] rounded-[8px] text-[13.5px] font-bold transition",
+                          roleDirty && !saving && selectedRole.id !== "admin"
+                            ? "bg-[#f1a037] hover:bg-[#e0922b] text-[#061426] cursor-pointer"
+                            : "border border-[#d0d9e6] bg-[#f2f5fa] text-[#94a3b8] cursor-not-allowed"
+                        )}
+                      >
+                        {saving
+                          ? t("Saving...", "جاري الحفظ...")
+                          : t("Save changes", "حفظ التغييرات")}
+                      </button>
+                    </div>
+                  </div>
+                </>
+              ) : selectedAccount && activeAccountBaseRole && effectiveAccountMatrix ? (
+                <>
+                  {/* Account Header */}
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <h2 className="text-[20px] font-bold text-[#061426]">
+                            {selectedAccount.displayName}
+                          </h2>
+                          {activeAccountOverrideCount > 0 ? (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#fff4dc] text-[#8a5a00] text-[10.5px] font-bold uppercase tracking-[0.5px]">
+                              <span className="w-[5px] h-[5px] bg-[#f1a037]" />
+                              {t(
+                                `${activeAccountOverrideCount} custom permissions`,
+                                `${activeAccountOverrideCount} صلاحيات مخصصة`
+                              )}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#f2f5fa] text-[#4e5e75] text-[10.5px] font-bold uppercase tracking-[0.5px]">
+                              {t("Follows role", "يتبع الدور")}
+                            </span>
+                          )}
+                          {selectedAccount.status === "suspended" && (
+                            <span className="px-2.5 py-0.5 rounded-full bg-[#fee2e2] text-[#b91c1c] text-[10.5px] font-bold uppercase">
+                              {t("Suspended", "موقوف")}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 mt-1 text-[12.5px] font-medium text-[#4e5e75]">
+                          <select
+                            aria-label={t("Account role", "دور الحساب")}
+                            value={accDraftRoleId}
+                            onChange={(e) => {
+                              setAccDraftRoleId(e.target.value);
+                              setAccDraftOverrides({});
+                              setAccDirty(true);
+                            }}
+                            className="bg-transparent font-semibold text-[#182436] hover:text-[#0062e6] focus:outline-none cursor-pointer"
+                          >
+                            {roles.map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {roleDisplayName(r, lang)}
+                              </option>
+                            ))}
+                          </select>
+                          <span>·</span>
+                          <span>{selectedAccount.email}</span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-4 pt-1">
+                        <button
+                          type="button"
+                          disabled={saving || activeAccountOverrideCount === 0}
+                          onClick={handleResetAccountToRole}
+                          className="text-[13px] font-bold text-[#0062e6] hover:text-[#0050c4] disabled:opacity-40 cursor-pointer"
+                        >
+                          {t("Reset to role", "إعادة للدور")}
+                        </button>
+                        {selectedAccount.uid !== user?.uid &&
+                          selectedAccount.uid !== "demo-admin-ia" && (
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={handleToggleSuspendAccount}
+                              className="text-[13px] font-bold text-[#0062e6] hover:text-[#0050c4] disabled:opacity-40 cursor-pointer"
+                            >
+                              {selectedAccount.status === "suspended"
+                                ? t("Reactivate account", "إعادة تفعيل")
+                                : t("Suspend account", "إيقاف الحساب")}
+                            </button>
+                          )}
+                      </div>
+                    </div>
+
+                    {/* Account client visibility & chips */}
+                    {accDraftRoleId !== "admin" && (
+                      <div className="space-y-2.5">
+                        <p className="text-[12.5px] font-bold text-[#061426]">
                           {t(
                             "Which clients can this account see?",
                             "أي عملاء يمكن لهذا الحساب رؤيتهم؟"
                           )}
-                        </span>
-                        <div className="inline-flex rounded-[9px] bg-[#f2f5fa] p-1 border border-[#d0d9e6]">
-                          {(["all", "assigned"] as const).map((scope) => (
-                            <button
-                              key={scope}
-                              type="button"
-                              onClick={() => {
-                                setAccDraftScope(scope);
-                                setAccDirty(true);
-                              }}
-                              className={clsx(
-                                "px-3 py-1.5 rounded-[7px] text-[12.5px] font-bold transition cursor-pointer",
-                                accDraftScope === scope
-                                  ? "bg-white text-[#0f64ae] shadow-xs"
-                                  : "text-[#4e5e75] hover:text-[#182436]"
-                              )}
-                            >
-                              {scope === "all"
-                                ? t("All clients", "كل العملاء")
-                                : t(
-                                    "Assigned clients only",
-                                    "العملاء المعيّنون فقط"
-                                  )}
-                            </button>
-                          ))}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-3">
+                          <ScopeOptionButton
+                            selected={accDraftScope === "all"}
+                            label={t("All clients", "كل العملاء")}
+                            onClick={() => {
+                              setAccDraftScope("all");
+                              setAccDirty(true);
+                            }}
+                          />
+                          <ScopeOptionButton
+                            selected={accDraftScope === "assigned"}
+                            label={t(
+                              "Assigned clients only",
+                              "العملاء المعيّنون فقط"
+                            )}
+                            onClick={() => {
+                              setAccDraftScope("assigned");
+                              setAccDirty(true);
+                            }}
+                          />
                         </div>
-                      </div>
 
-                      {accDraftScope === "assigned" && (
-                        <div className="relative flex flex-wrap items-center gap-2">
-                          {accDraftClientIds.map((cid) => (
-                            <span
-                              key={cid}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#eef6ff] border border-[#bfdbfe] text-[12px] font-semibold text-[#0f64ae]"
-                            >
-                              {clientLabelMap.get(cid) || cid}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setAccDraftClientIds((prev) =>
-                                    prev.filter((id) => id !== cid)
-                                  );
-                                  setAccDirty(true);
-                                }}
-                                className="hover:text-[#1e3a8a] cursor-pointer"
+                        {accDraftScope === "assigned" && (
+                          <div className="relative flex flex-wrap items-center gap-2 pt-1">
+                            {accDraftClientIds.map((cid) => (
+                              <span
+                                key={cid}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] bg-[#e8f1ff] text-[#0050c4] text-[12px] font-semibold"
                               >
-                                ×
-                              </button>
-                            </span>
-                          ))}
-                          <button
-                            type="button"
-                            onClick={() => setShowClientPicker((v) => !v)}
-                            className="inline-flex items-center px-2.5 py-1 rounded-full border border-dashed border-[#94a3b8] text-[12px] font-semibold text-[#334155] hover:bg-[#f8fafc] cursor-pointer"
-                          >
-                            + {t("Add clients", "إضافة عملاء")}
-                          </button>
+                                {clientLabelMap.get(cid) || cid}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setAccDraftClientIds((prev) =>
+                                      prev.filter((id) => id !== cid)
+                                    );
+                                    setAccDirty(true);
+                                  }}
+                                  aria-label={t("Remove client", "إزالة عميل")}
+                                  className="hover:text-[#061426] cursor-pointer"
+                                >
+                                  <IconX size={8} />
+                                </button>
+                              </span>
+                            ))}
+                            <button
+                              type="button"
+                              onClick={() => setShowClientPicker((v) => !v)}
+                              className="text-[12.5px] font-bold text-[#0062e6] hover:text-[#0050c4] px-1 cursor-pointer"
+                            >
+                              {t("Add clients", "إضافة عملاء")}
+                            </button>
 
-                          {showClientPicker && (
-                            <div className="absolute top-full start-0 mt-1 z-30 w-[260px] max-h-[220px] overflow-y-auto rounded-[10px] border border-[#d0d9e6] bg-white shadow-lg p-1.5">
-                              {clients.length === 0 ? (
-                                <p className="text-[12px] text-[#64748b] p-2">
-                                  {t("No clients found.", "لا يوجد عملاء.")}
-                                </p>
-                              ) : (
-                                clients.map((c) => {
-                                  const selected = accDraftClientIds.includes(c.id);
-                                  return (
-                                    <button
-                                      key={c.id}
-                                      type="button"
-                                      onClick={() => {
-                                        setAccDraftClientIds((prev) =>
+                            {showClientPicker && (
+                              <div className="absolute top-full start-0 mt-1.5 z-30 w-[260px] max-h-[220px] overflow-y-auto rounded-[10px] border border-[#d0d9e6] bg-white shadow-lg p-1.5">
+                                {clients.length === 0 ? (
+                                  <p className="text-[12px] text-[#64748b] p-2">
+                                    {t("No clients found.", "لا يوجد عملاء.")}
+                                  </p>
+                                ) : (
+                                  clients.map((c) => {
+                                    const selected = accDraftClientIds.includes(c.id);
+                                    return (
+                                      <button
+                                        key={c.id}
+                                        type="button"
+                                        onClick={() => {
+                                          setAccDraftClientIds((prev) =>
+                                            selected
+                                              ? prev.filter((id) => id !== c.id)
+                                              : [...prev, c.id]
+                                          );
+                                          setAccDirty(true);
+                                        }}
+                                        className={clsx(
+                                          "w-full text-start px-2.5 py-1.5 rounded-[7px] text-[12.5px] flex items-center justify-between cursor-pointer",
                                           selected
-                                            ? prev.filter((id) => id !== c.id)
-                                            : [...prev, c.id]
-                                        );
-                                        setAccDirty(true);
-                                      }}
-                                      className={clsx(
-                                        "w-full text-start px-2.5 py-1.5 rounded-[7px] text-[12.5px] flex items-center justify-between cursor-pointer",
-                                        selected
-                                          ? "bg-[#eef6ff] text-[#0f64ae] font-bold"
-                                          : "hover:bg-[#f8fafc] text-[#182436]"
-                                      )}
-                                    >
-                                      <span className="truncate">
-                                        {c.company || c.name || c.email}
-                                      </span>
-                                      {selected && <span>✓</span>}
-                                    </button>
-                                  );
-                                })
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* 5-item legend for account overrides */}
-                  <div className="flex flex-wrap items-center gap-4 text-[12px] text-[#4e5e75]">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-4 h-4 rounded bg-[#0062e6] text-white inline-flex items-center justify-center text-[10px]">
-                        ✓
-                      </span>
-                      {t("Allowed", "مسموح")}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-4 h-4 rounded border border-[#cbd5e1] bg-white inline-flex items-center justify-center" />
-                      {t("Not allowed", "غير مسموح")}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-4 h-4 rounded bg-[#16a34a] text-white inline-flex items-center justify-center text-[10px]">
-                        ✓
-                      </span>
-                      {t("Allowed for this account only", "مسموح لهذا الحساب فقط")}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-4 h-4 rounded bg-[#ef4444] text-white inline-flex items-center justify-center text-[10px]">
-                        ×
-                      </span>
-                      {t("Blocked for this account only", "محظور لهذا الحساب فقط")}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-4 h-4 rounded bg-[#e8edf4] text-[#64748b] inline-flex items-center justify-center text-[10px]">
-                        🔒
-                      </span>
-                      {t("Admin only", "للمدير فقط")}
-                    </span>
-                  </div>
-                </div>
-
-                <PermissionMatrixTable
-                  lang={lang}
-                  matrix={effectiveAccountMatrix}
-                  baseMatrix={activeAccountBaseRole.permissions}
-                  locked={accDraftRoleId === "admin"}
-                  onToggle={toggleAccountCell}
-                />
-
-                <div className="px-6 py-4 bg-[#f8fafc] border-t border-[#e8edf4] flex flex-wrap items-center justify-between gap-3">
-                  <span
-                    className={clsx(
-                      "text-[13px] font-semibold",
-                      accDirty ? "text-[#b45309]" : "text-[#64748b]"
+                                            ? "bg-[#eef6ff] text-[#0050c4] font-bold"
+                                            : "hover:bg-[#f8fafc] text-[#182436]"
+                                        )}
+                                      >
+                                        <span className="truncate">
+                                          {c.company || c.name || c.email}
+                                        </span>
+                                        {selected && <IconCheck size={11} />}
+                                      </button>
+                                    );
+                                  })
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     )}
-                  >
-                    {accDirty
-                      ? t("You have unsaved changes", "لديك تغييرات غير محفوظة")
-                      : t("No unsaved changes", "لا توجد تغييرات غير محفوظة")}
-                  </span>
-                  <div className="flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      disabled={!accDirty || saving}
-                      onClick={() => {
-                        setAccDraftRoleId(selectedAccount.staffRoleId);
-                        setAccDraftScope(selectedAccount.clientScope);
-                        setAccDraftClientIds([...selectedAccount.assignedClientIds]);
-                        setAccDraftOverrides(
-                          JSON.parse(JSON.stringify(selectedAccount.customPermissions || {}))
-                        );
-                        setAccDirty(false);
-                      }}
-                      className="h-[38px] px-4 rounded-[8px] border border-[#d0d9e6] bg-white text-[13px] font-bold text-[#182436] disabled:opacity-45 cursor-pointer"
-                    >
-                      {t("Discard", "تراجع")}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!accDirty || saving}
-                      onClick={handleSaveAccount}
-                      className="h-[38px] px-4 rounded-[8px] bg-[#0062e6] hover:bg-[#0050c4] text-[13px] font-bold text-white disabled:opacity-45 cursor-pointer"
-                    >
-                      {saving
-                        ? t("Saving...", "جاري الحفظ...")
-                        : t("Save changes", "حفظ التغييرات")}
-                    </button>
-                  </div>
-                </div>
-              </>
-            ) : null}
-          </section>
-        </div>
-      )}
 
-      {/* ── ADD ACCOUNT MODAL ── */}
+                    {/* 5-item Account Legend matching Figma 4539:33747 */}
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 text-[12px] font-medium text-[#4e5e75]">
+                      <span className="inline-flex items-center gap-2">
+                        <MatrixCheckbox checked />
+                        {t("Allowed", "مسموح")}
+                      </span>
+                      <span className="inline-flex items-center gap-2">
+                        <MatrixCheckbox checked={false} />
+                        {t("Not allowed", "غير مسموح")}
+                      </span>
+                      <span className="inline-flex items-center gap-2">
+                        <MatrixCheckbox checked customAllow />
+                        {t(
+                          "Allowed for this account only",
+                          "مسموح لهذا الحساب فقط"
+                        )}
+                      </span>
+                      <span className="inline-flex items-center gap-2">
+                        <MatrixCheckbox checked={false} customBlock />
+                        {t(
+                          "Blocked for this account only",
+                          "محظور لهذا الحساب فقط"
+                        )}
+                      </span>
+                      <span className="inline-flex items-center gap-2">
+                        <MatrixCheckbox checked={false} adminLocked />
+                        {t("Admin only", "للمدير فقط")}
+                      </span>
+                    </div>
+                  </div>
+
+                  <PermissionMatrixTable
+                    lang={lang}
+                    matrix={effectiveAccountMatrix}
+                    baseMatrix={activeAccountBaseRole.permissions}
+                    locked={accDraftRoleId === "admin"}
+                    onToggle={toggleAccountCell}
+                  />
+
+                  <div className="pt-4 border-t border-[#e8edf4] flex flex-wrap items-center justify-between gap-3">
+                    <span className="text-[12.5px] font-medium text-[#4e5e75]">
+                      {accDirty
+                        ? t("You have unsaved changes", "لديك تغييرات غير محفوظة")
+                        : t("No unsaved changes", "لا توجد تغييرات غير محفوظة")}
+                    </span>
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        disabled={!accDirty || saving}
+                        onClick={() => {
+                          setAccDraftRoleId(selectedAccount.staffRoleId);
+                          setAccDraftScope(selectedAccount.clientScope);
+                          setAccDraftClientIds([
+                            ...selectedAccount.assignedClientIds,
+                          ]);
+                          setAccDraftOverrides(
+                            JSON.parse(
+                              JSON.stringify(
+                                selectedAccount.customPermissions || {}
+                              )
+                            )
+                          );
+                          setAccDirty(false);
+                        }}
+                        className={clsx(
+                          "h-[40px] px-[20px] rounded-[8px] text-[13.5px] font-bold transition",
+                          accDirty && !saving
+                            ? "border-[1.5px] border-[#0c2340] bg-white text-[#061426] hover:bg-[#f8fafc] cursor-pointer"
+                            : "border border-[#d0d9e6] bg-[#f2f5fa] text-[#94a3b8] cursor-not-allowed"
+                        )}
+                      >
+                        {t("Discard", "تراجع")}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!accDirty || saving}
+                        onClick={handleSaveAccount}
+                        className={clsx(
+                          "h-[40px] px-[20px] rounded-[8px] text-[13.5px] font-bold transition",
+                          accDirty && !saving
+                            ? "bg-[#f1a037] hover:bg-[#e0922b] text-[#061426] cursor-pointer"
+                            : "border border-[#d0d9e6] bg-[#f2f5fa] text-[#94a3b8] cursor-not-allowed"
+                        )}
+                      >
+                        {saving
+                          ? t("Saving...", "جاري الحفظ...")
+                          : t("Save changes", "حفظ التغييرات")}
+                      </button>
+                    </div>
+                  </div>
+                </>
+              ) : null}
+            </section>
+          </div>
+        )}
+      </div>
+
+      {/* ── ADD ACCOUNT DIALOG (Figma 4540:34614) ── */}
       {showAddAccountModal &&
         createPortal(
           <div
             dir={isArabic ? "rtl" : "ltr"}
-            className="fixed inset-0 z-[999] bg-[#061426]/60 backdrop-blur-xs flex items-center justify-center p-4"
+            className="fixed inset-0 z-[999] bg-[#061426]/55 backdrop-blur-xs flex items-center justify-center p-4"
             onClick={() => setShowAddAccountModal(false)}
           >
             <form
               onSubmit={handleSubmitAddAccount}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[540px] rounded-[16px] bg-white border border-[#d0d9e6] shadow-2xl p-6 space-y-4"
+              className="w-full max-w-[560px] rounded-[16px] bg-white border border-[#e8edf4] shadow-[0_24px_64px_rgba(6,20,38,0.28)] p-6 space-y-4"
             >
               <div>
-                <h3 className="text-[18px] font-extrabold text-[#061426]">
+                <h3 className="text-[20px] font-bold text-[#061426]">
                   {t("Add account", "إضافة حساب")}
                 </h3>
-                <p className="text-[13px] text-[#4e5e75] mt-1">
+                <p className="text-[13px] font-medium text-[#4e5e75] mt-1">
                   {t(
                     "The new account starts with the permissions of its role. You can change them after it is created.",
                     "يبدأ الحساب الجديد بصلاحيات دوره، ويمكنك تعديلها بعد إنشائه."
@@ -1384,116 +1609,119 @@ export function AdminTeamPermissionsTab({
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="block space-y-1">
-                  <span className="text-[12px] font-bold text-[#182436]">
-                    {t("First name", "الاسم الأول")} *
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="block space-y-1.5">
+                  <span className="text-[12.5px] font-bold text-[#061426]">
+                    {t("First name", "الاسم الأول")}{" "}
+                    <span className="text-[#d92d20]">*</span>
                   </span>
                   <input
                     required
                     value={addFirstName}
                     onChange={(e) => setAddFirstName(e.target.value)}
-                    className="w-full h-[40px] px-3 rounded-[8px] border border-[#cbd5e1] text-[13px] focus:outline-none focus:border-[#0062e6]"
+                    placeholder={t("Nour", "نور")}
+                    className="w-full h-[42px] px-3.5 rounded-[8px] border-[1.5px] border-[#aabacf] text-[13.5px] font-semibold text-[#061426] placeholder:font-normal placeholder:text-[#94a3b8] focus:outline-none focus:border-[#0062e6]"
                   />
                 </label>
-                <label className="block space-y-1">
-                  <span className="text-[12px] font-bold text-[#182436]">
-                    {t("Last name", "اسم العائلة")} *
+                <label className="block space-y-1.5">
+                  <span className="text-[12.5px] font-bold text-[#061426]">
+                    {t("Last name", "اسم العائلة")}{" "}
+                    <span className="text-[#d92d20]">*</span>
                   </span>
                   <input
                     required
                     value={addLastName}
                     onChange={(e) => setAddLastName(e.target.value)}
-                    className="w-full h-[40px] px-3 rounded-[8px] border border-[#cbd5e1] text-[13px] focus:outline-none focus:border-[#0062e6]"
+                    placeholder={t("Adel", "عادل")}
+                    className="w-full h-[42px] px-3.5 rounded-[8px] border-[1.5px] border-[#aabacf] text-[13.5px] font-semibold text-[#061426] placeholder:font-normal placeholder:text-[#94a3b8] focus:outline-none focus:border-[#0062e6]"
                   />
                 </label>
               </div>
 
-              <label className="block space-y-1">
-                <span className="text-[12px] font-bold text-[#182436]">
-                  {t("Work email", "البريد الإلكتروني للعمل")} *
+              <label className="block space-y-1.5">
+                <span className="text-[12.5px] font-bold text-[#061426]">
+                  {t("Work email", "البريد الإلكتروني للعمل")}{" "}
+                  <span className="text-[#d92d20]">*</span>
                 </span>
                 <input
                   type="email"
                   required
                   value={addEmail}
                   onChange={(e) => setAddEmail(e.target.value)}
-                  placeholder="name@company.com"
-                  className="w-full h-[40px] px-3 rounded-[8px] border border-[#cbd5e1] text-[13px] focus:outline-none focus:border-[#0062e6]"
+                  placeholder="name@example.com"
+                  className="w-full h-[42px] px-3.5 rounded-[8px] border-[1.5px] border-[#aabacf] text-[13.5px] font-semibold text-[#061426] placeholder:font-normal placeholder:text-[#94a3b8] focus:outline-none focus:border-[#0062e6]"
                 />
               </label>
 
-              <label className="block space-y-1">
-                <span className="text-[12px] font-bold text-[#182436]">
-                  {t("Role", "الدور")}
+              <label className="block space-y-1.5">
+                <span className="text-[12.5px] font-bold text-[#061426]">
+                  {t("Role", "الدور")} <span className="text-[#d92d20]">*</span>
                 </span>
-                <select
-                  value={addRoleId}
-                  onChange={(e) => {
-                    const nextId = e.target.value;
-                    setAddRoleId(nextId);
-                    const found = roles.find((r) => r.id === nextId);
-                    if (found) setAddClientScope(found.clientScope);
-                  }}
-                  className="w-full h-[40px] px-3 rounded-[8px] border border-[#cbd5e1] text-[13px] bg-white focus:outline-none focus:border-[#0062e6]"
-                >
-                  {roles.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {roleDisplayName(r, lang)}
-                    </option>
-                  ))}
-                </select>
+                <div className="relative">
+                  <select
+                    value={addRoleId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setAddRoleId(nextId);
+                      const found = roles.find((r) => r.id === nextId);
+                      if (found) setAddClientScope(found.clientScope);
+                    }}
+                    className="w-full h-[42px] ps-3.5 pe-9 rounded-[8px] border-[1.5px] border-[#aabacf] text-[13.5px] font-semibold text-[#061426] bg-white appearance-none focus:outline-none focus:border-[#0062e6] cursor-pointer"
+                  >
+                    {roles.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {roleDisplayName(r, lang)}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="absolute end-3 top-1/2 -translate-y-1/2 pointer-events-none">
+                    <IconChevronDown />
+                  </span>
+                </div>
               </label>
 
               {addRoleId !== "admin" && (
-                <div className="space-y-1.5">
-                  <span className="text-[12px] font-bold text-[#182436] block">
+                <div className="space-y-2">
+                  <span className="text-[12.5px] font-bold text-[#061426] block">
                     {t(
                       "Which clients can this account see?",
                       "أي عملاء يمكن لهذا الحساب رؤيتهم؟"
                     )}
                   </span>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {(["all", "assigned"] as const).map((scope) => (
-                      <button
-                        key={scope}
-                        type="button"
-                        onClick={() => setAddClientScope(scope)}
-                        className={clsx(
-                          "h-[40px] rounded-[8px] border text-[13px] font-semibold transition cursor-pointer",
-                          addClientScope === scope
-                            ? "border-[#0062e6] bg-[#eef6ff] text-[#0f64ae]"
-                            : "border-[#d0d9e6] bg-white text-[#4e5e75]"
-                        )}
-                      >
-                        {scope === "all"
-                          ? t("All clients", "كل العملاء")
-                          : t("Assigned clients only", "العملاء المعيّنون فقط")}
-                      </button>
-                    ))}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <ScopeOptionButton
+                      selected={addClientScope === "all"}
+                      label={t("All clients", "كل العملاء")}
+                      onClick={() => setAddClientScope("all")}
+                    />
+                    <ScopeOptionButton
+                      selected={addClientScope === "assigned"}
+                      label={t("Assigned clients only", "العملاء المعيّنون فقط")}
+                      onClick={() => setAddClientScope("assigned")}
+                    />
                   </div>
                 </div>
               )}
 
-              <p className="text-[12px] text-[#64748b]">
+              <p className="text-[12px] font-medium text-[#4e5e75]">
                 {t(
                   "An email invitation is sent so the person can set their own password.",
-                  "يتم إنشاء رابط دعوة لكي يعيّن الموظف كلمة المرور الخاصة به."
+                  "يتم إرسال دعوة بالبريد الإلكتروني لكي يعيّن الموظف كلمة المرور الخاصة به."
                 )}
               </p>
 
-              <div className="flex items-center justify-end gap-2.5 pt-2">
+              <div className="flex items-center justify-end gap-5 pt-2">
                 <button
                   type="button"
                   onClick={() => setShowAddAccountModal(false)}
-                  className="h-[40px] px-4 rounded-[8px] border border-[#d0d9e6] text-[13px] font-bold text-[#182436] cursor-pointer"
+                  className="text-[14px] font-bold text-[#0062e6] hover:text-[#0050c4] cursor-pointer"
                 >
                   {t("Cancel", "إلغاء")}
                 </button>
                 <button
                   type="submit"
                   disabled={addSubmitting}
-                  className="h-[40px] px-5 rounded-[8px] bg-[#0062e6] hover:bg-[#0050c4] text-[13px] font-bold text-white disabled:opacity-50 cursor-pointer"
+                  className="h-[44px] px-[22px] rounded-[8px] bg-[#f1a037] hover:bg-[#e0922b] text-[14px] font-bold text-[#061426] disabled:opacity-50 cursor-pointer"
                 >
                   {addSubmitting
                     ? t("Creating...", "جاري الإنشاء...")
@@ -1505,28 +1733,28 @@ export function AdminTeamPermissionsTab({
           document.body
         )}
 
-      {/* ── NEW / DUPLICATE / RENAME ROLE MODAL ── */}
+      {/* ── NEW / DUPLICATE / RENAME ROLE DIALOG (Figma 4540:35033) ── */}
       {showNewRoleModal &&
         createPortal(
           <div
             dir={isArabic ? "rtl" : "ltr"}
-            className="fixed inset-0 z-[999] bg-[#061426]/60 backdrop-blur-xs flex items-center justify-center p-4"
+            className="fixed inset-0 z-[999] bg-[#061426]/55 backdrop-blur-xs flex items-center justify-center p-4"
             onClick={() => setShowNewRoleModal(false)}
           >
             <form
               onSubmit={handleSubmitRoleModal}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[500px] rounded-[16px] bg-white border border-[#d0d9e6] shadow-2xl p-6 space-y-4"
+              className="w-full max-w-[560px] rounded-[16px] bg-white border border-[#e8edf4] shadow-[0_24px_64px_rgba(6,20,38,0.28)] p-6 space-y-4"
             >
               <div>
-                <h3 className="text-[18px] font-extrabold text-[#061426]">
+                <h3 className="text-[20px] font-bold text-[#061426]">
                   {roleModalMode === "rename"
                     ? t("Rename role", "إعادة تسمية الدور")
                     : roleModalMode === "duplicate"
                     ? t("Duplicate role", "نسخ الدور")
                     : t("New role", "دور جديد")}
                 </h3>
-                <p className="text-[13px] text-[#4e5e75] mt-1">
+                <p className="text-[13px] font-medium text-[#4e5e75] mt-1">
                   {t(
                     "Name the role, then choose where its first permissions come from.",
                     "اختر اسماً للدور ثم حدد مصدر صلاحياته الابتدائية."
@@ -1534,60 +1762,67 @@ export function AdminTeamPermissionsTab({
                 </p>
               </div>
 
-              <label className="block space-y-1">
-                <span className="text-[12px] font-bold text-[#182436]">
-                  {t("Role name", "اسم الدور")} *
+              <label className="block space-y-1.5">
+                <span className="text-[12.5px] font-bold text-[#061426]">
+                  {t("Role name", "اسم الدور")}{" "}
+                  <span className="text-[#d92d20]">*</span>
                 </span>
                 <input
                   required
                   value={newRoleName}
                   onChange={(e) => setNewRoleName(e.target.value)}
-                  placeholder={t("e.g. Account Manager", "مثال: مدير حسابات")}
-                  className="w-full h-[40px] px-3 rounded-[8px] border border-[#cbd5e1] text-[13px] focus:outline-none focus:border-[#0062e6]"
+                  placeholder={t("Accounting", "المحاسبة")}
+                  className="w-full h-[42px] px-3.5 rounded-[8px] border-[1.5px] border-[#aabacf] text-[13.5px] font-semibold text-[#061426] placeholder:font-normal placeholder:text-[#94a3b8] focus:outline-none focus:border-[#0062e6]"
                 />
               </label>
 
               {roleModalMode !== "rename" && (
-                <label className="block space-y-1">
-                  <span className="text-[12px] font-bold text-[#182436]">
-                    {t("Copy permissions from", "نسخ الصلاحيات من")}
+                <label className="block space-y-1.5">
+                  <span className="text-[12.5px] font-bold text-[#061426]">
+                    {t("Copy permissions from", "نسخ الصلاحيات من")}{" "}
+                    <span className="text-[#d92d20]">*</span>
                   </span>
-                  <select
-                    value={newRoleCopyFrom}
-                    onChange={(e) => setNewRoleCopyFrom(e.target.value)}
-                    className="w-full h-[40px] px-3 rounded-[8px] border border-[#cbd5e1] text-[13px] bg-white focus:outline-none focus:border-[#0062e6]"
-                  >
-                    <option value="">
-                      {t("Start with no permissions", "البدء بدون صلاحيات")}
-                    </option>
-                    {roles.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {roleDisplayName(r, lang)}
+                  <div className="relative">
+                    <select
+                      value={newRoleCopyFrom}
+                      onChange={(e) => setNewRoleCopyFrom(e.target.value)}
+                      className="w-full h-[42px] ps-3.5 pe-9 rounded-[8px] border-[1.5px] border-[#aabacf] text-[13.5px] font-semibold text-[#061426] bg-white appearance-none focus:outline-none focus:border-[#0062e6] cursor-pointer"
+                    >
+                      <option value="">
+                        {t("Start with no permissions", "البدء بدون صلاحيات")}
                       </option>
-                    ))}
-                  </select>
+                      {roles.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {roleDisplayName(r, lang)}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="absolute end-3 top-1/2 -translate-y-1/2 pointer-events-none">
+                      <IconChevronDown />
+                    </span>
+                  </div>
                 </label>
               )}
 
-              <p className="text-[12px] text-[#64748b]">
+              <p className="text-[12px] font-medium text-[#4e5e75]">
                 {t(
                   "Nothing is shared with anyone until you add accounts to this role.",
                   "لا يتم منح أي صلاحية لأي شخص حتى تضيف حسابات لهذا الدور."
                 )}
               </p>
 
-              <div className="flex items-center justify-end gap-2.5 pt-2">
+              <div className="flex items-center justify-end gap-5 pt-2">
                 <button
                   type="button"
                   onClick={() => setShowNewRoleModal(false)}
-                  className="h-[40px] px-4 rounded-[8px] border border-[#d0d9e6] text-[13px] font-bold text-[#182436] cursor-pointer"
+                  className="text-[14px] font-bold text-[#0062e6] hover:text-[#0050c4] cursor-pointer"
                 >
                   {t("Cancel", "إلغاء")}
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="h-[40px] px-5 rounded-[8px] bg-[#0062e6] hover:bg-[#0050c4] text-[13px] font-bold text-white disabled:opacity-50 cursor-pointer"
+                  className="h-[44px] px-[22px] rounded-[8px] bg-[#f1a037] hover:bg-[#e0922b] text-[14px] font-bold text-[#061426] disabled:opacity-50 cursor-pointer"
                 >
                   {roleModalMode === "rename"
                     ? t("Save name", "حفظ الاسم")
@@ -1617,14 +1852,20 @@ function PermissionMatrixTable({
 }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full border-collapse min-w-[680px]">
+      <table className="w-full border-collapse min-w-[660px]">
         <thead>
-          <tr className="bg-[#f2f5fa] border-b border-[#e8edf4] text-[11.5px] font-bold text-[#4e5e75] uppercase tracking-wider">
-            <th className="py-3 px-5 text-start w-[340px]">
+          <tr className="bg-[#f2f5fa] text-[12px] font-bold text-[#182436]">
+            <th className="py-2.5 px-4 text-start rounded-s-[8px] w-[42%]">
               {lang === "ar" ? "القسم" : "Area"}
             </th>
-            {ALL_PERMISSION_ACTIONS.map((action) => (
-              <th key={action} className="py-3 px-2 text-center w-[92px]">
+            {ALL_PERMISSION_ACTIONS.map((action, idx) => (
+              <th
+                key={action}
+                className={clsx(
+                  "py-2.5 px-2 text-center",
+                  idx === ALL_PERMISSION_ACTIONS.length - 1 && "rounded-e-[8px]"
+                )}
+              >
                 {lang === "ar"
                   ? PERMISSION_ACTION_LABELS[action].ar
                   : PERMISSION_ACTION_LABELS[action].en}
@@ -1635,77 +1876,84 @@ function PermissionMatrixTable({
         <tbody>
           {PERMISSION_GROUPS.map((group) => (
             <React.Fragment key={group.id}>
-              <tr className="bg-[#f8fafc] border-y border-[#e8edf4]">
+              <tr>
                 <td
                   colSpan={6}
-                  className="py-2 px-5 text-[11px] font-extrabold uppercase tracking-wider text-[#0f64ae]"
+                  className="pt-4 pb-2 px-4 text-[12px] font-bold text-[#0062e6]"
                 >
                   {lang === "ar" ? group.labelAr : group.labelEn}
                 </td>
               </tr>
-              {group.areas.map((area) => (
-                <tr
-                  key={area.key}
-                  className="border-b border-[#eef2f7] hover:bg-[#f8fafc]/60"
-                >
-                  <td className="py-3 px-5">
-                    <div className="text-[13px] font-semibold text-[#182436]">
-                      {lang === "ar" ? area.labelAr : area.labelEn}
-                    </div>
-                    {(area.hintEn || area.hintAr) && (
-                      <div className="text-[11px] text-[#64748b] mt-0.5">
-                        {lang === "ar" ? area.hintAr : area.hintEn}
+              {group.areas.map((area) => {
+                const applicable = AREA_APPLICABLE_ACTIONS[area.key];
+                return (
+                  <tr
+                    key={area.key}
+                    className="border-b border-[#e8edf4]/90 last:border-b-0 hover:bg-[#f8fafc]/50"
+                  >
+                    <td className="py-3 px-4">
+                      <div className="text-[13px] font-semibold text-[#061426]">
+                        {lang === "ar" ? area.labelAr : area.labelEn}
                       </div>
-                    )}
-                  </td>
-                  {ALL_PERMISSION_ACTIONS.map((action) => {
-                    const checked = Boolean(matrix[area.key]?.[action]);
-                    const isAdminLocked = locked || Boolean(area.adminOnly);
-                    const inherited = baseMatrix
-                      ? Boolean(baseMatrix[area.key]?.[action])
-                      : checked;
-                    const isCustomAllow = Boolean(baseMatrix && checked && !inherited);
-                    const isCustomBlock = Boolean(baseMatrix && !checked && inherited);
+                      {(area.hintEn || area.hintAr) && (
+                        <div className="text-[11px] font-medium text-[#4e5e75] mt-0.5">
+                          {lang === "ar" ? area.hintAr : area.hintEn}
+                        </div>
+                      )}
+                    </td>
+                    {ALL_PERMISSION_ACTIONS.map((action) => {
+                      if (!applicable.includes(action)) {
+                        return (
+                          <td
+                            key={action}
+                            className="py-3 px-2 text-center text-[13px] text-[#94a3b8]"
+                          >
+                            —
+                          </td>
+                        );
+                      }
 
-                    return (
-                      <td key={action} className="py-3 px-2 text-center">
-                        {isAdminLocked ? (
-                          <span
-                            title={lang === "ar" ? "للمدير فقط" : "Admin only"}
-                            className={clsx(
-                              "w-6 h-6 rounded-[6px] inline-flex items-center justify-center text-[11px]",
-                              checked
-                                ? "bg-[#e8edf4] text-[#475569]"
-                                : "bg-[#f1f5f9] text-[#94a3b8]"
-                            )}
-                          >
-                            {checked ? "✓" : "🔒"}
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => onToggle(area.key, action)}
-                            aria-label={`${area.labelEn} — ${PERMISSION_ACTION_LABELS[action].en}`}
-                            aria-pressed={checked}
-                            className={clsx(
-                              "w-6 h-6 rounded-[6px] inline-flex items-center justify-center text-[12px] font-bold transition cursor-pointer",
-                              isCustomAllow
-                                ? "bg-[#16a34a] text-white shadow-xs"
-                                : isCustomBlock
-                                ? "bg-[#ef4444] text-white shadow-xs"
-                                : checked
-                                ? "bg-[#0062e6] text-white hover:bg-[#0050c4]"
-                                : "bg-white border border-[#cbd5e1] hover:border-[#0062e6]"
-                            )}
-                          >
-                            {isCustomBlock ? "×" : checked ? "✓" : ""}
-                          </button>
-                        )}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
+                      const checked = Boolean(matrix[area.key]?.[action]);
+                      const isAdminLocked = locked || Boolean(area.adminOnly);
+                      const inherited = baseMatrix
+                        ? Boolean(baseMatrix[area.key]?.[action])
+                        : checked;
+                      const isCustomAllow = Boolean(
+                        baseMatrix && checked && !inherited
+                      );
+                      const isCustomBlock = Boolean(
+                        baseMatrix && !checked && inherited
+                      );
+
+                      return (
+                        <td key={action} className="py-3 px-2 text-center">
+                          <div className="inline-flex items-center justify-center">
+                            <MatrixCheckbox
+                              checked={checked}
+                              customAllow={isCustomAllow}
+                              customBlock={isCustomBlock}
+                              adminLocked={isAdminLocked}
+                              title={
+                                isAdminLocked
+                                  ? lang === "ar"
+                                    ? "للمدير فقط"
+                                    : "Admin only"
+                                  : undefined
+                              }
+                              ariaLabel={`${area.labelEn} — ${PERMISSION_ACTION_LABELS[action].en}`}
+                              onClick={
+                                isAdminLocked
+                                  ? undefined
+                                  : () => onToggle(area.key, action)
+                              }
+                            />
+                          </div>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
             </React.Fragment>
           ))}
         </tbody>
