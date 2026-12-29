@@ -311,6 +311,25 @@ function resolveCountryPair(code?: string, fallbackEn = "—", fallbackAr = "—
   return c ? { en: c.en, ar: c.ar } : { en: code, ar: code };
 }
 
+function toDatePrefix(value: unknown): string | undefined {
+  if (!value) return undefined;
+  if (typeof value === "string") return value.slice(0, 10) || undefined;
+  if (typeof value === "object") {
+    const obj = value as { toDate?: () => Date; seconds?: number };
+    if (typeof obj.toDate === "function") {
+      try {
+        return obj.toDate().toISOString().slice(0, 10);
+      } catch {
+        return undefined;
+      }
+    }
+    if (typeof obj.seconds === "number" && Number.isFinite(obj.seconds)) {
+      return new Date(obj.seconds * 1000).toISOString().slice(0, 10);
+    }
+  }
+  return undefined;
+}
+
 export function buildRequestDetailData(
   rfqId: string,
   liveRfq?: RfqRecord | null,
@@ -512,9 +531,9 @@ export function buildRequestDetailData(
       labelEn: "Booking confirmed",
       labelAr: "تأكيد الحجز",
       dateLabel:
-        liveRfq?.executionStartedAt?.slice(0, 10) ||
-        liveRfq?.selectedAt?.slice(0, 10) ||
-        liveRfq?.createdAt?.slice(0, 10) ||
+        toDatePrefix(liveRfq?.executionStartedAt) ||
+        toDatePrefix(liveRfq?.selectedAt) ||
+        toDatePrefix(liveRfq?.createdAt) ||
         "—",
       done: true,
     },
@@ -561,7 +580,7 @@ export function buildRequestDetailData(
       id: "done",
       labelEn: "Completed",
       labelAr: "مكتملة",
-      dateLabel: liveRfq?.completedAt ? liveRfq.completedAt.slice(0, 10) : undefined,
+      dateLabel: toDatePrefix(liveRfq?.completedAt),
       done: lifecycle === "completed",
     },
   ];

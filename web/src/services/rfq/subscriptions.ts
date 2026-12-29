@@ -93,18 +93,48 @@ function normalizeRfqDoc(docId: string, raw: Record<string, unknown>): RfqRecord
     toIsoTimestamp(raw.updatedAt) ||
     "";
   const completedAt = toIsoTimestamp(raw.completedAt) || undefined;
+  const executionStartedAt = toIsoTimestamp(raw.executionStartedAt) || undefined;
+  const selectedAt = toIsoTimestamp(raw.selectedAt) || undefined;
+  const approvedAt = toIsoTimestamp(raw.approvedAt) || undefined;
+  const updatedAt = toIsoTimestamp(raw.updatedAt) || undefined;
+  const cancelledAt = toIsoTimestamp(raw.cancelledAt) || undefined;
+  const declinedAt = toIsoTimestamp(raw.declinedAt) || undefined;
+  const dispatchedAt = toIsoTimestamp(raw.dispatchedAt) || undefined;
   const selectedQuoteId =
     (raw.selectedQuoteId as string | undefined) ||
     (raw.awardedQuoteId as string | undefined) ||
     undefined;
 
-  return {
+  const base: RfqRecord = {
     ...(raw as unknown as RfqRecord),
     id: String(raw.id || docId),
     createdAt,
-    ...(completedAt ? { completedAt } : {}),
     ...(selectedQuoteId ? { selectedQuoteId } : {}),
   };
+
+  // Ensure Firestore Timestamp objects never leak onto normalized RfqRecord string fields
+  const normalizedTimestamps: Record<string, string | undefined> = {
+    completedAt,
+    executionStartedAt,
+    selectedAt,
+    approvedAt,
+    updatedAt,
+    cancelledAt,
+    declinedAt,
+    dispatchedAt,
+  };
+  const out = base as unknown as Record<string, unknown>;
+  for (const [key, value] of Object.entries(normalizedTimestamps)) {
+    if (key in raw) {
+      if (value) {
+        out[key] = value;
+      } else {
+        delete out[key];
+      }
+    }
+  }
+
+  return base;
 }
 
 function mergeAdminQuotes(
