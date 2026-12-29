@@ -213,6 +213,14 @@ export const clientLifecycleService = {
         status: q.id === input.quoteId ? "selected" : "declined",
       }));
 
+      // Read owner user/client docs BEFORE any writes (Firestore requires all reads before writes in a transaction)
+      const ownerUserRef = db().collection("users").doc(rfqOwnerUid);
+      const ownerClientRef = db().collection("clients").doc(rfqOwnerUid);
+      const [ownerUserSnap, ownerClientSnap] = await Promise.all([
+        tx.get(ownerUserRef),
+        tx.get(ownerClientRef),
+      ]);
+
       // Sync award decision into `/rfqs/{rfqId}/quotes/{quoteId}` subcollection
       for (const qDoc of subQuotesSnap.docs) {
         const qData = qDoc.data() as Record<string, unknown>;
@@ -224,14 +232,6 @@ export const clientLifecycleService = {
           tx.update(qDoc.ref, { status: "declined" });
         }
       }
-
-      // Free 1 monthly quota slot (selection converts the request)
-      const ownerUserRef = db().collection("users").doc(rfqOwnerUid);
-      const ownerClientRef = db().collection("clients").doc(rfqOwnerUid);
-      const [ownerUserSnap, ownerClientSnap] = await Promise.all([
-        tx.get(ownerUserRef),
-        tx.get(ownerClientRef),
-      ]);
 
       const nowIso = new Date().toISOString();
       const isSeaMode = String(rfq.mode || "").toLowerCase() === "sea";

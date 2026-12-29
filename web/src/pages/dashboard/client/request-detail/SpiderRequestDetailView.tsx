@@ -311,9 +311,7 @@ export function SpiderRequestDetailView({
     setSubmittingOffer(true);
     try {
       const targetRfqId = liveRfq?.id || rfqId;
-      const res = await selectClientOfferApi(targetRfqId, offer.id).catch(
-        () => ({ persistedToCloud: false })
-      );
+      const res = await selectClientOfferApi(targetRfqId, offer.id);
       if (!res.persistedToCloud && onAwardQuote && liveRfq) {
         await onAwardQuote(liveRfq.id, offer.id);
       }
@@ -326,6 +324,15 @@ export function SpiderRequestDetailView({
           `${offer.labelEn} has been confirmed for ${initialData.code}. Our Spider team will update tracking dates as the shipment progresses.`,
           `تم تأكيد ${offer.labelAr} للطلب ${initialData.code}. سيقوم فريق Spider بتحديث مواعيد التتبع فور تقدم الشحنة.`
         )
+      );
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : t("Could not confirm offer. Please try again.", "تعذر تأكيد العرض. يرجى المحاولة مرة أخرى.");
+      triggerToast(
+        t("Offer confirmation failed", "فشل تأكيد العرض"),
+        message
       );
     } finally {
       setSubmittingOffer(false);
