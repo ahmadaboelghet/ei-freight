@@ -5,7 +5,7 @@
  *              tab modules and RFQ workspace panels.
  */
 
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useLanguage } from "../../contexts/LanguageContext";
 import {
@@ -44,19 +44,80 @@ import {
   updateRfqAdminFields,
 } from "../../services/rfqService";
 import { ProactiveOfferRecord, RfqRecord } from "../../types/domain";
-import { AdminAnalyticsTab } from "./admin/AdminAnalyticsTab";
-import { AdminAssistedRfqModal } from "./admin/AdminAssistedRfqModal";
-import { AdminClientsTab } from "./admin/AdminClientsTab";
-import { AdminCommandCenterTab } from "./admin/AdminCommandCenterTab";
-import { AdminDemoToolsTab } from "./admin/AdminDemoToolsTab";
-import { AdminLocationsTab } from "./admin/AdminLocationsTab";
-import { AdminProviderOffersTab } from "./admin/AdminProviderOffersTab";
-import { AdminProvidersTab } from "./admin/AdminProvidersTab";
-import { AdminRegistrationsTab } from "./admin/AdminRegistrationsTab";
-import { AdminRfqCommercialExecutionPanel } from "./admin/AdminRfqCommercialExecutionPanel";
-import { AdminRfqPipelineTab } from "./admin/AdminRfqPipelineTab";
-import { AdminRfqSourcingPanel } from "./admin/AdminRfqSourcingPanel";
-import { AdminTeamPermissionsTab } from "./admin/AdminTeamPermissionsTab";
+// Lazy-loaded Admin workspace tabs, detail panels, and modal
+const AdminAnalyticsTab = lazy(() =>
+  import("./admin/AdminAnalyticsTab").then((m) => ({
+    default: m.AdminAnalyticsTab,
+  }))
+);
+const AdminAssistedRfqModal = lazy(() =>
+  import("./admin/AdminAssistedRfqModal").then((m) => ({
+    default: m.AdminAssistedRfqModal,
+  }))
+);
+const AdminClientsTab = lazy(() =>
+  import("./admin/AdminClientsTab").then((m) => ({
+    default: m.AdminClientsTab,
+  }))
+);
+const AdminCommandCenterTab = lazy(() =>
+  import("./admin/AdminCommandCenterTab").then((m) => ({
+    default: m.AdminCommandCenterTab,
+  }))
+);
+const AdminDemoToolsTab = lazy(() =>
+  import("./admin/AdminDemoToolsTab").then((m) => ({
+    default: m.AdminDemoToolsTab,
+  }))
+);
+const AdminLocationsTab = lazy(() =>
+  import("./admin/AdminLocationsTab").then((m) => ({
+    default: m.AdminLocationsTab,
+  }))
+);
+const AdminProviderOffersTab = lazy(() =>
+  import("./admin/AdminProviderOffersTab").then((m) => ({
+    default: m.AdminProviderOffersTab,
+  }))
+);
+const AdminProvidersTab = lazy(() =>
+  import("./admin/AdminProvidersTab").then((m) => ({
+    default: m.AdminProvidersTab,
+  }))
+);
+const AdminRegistrationsTab = lazy(() =>
+  import("./admin/AdminRegistrationsTab").then((m) => ({
+    default: m.AdminRegistrationsTab,
+  }))
+);
+const AdminRfqCommercialExecutionPanel = lazy(() =>
+  import("./admin/AdminRfqCommercialExecutionPanel").then((m) => ({
+    default: m.AdminRfqCommercialExecutionPanel,
+  }))
+);
+const AdminRfqPipelineTab = lazy(() =>
+  import("./admin/AdminRfqPipelineTab").then((m) => ({
+    default: m.AdminRfqPipelineTab,
+  }))
+);
+const AdminRfqSourcingPanel = lazy(() =>
+  import("./admin/AdminRfqSourcingPanel").then((m) => ({
+    default: m.AdminRfqSourcingPanel,
+  }))
+);
+const AdminTeamPermissionsTab = lazy(() =>
+  import("./admin/AdminTeamPermissionsTab").then((m) => ({
+    default: m.AdminTeamPermissionsTab,
+  }))
+);
+
+function AdminTabLoader() {
+  return (
+    <div className="min-h-[320px] w-full flex items-center justify-center rounded-2xl border border-white/10 bg-white/[0.03]">
+      <div className="w-8 h-8 rounded-full border-2 border-white/20 border-t-[#3b82f6] animate-spin" />
+    </div>
+  );
+}
 
 export function AdminDashboard() {
   const { t } = useLanguage();
@@ -190,7 +251,8 @@ export function AdminDashboard() {
         </div>
       )}
 
-      {/* RFQ Detail Workspaces */}
+      {/* RFQ Detail Workspaces & Active Tab (lazy-loaded) */}
+      <Suspense fallback={<AdminTabLoader />}>
       {selectedRfq &&
         (selectedRfq.stage === "request" || selectedRfq.stage === "rfq") && (
           <AdminRfqSourcingPanel
@@ -431,14 +493,19 @@ export function AdminDashboard() {
           onSuccessToast={showToast}
         />
       )}
+      </Suspense>
 
-      <AdminAssistedRfqModal
-        open={showAssistedModal}
-        clients={clients}
-        initialClientId={assistedInitialClientId}
-        onClose={() => setShowAssistedModal(false)}
-        onSuccessToast={showToast}
-      />
+      {showAssistedModal && (
+        <Suspense fallback={null}>
+          <AdminAssistedRfqModal
+            open={showAssistedModal}
+            clients={clients}
+            initialClientId={assistedInitialClientId}
+            onClose={() => setShowAssistedModal(false)}
+            onSuccessToast={showToast}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

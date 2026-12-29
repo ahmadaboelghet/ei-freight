@@ -9,8 +9,11 @@ In the UI and Figma handoff, the brand name is always **`Spider`** (in both Engl
 
 ```text
 ei-freight/
-├── .github/workflows/ci.yml  # CI/CD: Web, Playwright E2E, Backend, Rules, Auto Deploy gh-pages
-├── web/                      # React 18 + Vite 5 + TypeScript + Tailwind CSS v3 + Firebase + Sentry
+├── .github/workflows/ci.yml  # CI/CD: Web, Playwright E2E, Backend, Rules, Auto Deploy gh-pages + Firebase Hosting
+├── .firebaserc               # Default Firebase project alias (ei-freight)
+├── firebase.json             # Firebase Hosting config (SPA rewrites, cache & security headers)
+├── docs/                     # Specs & review logs (EI_Freight_Form_Logic_v3.md, FIGMA_REVIEW.md)
+├── web/                      # React 18 + Vite 5 + TypeScript + Tailwind CSS v3 + Three.js + Firebase + Sentry
 ├── backend/                  # Firebase Cloud Functions v2 (firebase-functions v7, Node 22, TS),
 │                             # Firestore/Storage rules, composite indexes & rules unit tests
 └── mobile/                   # Flutter (Dart 3.3+, BLoC, GoRouter, GetIt, Firebase)
@@ -52,9 +55,9 @@ ei-freight/
 
 ### 1. Web (`web/`)
 - **Entry & Performance**:
-  - Keep the landing page entry bundle (`index-*.js`) lightweight (~18–20 kB gzip; currently ~19.2 kB gzip).
+  - Official 3D Globe landing page (`src/pages/landing/LandingPage.tsx`) lazily loads the Three.js WebGL driver (`src/pages/landing/globe/driver.js`, split into `three-vendor` chunk in `vite.config.ts`). SEO assets live in `web/public/robots.txt`, `web/public/sitemap.xml`, and `web/index.html`.
   - Never add static runtime imports of `firebase/firestore`, `firebase/functions`, `firebase/storage`, or `@sentry/react` to the landing page path. Use lazy loaders from `src/config/firebaseApp.ts` (lightweight Auth), `src/config/firebase.ts` (full SDK), and `src/config/sentry.ts` (async Sentry loader).
-  - `DashboardPage.tsx` and `ClientDashboard.tsx` lazy-load role dashboards (`Client`, `Provider`, `Operations`, `Admin`) and client tabs (`MyRequests`, `OffersForYou`, `RequestDetail`, `Account`, `NewRequestPopup`) with `ClientHomeLoadingSkeleton` / `ClientRequestDetailSkeleton` (`spider-shimmer` GPU sweep).
+  - `DashboardPage.tsx`, `ClientDashboard.tsx`, and `AdminDashboard.tsx` all lazy-load role dashboards, workspace tabs, panels, and modals (`AdminTeamPermissionsTab` RBAC matrix, `AdminRfqSourcingPanel`, `AdminRfqCommercialExecutionPanel`, `AdminAssistedRfqModal`, etc.) using `Suspense` fallbacks / shimmer skeletons.
 - **Sentry Observability (`src/config/sentry.ts`)**:
   - Dynamically imports `@sentry/react` v11 into a dedicated `sentry` chunk (`vite.config.ts` `manualChunks`) and initializes once from `src/main.tsx`.
   - Complete no-op when `VITE_SENTRY_DSN` is unset (keeps CI Playwright E2E isolated and silent).
@@ -65,7 +68,7 @@ ei-freight/
   - Shared helpers/UI: `src/utils/pagination.ts`, `src/hooks/usePagination.ts`, and `src/components/ui/PaginationBar.tsx` wired across all 4 workspaces (`Client`, `Admin`, `Operations`, `Provider`).
   - Progressive live Firestore window (`maxLimit` / `onMeta`) plus cursor pagination (`fetchRfqsCursorPage`) in `src/services/rfq/subscriptions.ts`, backed by composite indexes in `backend/firestore.indexes.json`.
 - **Testing**:
-  - Unit tests (`npm test`): Node test runner over `src/__tests__/*.test.ts` (25 tests).
+  - Unit tests (`npm test`): Node test runner over `src/__tests__/*.test.ts` (30 tests, covering Form Logic v3.0, pagination, Double-Blind projections, and Team & Permissions RBAC).
   - E2E tests (`npm run test:e2e`): Playwright (`web/playwright.config.ts`, `web/e2e/full-freight-lifecycle.spec.ts`) covering Landing EN/AR RTL, blocked account error, and full 6-stage double-blind lifecycle (`Client → Admin Dispatch → Provider Quote → Admin 10% Freight-Only Markup & Shortlist → Client Select → Execution, Departed Tracking & Sea B/L Release`).
 - **Client Shell (`AppLayout.tsx` & `src/pages/dashboard/client/`)**:
   - `home/` — Hero with 4 stage folders, request cards, sidebar, top header & footer.
@@ -104,16 +107,17 @@ ei-freight/
   - `validators/` — Strict input sanitization and typed validation outcomes.
   - `repositories/` — Firestore persistence helpers (e.g., `user.repository.ts`).
   - `models/firestore.types.ts` — Canonical schema interfaces.
-- **Exported Cloud Functions v2 (24 total in `src/index.ts`)**:
+- **Exported Cloud Functions v2 (29 total in `src/index.ts`)**:
   - Auth & Profile (5): `registerAccount`, `reviewAccount`, `updateShippingPreferences`, `getMyProfile`, `listPendingProviders`
   - Shipments & RFQs (2): `createShipment`, `createRfqRequest`
   - Client Lifecycle (7): `selectClientOffer`, `requestOfferClarification`, `declineAllOffers`, `cancelClientRequest`, `respondToCuratedOffer`, `attachCompanyDocument`, `markNotificationsRead`
   - Provider & Double-Blind Lifecycle (7): `dispatchRfqToProviders`, `submitProviderQuote`, `withdrawProviderQuote`, `sendShortlistedOffersToClient`, `startProviderFinalCall`, `updateProviderShipmentTracking` (staff-only, Sea-only B/L), `submitProactiveProviderOffer`
   - Client Amendments (3): `requestClientAmendment`, `submitClientAmendment`, `reviewClientAmendment`
+  - Team & Permissions RBAC (5): `listTeamAndPermissions`, `saveStaffRole`, `deleteStaffRole`, `createStaffAccount`, `updateStaffAccountPermissions`
 - **Security Rules, Indexes & Tests**:
-  - `backend/firestore.rules`: Deny-by-default; splits RBAC into `isAdmin()`, `isOperations()`, and `isAdminOrStaff()`; `/users` creation is server-only via `registerAccount`; users cannot mutate `role`, `status`, or review metadata; `/rfqs/{rfqId}` allows clients to update only shortlisted offer decisions and `amendmentRequest`/`amendmentAuditTrail`, and limits Operations to tracking, amendment reviews, and usage counters; `/notifications` is server-only create/delete; includes rules for `providerRfqs`, `curatedOffers`, `users/{uid}/curatedOfferResponses`, `clarifications`, `notifications`, and `auditLog`.
+  - `backend/firestore.rules`: Deny-by-default; splits RBAC into `isAdmin()`, `isOperations()`, and `isAdminOrStaff()`; `/users` creation is server-only via `registerAccount`; users cannot mutate `role`, `status`, review metadata, or RBAC fields (`staffRoleId`, `clientScope`, `assignedClientIds`, `customPermissions`); `/staffRoles/{roleId}` allows Admin/Staff read and server-only write; `/rfqs/{rfqId}` allows clients to update only shortlisted offer decisions and `amendmentRequest`/`amendmentAuditTrail`, and limits Operations to tracking, amendment reviews, and usage counters; `/notifications` is server-only create/delete; includes rules for `providerRfqs`, `curatedOffers`, `users/{uid}/curatedOfferResponses`, `clarifications`, `notifications`, and `auditLog`.
   - `backend/firestore.indexes.json`: 4 composite indexes supporting paginated RFQ queries.
-  - `backend/rules-tests/firestore.rules.test.mjs`: Emulator unit tests for Firestore Security Rules (executed in CI).
+  - `backend/rules-tests/firestore.rules.test.mjs`: Emulator unit tests for Firestore Security Rules (including `/staffRoles` and protected `/users` RBAC fields; executed in CI).
   - `backend/storage.rules`: Document uploads restricted to `users/{userId}/documents/{fileName}` (PDF/PNG/JPG/WEBP, max 10 MB).
 
 ### 3. Mobile (`mobile/`)
@@ -130,7 +134,7 @@ npm install
 npm run dev          # Local Vite dev server
 npm run type-check   # tsc --noEmit
 npm run lint         # ESLint (--max-warnings 0)
-npm test             # Unit tests (25 tests via node --test)
+npm test             # Unit tests (30 tests via node --test)
 npm run build        # tsc && vite build -> dist/ (hidden sourcemaps)
 npm run test:e2e     # Playwright E2E suite (2 full-lifecycle tests)
 npm run preview      # Preview production build
@@ -140,7 +144,7 @@ npm run preview      # Preview production build
 ```bash
 cd functions && npm install && npm run build   # Compile Cloud Functions TS (+ .js.map)
 cd functions && npm run lint                   # ESLint
-cd functions && npm test                       # Jest unit tests (40 tests / 6 suites)
+cd functions && npm test                       # Jest unit tests (48 tests / 7 suites)
 cd .. && firebase deploy --only firestore:rules,firestore:indexes,storage,functions
 # Firestore Rules emulator tests (requires Java 21+):
 firebase emulators:exec --project demo-ei-freight --only firestore "node rules-tests/firestore.rules.test.mjs"
@@ -165,18 +169,19 @@ flutter test
 
 ### Automated CI/CD (`.github/workflows/ci.yml`)
 Runs on every push / PR to `main` (and manual `workflow_dispatch`):
-1. **`web`**: `type-check` → `lint` → `test` (25 unit tests) → `build`
+1. **`web`**: `type-check` → `lint` → `test` (30 unit tests) → `build`
 2. **`web-e2e`**: Builds with isolated dummy `VITE_FIREBASE_*` config (Sentry disabled) and runs Playwright E2E suite
-3. **`backend`**: `build` → `lint` → `test` (40 Jest tests)
+3. **`backend`**: `build` → `lint` → `test` (48 Jest tests)
 4. **`firestore-rules`**: Runs `backend/rules-tests/firestore.rules.test.mjs` against the Firestore emulator
 5. **`deploy-web`** (only on push to `main` or `workflow_dispatch`, gated on `web` + `web-e2e`):
    - Computes `SENTRY_RELEASE=spider@<short-sha>`
    - Builds production web bundle and uploads hidden source maps to `elnazer/spider-web` via `@sentry/vite-plugin`
    - Strips any residual `*.map` files (fails if any remain) and copies `index.html` → `404.html`
    - Publishes `web/dist` to `gh-pages` as `github-actions[bot]`
+   - Deploys `web/dist` to Firebase Hosting when optional secret `FIREBASE_SERVICE_ACCOUNT_EI_FREIGHT` is configured
 
 **Configured GitHub Actions Secrets** (names only; never store values in the repo):
-`VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`, `VITE_FIREBASE_MEASUREMENT_ID`, `VITE_SENTRY_DSN`, `SENTRY_AUTH_TOKEN` (`org:ci` scoped).
+`VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`, `VITE_FIREBASE_MEASUREMENT_ID`, `VITE_SENTRY_DSN`, `SENTRY_AUTH_TOKEN` (`org:ci` scoped), and optional `FIREBASE_SERVICE_ACCOUNT_EI_FREIGHT` (for Firebase Hosting auto-deploy).
 
 ### Manual Backend Deploy & Sentry Source Maps
 Backend functions and rules are tested automatically in CI, and deployed intentionally when ready:

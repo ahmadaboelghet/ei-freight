@@ -77,6 +77,12 @@ beforeEach(async () => {
       internalRole: "super_admin",
       status: "approved",
     });
+    await setDoc(doc(db, "staffRoles/operations"), {
+      id: "operations",
+      nameEn: "Operations",
+      nameAr: "العمليات",
+      permissions: {},
+    });
 
     await setDoc(doc(db, "rfqs/rfq1"), {
       id: "rfq1",
@@ -131,6 +137,7 @@ test("unauthenticated callers are denied access to private collections", async (
   await assertFails(getDoc(doc(anon, "shipments/ship1")));
   await assertFails(getDoc(doc(anon, "notifications/notif1")));
   await assertFails(getDoc(doc(anon, "auditLog/log1")));
+  await assertFails(getDoc(doc(anon, "staffRoles/operations")));
 });
 
 test("users collection blocks client creation and privileged field mutations", async () => {
@@ -145,6 +152,12 @@ test("users collection blocks client creation and privileged field mutations", a
   await assertSucceeds(updateDoc(doc(client1, "users/client1"), { lang: "ar" }));
   await assertFails(updateDoc(doc(client1, "users/client1"), { role: "admin" }));
   await assertFails(updateDoc(doc(client1, "users/client1"), { monthlyShipmentLimit: 999 }));
+  await assertFails(updateDoc(doc(client1, "users/client1"), { staffRoleId: "super_admin" }));
+  await assertFails(updateDoc(doc(client1, "users/client1"), { clientScope: "all" }));
+  await assertFails(updateDoc(doc(client1, "users/client1"), { assignedClientIds: ["client2"] }));
+  await assertFails(
+    updateDoc(doc(client1, "users/client1"), { customPermissions: { team_permissions: true } })
+  );
 
   await assertSucceeds(
     updateDoc(doc(ops1, "users/client1"), {
@@ -153,6 +166,44 @@ test("users collection blocks client creation and privileged field mutations", a
     })
   );
   await assertFails(updateDoc(doc(ops1, "users/client1"), { role: "admin" }));
+  await assertFails(updateDoc(doc(ops1, "users/ops1"), { staffRoleId: "super_admin" }));
+  await assertFails(updateDoc(doc(ops1, "users/ops1"), { clientScope: "all" }));
+  await assertFails(updateDoc(doc(ops1, "users/ops1"), { assignedClientIds: ["client1"] }));
+  await assertFails(
+    updateDoc(doc(ops1, "users/ops1"), { customPermissions: { team_permissions: true } })
+  );
+});
+
+test("staffRoles collection allows admin/staff reads and blocks all client writes", async () => {
+  const admin1 = testEnv
+    .authenticatedContext("admin1", { role: "admin", status: "approved" })
+    .firestore();
+  const ops1 = testEnv
+    .authenticatedContext("ops1", { role: "staff", status: "approved" })
+    .firestore();
+  const client1 = testEnv
+    .authenticatedContext("client1", { role: "client", status: "approved" })
+    .firestore();
+  const provider1 = testEnv
+    .authenticatedContext("provider1", { role: "provider", status: "approved" })
+    .firestore();
+
+  await assertSucceeds(getDoc(doc(admin1, "staffRoles/operations")));
+  await assertSucceeds(getDoc(doc(ops1, "staffRoles/operations")));
+  await assertFails(getDoc(doc(client1, "staffRoles/operations")));
+  await assertFails(getDoc(doc(provider1, "staffRoles/operations")));
+
+  await assertFails(setDoc(doc(admin1, "staffRoles/custom"), { nameEn: "Custom" }));
+  await assertFails(updateDoc(doc(admin1, "staffRoles/operations"), { nameEn: "Tampered" }));
+  await assertFails(deleteDoc(doc(admin1, "staffRoles/operations")));
+
+  await assertFails(setDoc(doc(ops1, "staffRoles/custom"), { nameEn: "Custom" }));
+  await assertFails(updateDoc(doc(ops1, "staffRoles/operations"), { nameEn: "Tampered" }));
+  await assertFails(deleteDoc(doc(ops1, "staffRoles/operations")));
+
+  await assertFails(setDoc(doc(client1, "staffRoles/custom"), { nameEn: "Custom" }));
+  await assertFails(updateDoc(doc(client1, "staffRoles/operations"), { nameEn: "Tampered" }));
+  await assertFails(deleteDoc(doc(client1, "staffRoles/operations")));
 });
 
 test("rfqs enforce strict ownership, Double-Blind provider isolation, and server-only mutations", async () => {
