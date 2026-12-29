@@ -77,7 +77,7 @@ export function makeEarth(maps, small) {
         gl_FragColor=vec4(c,1.);${TAIL}}`.replaceAll('modelTurn', 'turnM')
   });
   mat.uniforms.turnM = { value: new THREE.Matrix4().makeRotationFromQuaternion(TURN) }; mat.fragmentShader = 'uniform mat4 turnM;\n' + mat.fragmentShader;
-  const globe = new THREE.Mesh(new THREE.SphereGeometry(R, small ? 192 : 384, small ? 96 : 192), mat); globe.quaternion.copy(TURN); g.add(globe);
+  const globe = new THREE.Mesh(new THREE.SphereGeometry(R, small ? 128 : 160, small ? 64 : 80), mat); globe.quaternion.copy(TURN); g.add(globe);
 
   const cm = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, uniforms: { ...shared, clouds: { value: maps.clouds }, op: { value: 1 }, day: mat.uniforms.day },
@@ -87,7 +87,7 @@ export function makeEarth(maps, small) {
       float shade=clamp(.78+(a-b)*2.6,.35,1.25);vec3 c=(vec3(.02,.05,.11)+s*vec3(.95,.97,1.)*.95+t*vec3(1.,.46,.24)*.42)*shade;float rim=max(dot(N,V),0.);
       gl_FragColor=vec4(c,a*op*mix(.34,.9,clamp(s+t,0.,1.))*smoothstep(0.,.3,rim));${TAIL}}`
   });
-  const cl = new THREE.Mesh(new THREE.SphereGeometry(R * 1.008, small ? 128 : 256, small ? 64 : 128), cm); cl.quaternion.copy(TURN); cl.renderOrder = 1; g.add(cl);
+  const cl = new THREE.Mesh(new THREE.SphereGeometry(R * 1.008, small ? 96 : 128, small ? 48 : 64), cm); cl.quaternion.copy(TURN); cl.renderOrder = 1; g.add(cl);
 
   // light scattered in the air, from how close each ray passes to the ground
   const am = new THREE.ShaderMaterial({

@@ -59,7 +59,8 @@ export class World {
     this.canvas = canvas; this.reduced = reduced; this.T = this.goal = this.time = this.auth = 0; this.intro = reduced ? 1 : 0; this.authOn = false; this.orbit = { yaw: 0, tilt: 0, toYaw: 0, toTilt: 0, held: false }; this.pointer = V(); this.pt = V(); this.rtlSign = 1;
     const small = this.small = Math.min(innerWidth, innerHeight) < 600;
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: small, powerPreference: 'high-performance' }); r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1;
-    this.dprMax = small ? 1.5 : 1.75; this.dpr = Math.min(devicePixelRatio || 1, this.dprMax);
+    this.dprMax = 1.25; this.dpr = Math.min(devicePixelRatio || 1, this.dprMax);
+    this.slowFrames = 0; this.bloomDisabled = false;
     const sc = this.scene = new THREE.Scene(), pm = new THREE.PMREMGenerator(r); sc.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose();
     this.camera = new THREE.PerspectiveCamera(32, 1, 0.1, 400); if (!small) { r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.shadowMap.autoUpdate = false; }
     this.sun = new THREE.DirectionalLight('#fff', 3); this.key = new THREE.DirectionalLight('#dbe9ff', 1); sc.add(this.sun, this.sun.target, this.key, this.key.target);
@@ -194,7 +195,7 @@ export class World {
       const k = (wy < 3 ? 0.92 : 0.78) * smooth(clamp(Math.min(u, 1 - u) * 9)); M.makeScale(Math.max(k, 0.0001), 1, 1).setPosition(p.x, p.y, p.z + 0.3); m.setMatrixAt(i, M); }); m.instanceMatrix.needsUpdate = true;
   }
   buildComposer() {
-    if (this.small) return; const t = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }); this.composer = new EffectComposer(this.renderer, t);
+    if (this.small) return; const t = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 0 }); this.composer = new EffectComposer(this.renderer, t);
     this.composer.addPass(new RenderPass(this.scene, this.camera)); this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.5, 0.55, 1.0); { const m = this.bloom.materialHighPassFilter, k = 'vec4 texel = texture2D( tDiffuse, vUv );'; if (!m.fragmentShader.includes(k)) throw new Error('Bloom shader changed'); m.fragmentShader = m.fragmentShader.replace(k, 'vec4 texel = max(vec4(0.), min(texture2D( tDiffuse, vUv ), vec4(40.)));'); } /* one invalid pixel must never spread over the whole picture */ this.composer.addPass(this.bloom); this.composer.addPass(new OutputPass());
   }
   // texts drawn inside the 3D scene, in the current language
@@ -287,7 +288,11 @@ export class World {
     { const s = this.home, o = Math.max(hl * smooth((io - 0.6) / 0.25), bump(T, IDX.how1, 0.5), bump(T, IDX.how4, 0.5)) * home * smooth((V().copy(cn).normalize().z + 0.12) / 0.2), k = (this.port ? 27 : 32) / this.h * 2 * Math.tan(cam.fov * D / 2) / zoom; s.material.opacity = o; s.visible = o > 0.01; s.scale.set(k * s.userData.k, k, 1); }
     this.frameStage(c, T, t); this.frameOffers(T - IDX.how0, t); this.frameTrack(c.track, t); this.frameProviders(c.prov, t);
     this.frameEnd(ek, t, zoom);
-    if (this.bloom) { this.bloom.strength = c.bloom; this.composer.render(dt); } else this.renderer.render(this.scene, cam);
+    if (!this.bloomDisabled && this.bloom) {
+      if (dt > 0.028) { this.slowFrames++; if (this.slowFrames >= 12) this.bloomDisabled = true; }
+      else { this.slowFrames = Math.max(0, this.slowFrames - 1); }
+    }
+    if (this.bloom && !this.bloomDisabled) { this.bloom.strength = c.bloom; this.composer.render(dt); } else this.renderer.render(this.scene, cam);
   }
   frameStage(c, T, t) {
     const g = this.stage, on = Math.max(c.links, bump(T, IDX.how0, 0.9)); g.visible = on > 0.01; if (!g.visible) return; const rs = this.rtlSign, port = this.port, w = this.reduced ? 0 : 1, O = T > IDX.why ? C : S; g.position.copy(O);
