@@ -192,6 +192,7 @@ export function AdminGlassTopHeader() {
           labelEn: "Locations & countries",
           labelAr: "المواقع والدول",
         },
+        { id: "team", labelEn: "Team", labelAr: "الفريق" },
       ];
 
   const handleTabSelect = (id: string) => {
@@ -507,6 +508,7 @@ export function AdminGlassFooter() {
           labelEn: "Locations & countries",
           labelAr: "المواقع والدول",
         },
+        { id: "team", labelEn: "Team", labelAr: "الفريق" },
       ];
 
   return (

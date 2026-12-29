@@ -133,7 +133,11 @@ export interface UserDocument {
   rejectionReason?: string;
 
   // ── Staff/Admin ──────────────────────────────────────────
-  internalRole?: "operations" | "super_admin";
+  internalRole?: string;
+  staffRoleId?: string;
+  clientScope?: "all" | "assigned";
+  assignedClientIds?: string[];
+  customPermissions?: Record<string, Partial<Record<string, boolean>>>;
 
   // ── Documents (Firebase Storage references) ──────────────
   documents?: Partial<Record<DocumentKey, StoredDocumentRef>>;

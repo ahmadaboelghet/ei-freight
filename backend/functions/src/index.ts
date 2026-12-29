@@ -62,3 +62,14 @@ export {
   submitClientAmendmentCallable as submitClientAmendment,
   reviewClientAmendmentCallable as reviewClientAmendment,
 } from "./controllers/amendmentLifecycle.controller";
+
+// ─────────────────────────────────────────────────────────────
+// TEAM & PERMISSIONS (ADMIN RBAC)
+// ─────────────────────────────────────────────────────────────
+export {
+  listTeamAndPermissionsCallable as listTeamAndPermissions,
+  saveStaffRoleCallable as saveStaffRole,
+  deleteStaffRoleCallable as deleteStaffRole,
+  createStaffAccountCallable as createStaffAccount,
+  updateStaffAccountPermissionsCallable as updateStaffAccountPermissions,
+} from "./controllers/teamPermissions.controller";

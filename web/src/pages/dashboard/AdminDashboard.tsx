@@ -56,6 +56,7 @@ import { AdminRegistrationsTab } from "./admin/AdminRegistrationsTab";
 import { AdminRfqCommercialExecutionPanel } from "./admin/AdminRfqCommercialExecutionPanel";
 import { AdminRfqPipelineTab } from "./admin/AdminRfqPipelineTab";
 import { AdminRfqSourcingPanel } from "./admin/AdminRfqSourcingPanel";
+import { AdminTeamPermissionsTab } from "./admin/AdminTeamPermissionsTab";
 
 export function AdminDashboard() {
   const { t } = useLanguage();
@@ -410,6 +411,17 @@ export function AdminDashboard() {
             onToggleLocation={toggleMasterLocation}
           />
         </div>
+      )}
+
+      {!selectedRfq && activeTab === "team" && (
+        <AdminTeamPermissionsTab
+          clients={clients}
+          onToast={showToast}
+          onError={(msg) => {
+            setActionErrorMsg(msg);
+            setTimeout(() => setActionErrorMsg(null), 6000);
+          }}
+        />
       )}
 
       {!selectedRfq && activeTab === "demo" && (

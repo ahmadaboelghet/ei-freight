@@ -80,6 +80,10 @@ service cloud.firestore {
           'reviewedAt',
           'rejectionReason',
           'internalRole',
+          'staffRoleId',
+          'clientScope',
+          'assignedClientIds',
+          'customPermissions',
           'monthlyShipmentLimit'
         ])
       );
@@ -90,6 +94,14 @@ service cloud.firestore {
       match /curatedOfferResponses/{offerId} {
         allow read, write: if isOwner(userId) || isAdminOrStaff();
       }
+    }
+
+    // ─────────────────────────────────────────────────────────
+    // STAFF ROLES & PERMISSION MATRIX (Server-Only Write)
+    // ─────────────────────────────────────────────────────────
+    match /staffRoles/{roleId} {
+      allow read: if isAdminOrStaff();
+      allow write: if false;
     }
 
     // ─────────────────────────────────────────────────────────
